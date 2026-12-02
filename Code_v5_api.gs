@@ -200,6 +200,13 @@ function _normTgId(val) {
   return String(val).trim().replace(/\.0$/, "");
 }
 
+function _tgEsc(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -584,8 +591,8 @@ function addComment(taskId, text, callerLogin) {
         if (String(r[0]) !== String(taskId)) continue;
         const all = [...new Set([
           ...parseExecs(String(r[6]||"")),
-          String(r[7]||""),
-          String(r[8]||"")
+          String(r[7]||"").toLowerCase().trim(),
+          String(r[8]||"").toLowerCase().trim()
         ].filter(Boolean))].filter(l => l !== callerLogin.toLowerCase().trim());
         _notifyMany(all, "💬 Коментар до ["+taskId+"]", u.name + ": " + String(text).substring(0,200));
         break;
@@ -1224,6 +1231,12 @@ function _handleTelegram(update) {
       return ContentService.createTextOutput("ok");
     }
     if (update.my_chat_member) {
+      const mc = update.my_chat_member;
+      const mcChat = _normTgId(mc.chat && mc.chat.id);
+      const st = mc.new_chat_member ? String(mc.new_chat_member.status || "") : "";
+      if (mcChat && (st === "kicked" || st === "left")) {
+        _clearBlockedTgId(mcChat, "TG_BLOCKED_USER");
+      }
       return ContentService.createTextOutput("ok");
     }
     if (update.callback_query) _tgAnswerCb(update.callback_query.id);
@@ -1258,7 +1271,7 @@ function _handleTelegram(update) {
     else if (text.startsWith("status_")) {
       const parts = text.replace("status_","").split("|");
       const res   = updateTaskStatus(parts[0], parts[1], u.login, "");
-      _tgSend(token, chatId, res.ok ? "✅ "+parts[1] : "❌ "+(res.err||"Помилка"));
+      _tgSend(token, chatId, res.ok ? "✅ " + _tgEsc(parts[1]) : "❌ " + _tgEsc(res.err||"Помилка"));
     } else _tgMenu(token, chatId, u);
     return ContentService.createTextOutput("ok");
   } catch(err) {
@@ -1402,9 +1415,9 @@ function _tgBind(token, chatId, code) {
 
       _tgSend(token, cleanChat,
         "✅ <b>Telegram прив'язано!</b>\n\n" +
-        "👤 " + (u ? u.name : login) + "\n" +
-        "🏢 " + (u ? u.dept : "") + "\n" +
-        "🎭 " + (u ? u.role : "") + "\n\n" +
+        "👤 " + _tgEsc(u ? u.name : login) + "\n" +
+        "🏢 " + _tgEsc(u ? u.dept : "") + "\n" +
+        "🎭 " + _tgEsc(u ? u.role : "") + "\n\n" +
         "Тепер ви будете отримувати сповіщення про задачі.\n\nНадішліть /menu"
       );
       return;
@@ -1412,13 +1425,13 @@ function _tgBind(token, chatId, code) {
     _tgSend(token, cleanChat, "❌ Невірний код. Перевірте і спробуйте ще раз.");
   } catch(err) {
     Logger.log("_tgBind error: " + err.message);
-    _tgSend(token, chatId, "❌ Помилка прив'язки: " + err.message);
+    _tgSend(token, chatId, "❌ Помилка прив'язки: " + _tgEsc(err.message));
   }
 }
 
 function _tgMenu(token, chatId, u) {
   _tgSend(token, chatId,
-    "🏠 <b>TaskTracker</b>\n\n👤 " + u.name + " · " + u.role,
+    "🏠 <b>TaskTracker</b>\n\n👤 " + _tgEsc(u.name) + " · " + _tgEsc(u.role),
     { inline_keyboard: [
       [{ text: "📋 Мої задачі", callback_data: "my_tasks" }],
       [{ text: "ℹ️ Допомога",   callback_data: "/start"   }]
@@ -1430,11 +1443,12 @@ function _tgMyTasks(token, chatId, u) {
   const rows  = sh("Tasks").getDataRange().getValues();
   const tasks = [];
   for (let i = 1; i < rows.length; i++) {
-    if (!rows[i][0] || ["Виконано","Скасовано"].includes(rows[i][4])) continue;
-    const execs = parseExecs(String(rows[i][6]||""));
-    if (!execs.includes(u.login) && String(rows[i][7]||"").toLowerCase() !== u.login) continue;
+    if (!rows[i][0] || String(rows[i][0]) === "id" || ["Виконано","Скасовано"].includes(rows[i][4])) continue;
+    const execs  = parseExecs(String(rows[i][6]||""));
+    const coExec = String(rows[i][7]||"").toLowerCase().trim();
+    if (!execs.includes(u.login) && coExec !== u.login) continue;
     tasks.push({
-      id:     rows[i][0],
+      id:     String(rows[i][0]),
       title:  String(rows[i][1]),
       status: String(rows[i][4]),
       dl:     _fmtDateUA(rows[i][9])
@@ -1445,7 +1459,7 @@ function _tgMyTasks(token, chatId, u) {
   const SI = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴"};
   let text  = "📋 <b>Ваші задачі (" + tasks.length + "):</b>\n\n";
   tasks.slice(0,10).forEach(t => {
-    text += (SI[t.status]||"•") + " " + t.title + "\n  📅 " + t.dl + " · " + t.id + "\n\n";
+    text += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + " · " + _tgEsc(t.id) + "\n\n";
   });
   const btns = tasks.slice(0,5).map(t => [{
     text: t.title.substring(0,35),
@@ -1461,12 +1475,12 @@ function _tgTaskDetail(token, chatId, u, taskId) {
     if (String(r[0]) !== taskId) continue;
     const status = String(r[4]);
     const execs  = parseExecs(String(r[6]||""));
-    const isExec = execs.includes(u.login) || String(r[7]||"").toLowerCase() === u.login;
+    const isExec = execs.includes(u.login) || String(r[7]||"").toLowerCase().trim() === u.login;
     const SI     = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
-    let text     = (SI[status]||"•") + " <b>" + r[1] + "</b>\n" +
-                   "<code>" + r[0] + "</code>\n" +
-                   "📅 " + _fmtDateUA(r[9]) + " · " + r[13];
-    if (r[14]) text += "\n💬 " + r[14];
+    let text     = (SI[status]||"•") + " <b>" + _tgEsc(r[1]) + "</b>\n" +
+                   "<code>" + _tgEsc(r[0]) + "</code>\n" +
+                   "📅 " + _tgEsc(_fmtDateUA(r[9])) + " · " + _tgEsc(r[13]);
+    if (r[14]) text += "\n💬 " + _tgEsc(r[14]);
     const btns = [];
     if (isExec) {
       if (status === "Нова")
@@ -1492,40 +1506,70 @@ function _tgSend(token, chatId, text, keyboard) {
   return _tgSendWithLog(token, chatId, text, keyboard);
 }
 
-function _tgSendWithLog(token, chatId, text, keyboard) {
+function _clearBlockedTgId(chatId, reason) {
+  const target = _normTgId(chatId);
+  if (!target) return;
   try {
-    const payload = {
-      chat_id:              String(chatId),
-      text:                 String(text).substring(0, 4096),
-      parse_mode:           "HTML",
-      disable_web_page_preview: true
-    };
-    if (keyboard) payload.reply_markup = JSON.stringify(keyboard);
-
-    const response = UrlFetchApp.fetch(
-      "https://api.telegram.org/bot" + token + "/sendMessage",
-      {
-        method:      "post",
-        contentType: "application/json",
-        payload:     JSON.stringify(payload),
-        muteHttpExceptions: true
+    const uSh = sh("Users");
+    if (!uSh) return;
+    const rows = uSh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (_isSkipUserRow(rows[i])) continue;
+      if (_normTgId(rows[i][5]) === target) {
+        uSh.getRange(i + 1, 6).setValue("");
+        audit(String(rows[i][0]).toLowerCase().trim(), reason || "TG_UNBOUND_403", "", "chatId:" + target);
       }
-    );
-
-    const responseText = response.getContentText();
-    const result       = JSON.parse(responseText);
-
-    if (!result.ok) {
-      Logger.log("TG sendMessage FAILED: " + responseText);
-      audit("system", "TG_SEND_FAIL", String(chatId), result.description || responseText);
     }
-
-    return result;
   } catch(e) {
-    Logger.log("_tgSendWithLog error: " + e.message);
-    audit("system", "TG_SEND_ERROR", String(chatId), e.message);
-    return null;
+    Logger.log("_clearBlockedTgId error: " + e.message);
   }
+}
+
+function _tgSendWithLog(token, chatId, text, keyboard) {
+  const payload = {
+    chat_id:                  _normTgId(chatId),
+    text:                     String(text).substring(0, 4096),
+    parse_mode:               "HTML",
+    disable_web_page_preview: true
+  };
+  if (keyboard) payload.reply_markup = JSON.stringify(keyboard);
+
+  const reqOpts = {
+    method:             "post",
+    contentType:        "application/json",
+    payload:            JSON.stringify(payload),
+    muteHttpExceptions: true
+  };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response     = UrlFetchApp.fetch("https://api.telegram.org/bot" + token + "/sendMessage", reqOpts);
+      const responseText = response.getContentText();
+      let result = null;
+      try { result = JSON.parse(responseText); } catch(_) {}
+
+      if (result && result.ok) return result;
+
+      const errCode = result ? Number(result.error_code || 0) : response.getResponseCode();
+      const errDesc = (result && result.description) ? result.description : String(responseText).substring(0, 200);
+      Logger.log("TG sendMessage FAILED: " + errCode + " " + errDesc);
+      audit("system", "TG_SEND_FAIL", payload.chat_id, (errCode ? errCode + ": " : "") + errDesc);
+
+      if (errCode === 403) {
+        _clearBlockedTgId(payload.chat_id, "TG_UNBOUND_403");
+      }
+      return result || { ok: false, error_code: errCode, description: errDesc };
+    } catch(e) {
+      Logger.log("_tgSendWithLog error (attempt " + (attempt + 1) + "): " + e.message);
+      if (attempt === 0) {
+        try { Utilities.sleep(400); } catch(_) {}
+        continue;
+      }
+      audit("system", "TG_SEND_ERROR", payload.chat_id, e.message);
+      return null;
+    }
+  }
+  return null;
 }
 
 function _tgAnswerCb(id) {
@@ -1565,7 +1609,7 @@ function _notifyOne(login, subject, body) {
   if (u.tgId) {
     const token = cfg("TG_TOKEN");
     if (token) {
-      _tgSendWithLog(token, u.tgId, "<b>" + subject + "</b>\n\n" + body);
+      _tgSendWithLog(token, u.tgId, "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body));
     }
   }
 }
@@ -1622,7 +1666,10 @@ function morningDigest() {
 
     for (let i = 1; i < tasks.length; i++) {
       if (!tasks[i][0] || String(tasks[i][0]) === "id" || ["Виконано","Скасовано"].includes(tasks[i][4])) continue;
-      parseExecs(String(tasks[i][6]||"")).forEach(l => {
+      const execs  = parseExecs(String(tasks[i][6]||""));
+      const coExec = String(tasks[i][7]||"").toLowerCase().trim();
+      const recips = [...new Set([...execs, ...(coExec ? [coExec] : [])])];
+      recips.forEach(l => {
         if (!byUser[l]) byUser[l] = [];
         byUser[l].push({
           id:     tasks[i][0],
@@ -1636,27 +1683,29 @@ function morningDigest() {
     for (let i = 1; i < users.length; i++) {
       if (_isSkipUserRow(users[i])) continue;
       const l     = String(users[i][0]).toLowerCase().trim();
-      const tgId  = String(users[i][5]||"");
+      const tgId  = _normTgId(users[i][5]);
       const items = byUser[l];
       if (!items || !items.length) continue;
 
       const SI  = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴"};
-      let msg   = "☀️ Доброго ранку, " + users[i][1] + "!\n\nВаші задачі:\n\n";
-      items.forEach(t => { msg += (SI[t.status]||"•") + " " + t.title + "\n  📅 " + t.dl + "\n\n"; });
+      let msg   = "☀️ Доброго ранку, " + _tgEsc(users[i][1]) + "!\n\nВаші задачі:\n\n";
+      items.forEach(t => { msg += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + "\n\n"; });
 
       if (tgId && token) _tgSendWithLog(token, tgId, msg);
 
       try {
-        const email = l.includes("@") ? l : l + "@gmail.com";
-        MailApp.sendEmail({
-          to: email,
-          subject: "☀️ Ваші задачі на сьогодні — TaskTracker",
-          htmlBody: _emailHtml(
-            "Ваші задачі на сьогодні",
-            items.map(t => t.title + " | " + t.status + " | до " + t.dl).join("\n"),
-            users[i][1]
-          )
-        });
+        const email = _getUserEmail({ login: l });
+        if (email) {
+          MailApp.sendEmail({
+            to: email,
+            subject: "☀️ Ваші задачі на сьогодні — TaskTracker",
+            htmlBody: _emailHtml(
+              "Ваші задачі на сьогодні",
+              items.map(t => t.title + " | " + t.status + " | до " + t.dl).join("\n"),
+              users[i][1]
+            )
+          });
+        }
       } catch(_) {}
     }
   } catch(e) { Logger.log("morningDigest: " + e.message); }
@@ -1674,9 +1723,10 @@ function deadlineReminders() {
       const dlIso = _cellIso(tasks[i][9], true);
       if (!dlIso || dlIso !== tomorrowIso) continue;
       const execs  = parseExecs(String(tasks[i][6]||""));
-      const author = String(tasks[i][8]||"");
+      const coExec = String(tasks[i][7]||"").toLowerCase().trim();
+      const author = String(tasks[i][8]||"").toLowerCase().trim();
       const dlStr  = _fmtDateUA(dlIso);
-      const all    = [...new Set([...execs, author].filter(Boolean))];
+      const all    = [...new Set([...execs, coExec, author].filter(Boolean))];
       _notifyMany(all,
         "⚠️ Дедлайн завтра: " + tasks[i][1],
         "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4]
@@ -1813,10 +1863,10 @@ function _notifyAllUsers(subject, body, fromLogin) {
     const senderName = sender ? sender.name : fromLogin;
 
     for (let i = 1; i < users.length; i++) {
-      if (!users[i][0]) continue;
+      if (_isSkipUserRow(users[i])) continue;
       const login = String(users[i][0]).toLowerCase().trim();
       const name  = String(users[i][1]||"");
-      const tgId  = String(users[i][5]||"");
+      const tgId  = _normTgId(users[i][5]);
       // Email зі спеціального поля (col 8) або login якщо є @
       const emailField = String(users[i][7]||"").trim();
       const emailAddr  = (emailField && emailField.includes("@")) ? emailField :
@@ -1838,7 +1888,7 @@ function _notifyAllUsers(subject, body, fromLogin) {
       }
 
       if (tgId && token) {
-        _tgSendWithLog(token, tgId, "<b>" + subject + "</b>\n\n" + fullBody);
+        _tgSendWithLog(token, tgId, "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(fullBody));
       }
     }
   } catch(e) { Logger.log("_notifyAllUsers error: " + e.message); }

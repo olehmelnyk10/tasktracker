@@ -1066,7 +1066,9 @@ function _demoAPI(fn, params, onSuccess) {
       case 'getTaskFiles': case 'getInfoFiles':
         onSuccess({ ok:true, files:[] }); break;
       case 'getTgBotName':
-        onSuccess({ ok:true, name:'demo_bot' }); break;
+        onSuccess({ ok:true, name:'demo_bot', webhookUrl:'https://script.google.com/macros/s/demo/exec', pendingCount:0, lastError:'' }); break;
+      case 'registerWebhookUI':
+        onSuccess({ ok:true, url: p[1] || 'https://script.google.com/macros/s/demo/exec' }); break;
       case 'generateTgCode':
         onSuccess({ ok:true, code:'123456' }); break;
       case 'createTask':
@@ -1214,6 +1216,7 @@ function _argsToParams(fn, args) {
     'deleteUser':         { login:a[0], caller:a[1] },
     'generateTgCode':     { caller:a[0] },
     'getTgBotName':       {},
+    'registerWebhookUI':  { caller:a[0], url:a[1]||'' },
     'getAnnouncements':   {},
     'saveAnnouncement':   { data:a[0], caller:a[1] },
     'deleteAnnouncement': { id:a[0], caller:a[1] },
@@ -3385,16 +3388,25 @@ if ('serviceWorker' in navigator && !isGAS()) {
 function runTgWebhook() {
   var st=document.getElementById('tgStatus');
   st.style.display=''; st.textContent='⏳ Реєструємо webhook...'; barOn();
+  var apiUrl = !isGAS() ? GAS_API_URL : '';
   google.script.run
-    .withSuccessHandler(function(r){ barOff(); st.textContent=r.ok ? 'Webhook зареєстровано! '+( r.url||'') : '❌ Помилка: '+(r.err||''); })
-    .withFailureHandler(function(){ barOff(); st.textContent='❌ Помилка виклику GAS'; })
-    .registerWebhookUI();
+    .withSuccessHandler(function(r){ barOff(); st.textContent=r.ok ? 'Webhook зареєстровано: '+(r.url||'') : '❌ Помилка: '+(r.err||''); })
+    .withFailureHandler(function(e){ barOff(); st.textContent='❌ '+((e&&e.message)||'Помилка виклику GAS'); })
+    .registerWebhookUI(me.login, apiUrl);
 }
 function runTgTest() {
   var st=document.getElementById('tgStatus');
-  st.style.display=''; st.textContent='⏳ Перевіряємо бота...'; barOn();
+  st.style.display=''; st.style.whiteSpace='pre-line'; st.textContent='⏳ Перевіряємо бота...'; barOn();
   google.script.run
-    .withSuccessHandler(function(r){ barOff(); st.textContent=r.ok ? 'Бот: @'+r.name+' — працює!' : '❌ '+(r.err||'Бот не відповідає'); })
+    .withSuccessHandler(function(r){
+      barOff();
+      if (!r.ok) { st.textContent='❌ '+(r.err||'Бот не відповідає'); return; }
+      var info = ['Бот: @'+r.name+' — працює'];
+      info.push('Webhook: '+(r.webhookUrl ? r.webhookUrl : 'не встановлено'));
+      if (r.pendingCount) info.push('Оновлень у черзі: '+r.pendingCount);
+      if (r.lastError) info.push('Остання помилка TG: '+r.lastError);
+      st.textContent = info.join('\n');
+    })
     .withFailureHandler(function(){ barOff(); st.textContent='❌ Помилка'; })
     .getTgBotName();
 }

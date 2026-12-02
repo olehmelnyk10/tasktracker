@@ -74,6 +74,7 @@ function _route(fn, p) {
     case "deleteUser":         return _ok(deleteUser(p.login, p.caller));
     case "generateTgCode":     return _ok(generateTgCode(p.caller));
     case "getTgBotName":       return _ok(getTgBotName());
+    case "registerWebhookUI":  return _ok(registerWebhookUI(p.caller, p.url));
     case "getAnnouncements":   return _ok(getAnnouncements());
     case "saveAnnouncement":   return _ok(saveAnnouncement(p.data, p.caller));
     case "deleteAnnouncement": return _ok(deleteAnnouncement(p.id, p.caller));
@@ -1132,9 +1133,30 @@ function getTgBotName() {
     );
     const r = JSON.parse(response.getContentText());
     Logger.log("getMe response: " + JSON.stringify(r));
-    if (r.ok) return { ok: true, name: r.result.username };
-    audit("system", "TG_GETME_FAIL", "", JSON.stringify(r));
-    return { ok: false, err: r.description || "Невірний токен" };
+    if (!r.ok) {
+      audit("system", "TG_GETME_FAIL", "", JSON.stringify(r));
+      return { ok: false, err: r.description || "Невірний токен" };
+    }
+    const res = {
+      ok: true,
+      name: r.result.username,
+      webhookUrl: "",
+      pendingCount: 0,
+      lastError: ""
+    };
+    try {
+      const whRes = UrlFetchApp.fetch(
+        "https://api.telegram.org/bot" + token + "/getWebhookInfo",
+        { muteHttpExceptions: true }
+      );
+      const wh = JSON.parse(whRes.getContentText());
+      if (wh.ok && wh.result) {
+        res.webhookUrl   = String(wh.result.url || "");
+        res.pendingCount = Number(wh.result.pending_update_count || 0);
+        res.lastError    = String(wh.result.last_error_message || "");
+      }
+    } catch(_) {}
+    return res;
   } catch(e) {
     Logger.log("getTgBotName error: " + e.message);
     return { ok: false, err: e.message };
@@ -1196,15 +1218,58 @@ function _handleTelegram(update) {
 }
 
 
-function registerWebhook() {
+function _setTgWebhook(url) {
   const token = cfg("TG_TOKEN");
-  const url   = getAppUrl();
-  if (!token) { Logger.log("❌ TG_TOKEN не знайдено в Settings"); return; }
-  if (!url)   { Logger.log("❌ Спочатку зробіть Deploy"); return; }
-  const r = UrlFetchApp.fetch(
-    "https://api.telegram.org/bot" + token + "/setWebhook?url=" + encodeURIComponent(url)
-  );
-  Logger.log("Webhook: " + r.getContentText());
+  if (!token) return { ok: false, err: "TG_TOKEN не налаштовано в Settings" };
+  const cleanUrl = String(url || "").trim();
+  if (!cleanUrl) return { ok: false, err: "Не вказано URL для webhook" };
+  try {
+    const res = UrlFetchApp.fetch(
+      "https://api.telegram.org/bot" + token + "/setWebhook",
+      {
+        method: "post",
+        contentType: "application/json",
+        payload: JSON.stringify({
+          url: cleanUrl,
+          allowed_updates: ["message", "callback_query", "my_chat_member"]
+        }),
+        muteHttpExceptions: true
+      }
+    );
+    const r = JSON.parse(res.getContentText());
+    if (r.ok) {
+      audit("system", "TG_WEBHOOK_SET", "", cleanUrl);
+      return { ok: true, url: cleanUrl };
+    }
+    audit("system", "TG_WEBHOOK_FAIL", "", r.description || res.getContentText());
+    return { ok: false, err: r.description || "Помилка setWebhook" };
+  } catch(e) {
+    audit("system", "TG_WEBHOOK_FAIL", "", e.message);
+    return { ok: false, err: e.message };
+  }
+}
+
+function registerWebhook() {
+  const url = getAppUrl();
+  if (!url) { Logger.log("❌ Спочатку зробіть Deploy"); return; }
+  const res = _setTgWebhook(url);
+  Logger.log("Webhook: " + JSON.stringify(res));
+}
+
+function registerWebhookUI(callerLogin, customUrl) {
+  try {
+    checkRole(callerLogin, ["Адмін"]);
+    const gasExecRe = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+    let url = getAppUrl();
+    if (!url || !gasExecRe.test(url)) {
+      const candidate = String(customUrl || "").trim();
+      if (gasExecRe.test(candidate)) url = candidate;
+    }
+    if (!url) return { ok: false, err: "Спочатку зробіть Deploy Web App (/exec)" };
+    return _setTgWebhook(url);
+  } catch(e) {
+    return { ok: false, err: e.message };
+  }
 }
 
 // ─── TG ДОПОМІЖНІ ────────────────────────────────

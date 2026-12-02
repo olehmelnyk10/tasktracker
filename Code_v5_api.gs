@@ -75,6 +75,7 @@ function _route(fn, p) {
     case "generateTgCode":     return _ok(generateTgCode(p.caller));
     case "getTgBotName":       return _ok(getTgBotName());
     case "registerWebhookUI":  return _ok(registerWebhookUI(p.caller, p.url));
+    case "disconnectTg":       return _ok(disconnectTg(p.caller));
     case "getAnnouncements":   return _ok(getAnnouncements());
     case "saveAnnouncement":   return _ok(saveAnnouncement(p.data, p.caller));
     case "deleteAnnouncement": return _ok(deleteAnnouncement(p.id, p.caller));
@@ -340,7 +341,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId) };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -1173,6 +1174,30 @@ function getTgBotName() {
     return res;
   } catch(e) {
     Logger.log("getTgBotName error: " + e.message);
+    return { ok: false, err: e.message };
+  }
+}
+
+function disconnectTg(callerLogin) {
+  try {
+    const cl = String(callerLogin || "").toLowerCase().trim();
+    if (!cl) return { ok: false, err: "Не авторизовано" };
+    const uSh = sh("Users");
+    if (!uSh) return { ok: false, err: "Лист Users не знайдено" };
+    const rows = uSh.getDataRange().getValues();
+    let found = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (_isSkipUserRow(rows[i])) continue;
+      if (String(rows[i][0]).toLowerCase().trim() === cl) {
+        uSh.getRange(i + 1, 6).setValue("");
+        found = true;
+        break;
+      }
+    }
+    if (!found) return { ok: false, err: "Користувача не знайдено" };
+    audit(cl, "TG_DISCONNECT", "", "");
+    return { ok: true };
+  } catch(e) {
     return { ok: false, err: e.message };
   }
 }

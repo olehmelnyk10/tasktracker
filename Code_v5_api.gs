@@ -195,6 +195,11 @@ function audit(actor, action, target, detail) {
   } catch(_) {}
 }
 
+function _normTgId(val) {
+  if (val === null || val === undefined || val === "") return "";
+  return String(val).trim().replace(/\.0$/, "");
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -208,7 +213,7 @@ function getUser(login) {
           name:  String(rows[i][1]||"").trim(),
           dept:  String(rows[i][2]||"").trim(),
           role:  String(rows[i][3]||"").trim(),
-          tgId:  String(rows[i][5]||""),
+          tgId:  _normTgId(rows[i][5]),
           email: String(rows[i][7]||""),   // окреме поле email (col 8)
           row:   i + 1
         };
@@ -248,7 +253,7 @@ function loginUser(login, password) {
           name:  String(rows[i][1]||""),
           dept:  String(rows[i][2]||""),
           role:  String(rows[i][3]||""),
-          tg:    !!(rows[i][5])
+          tg:    !!_normTgId(rows[i][5])
         }
       };
     }
@@ -1097,15 +1102,17 @@ function generateTgCode(callerLogin) {
     }
 
     const code = Math.random().toString(36).substring(2,8).toUpperCase();
-    const s    = getOrCreate("TgCodes", ["code","login","createdAt"]);
+    const s    = getOrCreate("TgCodes", ["code","login","createdAt","expiresAt"]);
     const rows = s.getDataRange().getValues();
 
     // Видаляємо старі коди цього користувача
+    const cl = callerLogin.toLowerCase().trim();
     for (let i = rows.length - 1; i >= 1; i--) {
-      if (String(rows[i][1]).toLowerCase().trim() === callerLogin.toLowerCase().trim())
+      if (String(rows[i][1]).toLowerCase().trim() === cl)
         s.deleteRow(i+1);
     }
-    s.appendRow([code, callerLogin.toLowerCase().trim(), nowStr()]);
+    const expiresAt = Date.now() + 600000;
+    s.appendRow([code, cl, nowStr(), expiresAt]);
     audit(callerLogin, "TG_CODE_GEN", "", code);
 
     // Відправляємо код собі в Telegram якщо вже прив'язаний
@@ -1184,20 +1191,63 @@ function doPost(e) {
   }
 }
 
+function _isDuplicateTgUpdate(updateId) {
+  if (updateId === undefined || updateId === null || updateId === "") return false;
+  const idStr = String(updateId);
+  const key = "tg_upd_" + idStr;
+  let cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    if (cache && cache.get(key)) return true;
+  } catch(_) { cache = null; }
+
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const raw = props.getProperty("tg_seen_updates");
+    const list = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(list) && list.indexOf(idStr) !== -1) {
+      try { if (cache) cache.put(key, "1", 21600); } catch(_) {}
+      return true;
+    }
+    const next = (Array.isArray(list) ? list : []).slice(-79);
+    next.push(idStr);
+    props.setProperty("tg_seen_updates", JSON.stringify(next));
+  } catch(_) {}
+
+  try { if (cache) cache.put(key, "1", 21600); } catch(_) {}
+  return false;
+}
+
 function _handleTelegram(update) {
   try {
+    if (update.update_id && _isDuplicateTgUpdate(update.update_id)) {
+      return ContentService.createTextOutput("ok");
+    }
+    if (update.my_chat_member) {
+      return ContentService.createTextOutput("ok");
+    }
     if (update.callback_query) _tgAnswerCb(update.callback_query.id);
     const msg = update.message || (update.callback_query && update.callback_query.message);
     if (!msg) return ContentService.createTextOutput("ok");
-    const chatId = String(msg.chat.id);
-    const text   = update.callback_query ? update.callback_query.data : (msg.text||"").trim();
+    const chatId = _normTgId(msg.chat && msg.chat.id);
+    if (!chatId) return ContentService.createTextOutput("ok");
+    const isCb   = !!update.callback_query;
+    const text   = isCb ? String(update.callback_query.data || "") : String(msg.text || "").trim();
     const token  = cfg("TG_TOKEN");
     const u      = _tgGetUser(chatId);
+
+    if (!isCb) {
+      const mCode = text.match(/^(?:\/start(?:@\w+)?\s+|CODE\s+)([A-Z0-9]{4,12})$/i)
+        || (!u ? text.match(/^([A-Z0-9]{6})$/i) : null);
+      if (mCode) {
+        _tgBind(token, chatId, mCode[1].toUpperCase());
+        return ContentService.createTextOutput("ok");
+      }
+    }
+
     if (!u) {
-      if (text === "/start")
-        _tgSend(token, chatId, "👋 <b>TaskTracker — Рамедас Україна</b>\n\nДля прив'язки:\n1. Відкрийте TaskTracker\n2. Налаштування → «Отримати код»\n3. Надішліть сюди: <code>CODE XXXXXX</code>");
-      else if (text.toUpperCase().startsWith("CODE "))
-        _tgBind(token, chatId, text.substring(5).trim().toUpperCase());
+      if (/^\/start(?:@\w+)?$/i.test(text))
+        _tgSend(token, chatId, "👋 <b>TaskTracker — Рамедас Україна</b>\n\nДля прив'язки:\n1. Відкрийте TaskTracker\n2. Налаштування → «Отримати код прив'язки»\n3. Надішліть сюди код або відкрийте посилання з кнопки");
       else
         _tgSend(token, chatId, "Надішліть /start або CODE XXXXXX для прив'язки.");
       return ContentService.createTextOutput("ok");
@@ -1275,58 +1325,82 @@ function registerWebhookUI(callerLogin, customUrl) {
 // ─── TG ДОПОМІЖНІ ────────────────────────────────
 function _tgGetUser(chatId) {
   try {
+    const target = _normTgId(chatId);
+    if (!target) return null;
     const rows = sh("Users").getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++)
-      if (String(rows[i][5]) === String(chatId))
+    for (let i = 1; i < rows.length; i++) {
+      if (_isSkipUserRow(rows[i])) continue;
+      if (_normTgId(rows[i][5]) === target)
         return {
           login: String(rows[i][0]).toLowerCase().trim(),
-          name:  String(rows[i][1]),
-          role:  String(rows[i][3])
+          name:  String(rows[i][1]||"").trim(),
+          role:  String(rows[i][3]||"").trim()
         };
+    }
     return null;
   } catch(_) { return null; }
 }
 
 function _tgBind(token, chatId, code) {
   try {
-    const s    = getOrCreate("TgCodes", ["code","login","createdAt"]);
+    const s    = getOrCreate("TgCodes", ["code","login","createdAt","expiresAt"]);
     const rows = s.getDataRange().getValues();
+    const cleanCode = String(code || "").trim().toUpperCase();
+    const cleanChat = _normTgId(chatId);
 
     for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).trim().toUpperCase() !== code) continue;
+      if (String(rows[i][0]).trim().toUpperCase() !== cleanCode) continue;
 
       const login = String(rows[i][1]).toLowerCase().trim();
 
-      // Перевіряємо термін дії (10 хвилин)
-      const created    = new Date(rows[i][2]);
-      const ageMinutes = (new Date() - created) / 60000;
-      if (ageMinutes > 10) {
+      // Перевіряємо термін дії (10 хвилин) без залежності від таймзони таблиці
+      let expired = false;
+      const expRaw = Number(rows[i][3] || 0);
+      if (expRaw > 0) {
+        expired = Date.now() > expRaw;
+      } else if (rows[i][2]) {
+        const cr = rows[i][2];
+        let crMs = 0;
+        if (cr instanceof Date && !isNaN(cr.getTime())) crMs = cr.getTime();
+        else {
+          const iso = _cellIso(cr, false);
+          if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(iso)) {
+            const p = Utilities.parseDate(iso.length === 16 ? iso + ":00" : iso, TZ, "yyyy-MM-dd HH:mm:ss");
+            crMs = p.getTime();
+          }
+        }
+        if (crMs > 0) expired = (Date.now() - crMs) > 600000;
+      }
+      if (expired) {
         s.deleteRow(i+1);
-        _tgSend(token, chatId, "⏳ Код прострочено. Згенеруйте новий у Налаштуваннях.");
+        _tgSend(token, cleanChat, "⏳ Код прострочено. Згенеруйте новий у Налаштуваннях.");
         return;
       }
 
-      // Зберігаємо chatId
+      // Зберігаємо chatId як текст і прибираємо дублі в інших рядках
       const uSh  = sh("Users");
       const uR   = uSh.getDataRange().getValues();
       let bound  = false;
       for (let j = 1; j < uR.length; j++) {
-        if (String(uR[j][0]).toLowerCase().trim() === login) {
-          uSh.getRange(j+1, 6).setValue(chatId);
+        if (_isSkipUserRow(uR[j])) continue;
+        const rowLogin = String(uR[j][0]).toLowerCase().trim();
+        if (rowLogin === login) {
+          uSh.getRange(j+1, 6).setNumberFormat("@").setValue(cleanChat);
           bound = true;
-          break;
+        } else if (_normTgId(uR[j][5]) === cleanChat) {
+          uSh.getRange(j+1, 6).setValue("");
         }
       }
       if (!bound) {
-        _tgSend(token, chatId, "❌ Користувача не знайдено.");
+        _tgSend(token, cleanChat, "❌ Користувача не знайдено.");
         return;
       }
 
       s.deleteRow(i+1);
       const u = getUser(login);
-      audit(login, "TG_BIND", "", "chatId:" + chatId);
+      audit(login, "TG_BIND", "", "chatId:" + cleanChat);
 
-      _tgSend(token, chatId,
+      _tgSend(token, cleanChat,
         "✅ <b>Telegram прив'язано!</b>\n\n" +
         "👤 " + (u ? u.name : login) + "\n" +
         "🏢 " + (u ? u.dept : "") + "\n" +
@@ -1335,7 +1409,7 @@ function _tgBind(token, chatId, code) {
       );
       return;
     }
-    _tgSend(token, chatId, "❌ Невірний код. Перевірте і спробуйте ще раз.");
+    _tgSend(token, cleanChat, "❌ Невірний код. Перевірте і спробуйте ще раз.");
   } catch(err) {
     Logger.log("_tgBind error: " + err.message);
     _tgSend(token, chatId, "❌ Помилка прив'язки: " + err.message);
@@ -1780,7 +1854,7 @@ function initSheets() {
   getOrCreate("InfoRecords",  ["id","dept","heading","category","content","author","createdAt","updatedAt"]);
   getOrCreate("InfoFiles",    ["id","infoId","fileName","fileUrl","uploadedBy","uploadedAt"]);
   getOrCreate("Settings",     ["key","value"]);
-  getOrCreate("TgCodes",      ["code","login","createdAt"]);
+  getOrCreate("TgCodes",      ["code","login","createdAt","expiresAt"]);
   getOrCreate("AuditLog",     ["timestamp","actor","action","targetId","detail"]);
   getOrCreate("TaskFiles",    ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"]);
   // Оголошення

@@ -11,7 +11,7 @@
  *  7. Telegram sendMessage з повним логуванням відповіді
  */
 
-const TZ       = "GMT+3";
+const TZ       = "Europe/Kyiv";
 const ROLE_MGR = ["Адмін", "Дирекція", "Керівник"];
 // Всі ролі системи
 const ALL_ROLES = ["Адмін", "Дирекція", "Керівник", "Співробітник"];
@@ -21,11 +21,7 @@ const STATUS_AT_WORK = "На роботі";
 // ─── ВХІДНА ТОЧКА ────────────────────────────────
 // ─── CORS ────────────────────────────────────────────────────
 function _cors(out) {
-  return out
-    .setMimeType(ContentService.MimeType.JSON)
-    .setHeader("Access-Control-Allow-Origin", "*")
-    .setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-    .setHeader("Access-Control-Allow-Headers", "Content-Type");
+  return out.setMimeType(ContentService.MimeType.JSON);
 }
 function _ok(data) {
   return _cors(ContentService.createTextOutput(JSON.stringify(data)));

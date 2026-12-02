@@ -217,17 +217,25 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .psdel:hover{color:var(--rd);}
 /* ════════════════ EXEC DROPDOWN ════════════════ */
 .exw{position:relative;}
-.exd{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:38px;transition:border-color .14s;}
+.exd{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;transition:border-color .14s;}
 .exd:hover{border-color:var(--bd2);}
 .exd.hv{color:var(--tx);}
-.exdrop{position:absolute;z-index:100;top:calc(100% + 3px);left:0;right:0;background:var(--sf);border:1px solid var(--bd2);border-radius:var(--r);box-shadow:var(--shl);max-height:210px;overflow-y:auto;}
-.exsrch{padding:7px 11px;border-bottom:1px solid var(--bd);}
-.exsrch input{background:var(--sf2);border:1px solid var(--bd);border-radius:7px;padding:5px 9px;font-size:11px;font-family:inherit;color:var(--tx);width:100%;outline:none;}
-.exi{display:flex;align-items:center;gap:7px;padding:7px 11px;cursor:pointer;transition:background .1s;}
+.exdrop{position:absolute;z-index:120;top:calc(100% + 4px);left:0;right:0;background:var(--sf);border:1px solid var(--bd2);border-radius:var(--r);box-shadow:var(--shl);max-height:236px;display:flex;flex-direction:column;overflow:hidden;}
+#coDrop{top:auto;bottom:calc(100% + 4px);}
+.exsrch{padding:7px 10px;border-bottom:1px solid var(--bd);background:var(--sf);flex-shrink:0;display:flex;align-items:center;gap:6px;}
+.exsrch input{background:var(--sf2);border:1px solid var(--bd);border-radius:7px;padding:6px 9px;font-size:12px;font-family:inherit;color:var(--tx);width:100%;outline:none;flex:1;min-width:0;}
+.exsrch input:focus{border-color:rgba(247,132,17,.5);}
+.exclr{background:var(--sf2);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;color:var(--tx2);cursor:pointer;white-space:nowrap;flex-shrink:0;font-family:inherit;line-height:1.2;}
+.exclr:hover{border-color:var(--bd2);color:var(--tx);}
+.exlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+.exi{display:flex;align-items:center;gap:8px;padding:8px 11px;cursor:pointer;transition:background .1s;user-select:none;}
 .exi:hover{background:var(--sf2);}
-.exi input{accent-color:var(--ac);width:13px;height:13px;cursor:pointer;flex-shrink:0;}
-.exin{font-size:11px;color:var(--tx);flex:1;}
-.exid{font-size:8px;color:var(--tx3);}
+.exi.on{background:rgba(247,132,17,.10);}
+.exi.dis{opacity:.48;cursor:not-allowed;}
+.exi.dis:hover{background:transparent;}
+.exi input{accent-color:var(--ac);width:14px;height:14px;cursor:pointer;flex-shrink:0;}
+.exin{font-size:12px;color:var(--tx);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.exid{font-size:9px;color:var(--tx3);max-width:135px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;}
 .exempty{padding:12px 11px;text-align:center;font-size:11px;color:var(--tx3);display:flex;flex-direction:column;align-items:center;gap:7px;}
 .dlw{position:relative;}
 .dld{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);display:flex;align-items:center;justify-content:space-between;min-height:38px;transition:all .14s;}
@@ -749,11 +757,31 @@ select.inp option{background:var(--sf2);color:var(--tx);}
       <div>
         <label class="lbl">Виконавці *</label>
         <div class="exw" id="exW">
-          <div class="exd" id="exD" onclick="toggleExDrop()"><span id="exTxt">Оберіть виконавців...</span><span style="color:var(--tx3);font-size:10px;">▼</span></div>
-          <div id="exDrop" class="exdrop" style="display:none;"><div class="exsrch"><input type="text" placeholder="Пошук..." oninput="filtExDrop(this.value)"></div><div id="exL2"></div></div>
+          <div class="exd" id="exD" onclick="toggleExDrop()"><span id="exTxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Оберіть виконавців або пошук за прізвищем...</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></div>
+          <div id="exDrop" class="exdrop" style="display:none;">
+            <div class="exsrch">
+              <input id="exSrch" type="text" placeholder="Введіть прізвище або ім'я..." autocomplete="off" oninput="filtExDrop(this.value)" onkeydown="if(event.key==='Escape')closeExDrop()">
+              <button type="button" id="exSrchClr" class="exclr" style="display:none;" onclick="clearExSearch(event)" title="Очистити пошук">×</button>
+              <button type="button" id="exSelClr" class="exclr" style="display:none;" onclick="clearExSelection(event)" title="Зняти вибір">Скинути</button>
+            </div>
+            <div id="exL2" class="exlist"></div>
+          </div>
         </div>
       </div>
-      <div><label class="lbl">Суміжний виконавець</label><select id="fCo" class="inp"><option value="">— Не призначати —</option></select></div>
+      <div>
+        <label class="lbl">Суміжний виконавець</label>
+        <div class="exw" id="coW">
+          <div class="exd" id="coD" onclick="toggleCoDrop()"><span id="coTxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">— Не призначати —</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></div>
+          <div id="coDrop" class="exdrop" style="display:none;">
+            <div class="exsrch">
+              <input id="coSrch" type="text" placeholder="Введіть прізвище або ім'я..." autocomplete="off" oninput="filtCoDrop(this.value)" onkeydown="if(event.key==='Escape')closeCoDrop()">
+              <button type="button" id="coSrchClr" class="exclr" style="display:none;" onclick="clearCoSearch(event)" title="Очистити пошук">×</button>
+            </div>
+            <div id="coL2" class="exlist"></div>
+          </div>
+          <input type="hidden" id="fCo" value="">
+        </div>
+      </div>
       <div>
         <label class="lbl">Дедлайн</label>
         <div class="dlw" id="fDlW">
@@ -983,8 +1011,13 @@ var DEMO = {
   users: [
     { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com' },
     { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com' },
+    { login:'melnyk',  name:'Оксана Мельник',    dept:'Технологічний відділ', role:'Керівник', email:'melnyk@example.com' },
     { login:'koval',   name:'Марія Коваль',      dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Співробітник', email:'koval@example.com' },
-    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Працівник',  email:'shevch@example.com' }
+    { login:'tkach',   name:'Андрій Ткаченко',   dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Керівник', email:'tkach@example.com' },
+    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Співробітник',  email:'shevch@example.com' },
+    { login:'bondar',  name:'Наталія Бондар',    dept:'Відділ постачання', role:'Співробітник',  email:'bondar@example.com' },
+    { login:'savch',   name:'Віктор Савченко',   dept:'Юридичний відділ',  role:'Керівник',      email:'savch@example.com' },
+    { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com' }
   ],
   tasks: [
     { id:'T-1001', title:'Підготувати квартальний звіт', desc:'Зібрати дані по відділах і оформити презентацію.', status:'В роботі', priority:'Важливий', deadline:'2026-07-15', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecName:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'2026-07-01', closedAt:'', type:'Задача' },
@@ -1037,10 +1070,27 @@ function _demoAPI(fn, params, onSuccess) {
       case 'generateTgCode':
         onSuccess({ ok:true, code:'123456' }); break;
       case 'createTask':
-        var d=p[0]||{}; var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:d.executor||'', executors:d.executors||[], execNames:'', execDepts:'', coExec:'', coExecName:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:'Задача' };
-        DEMO.tasks.push(nt); onSuccess({ ok:true, id:nt.id }); break;
+        var d=p[0]||{};
+        var exArr=(d.executors||[]).slice();
+        var exNms=exArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
+        var coLg=d.coExec||'';
+        var coU=coLg?DEMO.users.find(function(x){return x.login===coLg;}):null;
+        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coLg, coExecName:coU?coU.name:coLg, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coLg===DEMO.me.login, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
+        DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id }); break;
       case 'editTask':
-        var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;}); if(t) Object.assign(t,data); onSuccess({ ok:true }); break;
+        var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
+        if(t){
+          Object.assign(t,data);
+          if(Array.isArray(data.executors)){
+            t.execNames=data.executors.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
+            t.isExec=data.executors.indexOf(DEMO.me.login)!==-1||t.coExec===DEMO.me.login;
+          }
+          if(data.coExec!==undefined){
+            var cu=data.coExec?DEMO.users.find(function(x){return x.login===data.coExec;}):null;
+            t.coExecName=cu?cu.name:(data.coExec||'');
+          }
+        }
+        onSuccess({ ok:true }); break;
       case 'deleteTask':
         DEMO.tasks = DEMO.tasks.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'updateTaskStatus':
@@ -1314,7 +1364,9 @@ window.addEventListener('DOMContentLoaded', function() {
   document.getElementById('aPs').addEventListener('keydown', function(e){ if(e.key==='Enter') doLogin(); });
   document.addEventListener('click', function(e) {
     if (document.getElementById('exW') && !document.getElementById('exW').contains(e.target))
-      document.getElementById('exDrop').style.display='none';
+      closeExDrop();
+    if (document.getElementById('coW') && !document.getElementById('coW').contains(e.target))
+      closeCoDrop();
   });
 });
 
@@ -2007,6 +2059,16 @@ function _ensureDeptOptions() {
   });
 }
 
+function _matchUserQuery(name, login, q) {
+  if (!q) return true;
+  var hay = (String(name || '') + ' ' + String(login || '')).toLowerCase();
+  var tokens = String(q).toLowerCase().trim().split(/\s+/).filter(Boolean);
+  for (var i = 0; i < tokens.length; i++) {
+    if (hay.indexOf(tokens[i]) === -1) return false;
+  }
+  return true;
+}
+
 function _openTaskFormUI() {
   _ensureDeptOptions();
   document.getElementById('fEId').value='';
@@ -2016,7 +2078,10 @@ function _openTaskFormUI() {
   document.getElementById('fDl').value=''; document.getElementById('fCo').value='';
   syncDeadlineDisp();
   document.getElementById('fStRow').style.display='none';
-  selExecs=[]; fillExL(false); openM('mTask');
+  selExecs=[];
+  closeExDrop(); closeCoDrop();
+  fillExL(false);
+  openM('mTask');
   setTimeout(function(){document.getElementById('fTi').focus();},140);
 }
 function openEdit(tid) {
@@ -2037,9 +2102,10 @@ function openEdit(tid) {
   document.getElementById('fStRow').style.display=''; document.getElementById('fSt').value=t.status;
   document.getElementById('fDl').value=deadlineToInput(t.deadline);
   syncDeadlineDisp();
+  document.getElementById('fCo').value=String(t.coExec||'').toLowerCase().trim();
   selExecs=(t.executors||[]).map(function(x){return String(x).toLowerCase().trim();}).filter(Boolean);
+  closeExDrop(); closeCoDrop();
   fillExL(true);
-  setTimeout(function(){document.getElementById('fCo').value=t.coExec||'';},110);
   openM('mTask');
 }
 
@@ -2052,27 +2118,30 @@ function onDeptChange() {
       return u && String(u[2] || '').trim() === dept;
     });
   }
+  var exInp = document.getElementById('exSrch'); if (exInp) exInp.value = '';
+  var clr = document.getElementById('exSrchClr'); if (clr) clr.style.display = 'none';
   fillExL(false);
 }
 
 function fillExL(keepSelectedCrossDept) {
-  var dept=String(document.getElementById('fDp').value || '').trim();
-  var list=document.getElementById('exL2'), coS=document.getElementById('fCo'); if(!list) return;
-  var frag=document.createDocumentFragment(), coF=document.createDocumentFragment();
-  var dO=document.createElement('option'); dO.value=''; dO.textContent='— Не призначати —'; coF.appendChild(dO);
-  var allUsers=_validUsers().slice().sort(function(a,b){
-    var aD=dept && String(a[2]||'').trim()===dept, bD=dept && String(b[2]||'').trim()===dept;
-    if (aD && !bD) return -1;
-    if (!aD && bD) return 1;
-    return String(a[1]||'').localeCompare(String(b[1]||''),'uk');
+  var dept = String(document.getElementById('fDp').value || '').trim();
+  var list = document.getElementById('exL2'), coList = document.getElementById('coL2');
+  if (!list) return;
+
+  var allUsers = _validUsers().slice();
+  allUsers.sort(function(a, b) {
+    return String(a[1] || '').localeCompare(String(b[1] || ''), 'uk');
   });
-  var deptUsers = dept ? allUsers.filter(function(r){
-    var uDept = String(r[2]||'').trim();
+
+  var deptUsers = dept ? allUsers.filter(function(r) {
+    var uDept = String(r[2] || '').trim();
     var lg = String(r[0]).toLowerCase().trim();
     if (uDept === dept) return true;
     if (keepSelectedCrossDept && selExecs.indexOf(lg) !== -1) return true;
     return false;
   }) : allUsers;
+
+  var frag = document.createDocumentFragment();
   if (!deptUsers.length) {
     var emp = document.createElement('div');
     emp.className = 'exempty';
@@ -2080,29 +2149,246 @@ function fillExL(keepSelectedCrossDept) {
     frag.appendChild(emp);
   } else {
     deptUsers.forEach(function(r) {
-      var lg=String(r[0]).toLowerCase().trim();
-      var it=document.createElement('div'); it.className='exi';
-      var ck=document.createElement('input'); ck.type='checkbox'; ck.value=lg; ck.checked=selExecs.indexOf(lg)!==-1;
-      ck.onchange=function(){ if(ck.checked){if(selExecs.indexOf(lg)===-1)selExecs.push(lg);}else selExecs=selExecs.filter(function(x){return x!==lg;}); updExD(); };
-      var nm=document.createElement('span'); nm.className='exin'; nm.textContent=String(r[1]);
-      var dp=document.createElement('span'); dp.className='exid'; dp.textContent=(!dept||String(r[2]||'').trim()!==dept)?String(r[2]||'Без відділу').substring(0,18):'';
-      it.appendChild(ck); it.appendChild(nm); if(dp.textContent) it.appendChild(dp); frag.appendChild(it);
+      var lg = String(r[0]).toLowerCase().trim();
+      var nmTxt = String(r[1] || lg).trim();
+      var dpTxt = String(r[2] || '').trim();
+      var it = document.createElement('label');
+      it.className = 'exi' + (selExecs.indexOf(lg) !== -1 ? ' on' : '');
+      it.setAttribute('data-name', nmTxt);
+      it.setAttribute('data-login', lg);
+      var ck = document.createElement('input');
+      ck.type = 'checkbox'; ck.value = lg; ck.checked = selExecs.indexOf(lg) !== -1;
+      ck.onchange = function() {
+        if (ck.checked) {
+          if (selExecs.indexOf(lg) === -1) selExecs.push(lg);
+          it.classList.add('on');
+          var coInp = document.getElementById('fCo');
+          if (coInp && coInp.value === lg) coInp.value = '';
+        } else {
+          selExecs = selExecs.filter(function(x) { return x !== lg; });
+          it.classList.remove('on');
+        }
+        updExD();
+        _renderCoList(allUsers, dept);
+      };
+      var nm = document.createElement('span'); nm.className = 'exin'; nm.textContent = nmTxt;
+      var dp = document.createElement('span'); dp.className = 'exid';
+      dp.textContent = (!dept || dpTxt !== dept) ? (dpTxt || 'Без відділу') : '';
+      it.appendChild(ck); it.appendChild(nm);
+      if (dp.textContent) it.appendChild(dp);
+      frag.appendChild(it);
     });
   }
-  allUsers.forEach(function(r) {
-    var lg=String(r[0]).toLowerCase().trim();
-    var oo=document.createElement('option'); oo.value=lg; oo.textContent=String(r[1]); coF.appendChild(oo);
-  });
-  list.innerHTML=''; list.appendChild(frag); coS.innerHTML=''; coS.appendChild(coF); updExD();
+  var srchEmpty = document.createElement('div');
+  srchEmpty.id = 'exSrchEmpty';
+  srchEmpty.className = 'exempty';
+  srchEmpty.style.display = 'none';
+  frag.appendChild(srchEmpty);
+
+  list.innerHTML = ''; list.appendChild(frag);
+  if (coList) _renderCoList(allUsers, dept);
+  updExD();
+
+  var curQ = document.getElementById('exSrch') ? document.getElementById('exSrch').value : '';
+  if (curQ) filtExDrop(curQ);
 }
-function toggleExDrop(){ var d=document.getElementById('exDrop'); d.style.display=d.style.display==='none'?'block':'none'; }
-function filtExDrop(q){ document.querySelectorAll('.exi').forEach(function(it){it.style.display=it.textContent.toLowerCase().indexOf(q.toLowerCase())!==-1?'':'none';}); }
+
+function _renderCoList(allUsers, dept) {
+  var coList = document.getElementById('coL2'); if (!coList) return;
+  var curCo = String(document.getElementById('fCo').value || '').toLowerCase().trim();
+  var coFrag = document.createDocumentFragment();
+
+  var noneRow = document.createElement('div');
+  noneRow.className = 'exi' + (!curCo ? ' on' : '');
+  noneRow.setAttribute('data-none', '1');
+  noneRow.innerHTML = '<span class="exin" style="color:var(--tx2);">— Не призначати —</span>';
+  noneRow.onclick = function() { selectCoExec(''); };
+  coFrag.appendChild(noneRow);
+
+  var sortedCo = allUsers.slice().sort(function(a, b) {
+    var aD = dept && String(a[2] || '').trim() === dept;
+    var bD = dept && String(b[2] || '').trim() === dept;
+    if (aD && !bD) return -1;
+    if (!aD && bD) return 1;
+    return String(a[1] || '').localeCompare(String(b[1] || ''), 'uk');
+  });
+
+  sortedCo.forEach(function(r) {
+    var lg = String(r[0]).toLowerCase().trim();
+    var nmTxt = String(r[1] || lg).trim();
+    var dpTxt = String(r[2] || '').trim();
+    var isMainExec = selExecs.indexOf(lg) !== -1;
+    var row = document.createElement('div');
+    row.className = 'exi' + (curCo === lg ? ' on' : '') + (isMainExec ? ' dis' : '');
+    row.setAttribute('data-name', nmTxt);
+    row.setAttribute('data-login', lg);
+    var nm = document.createElement('span'); nm.className = 'exin';
+    nm.textContent = nmTxt + (dept && dpTxt === dept ? ' ✓' : '');
+    var dp = document.createElement('span'); dp.className = 'exid';
+    dp.textContent = isMainExec ? 'Вже обрано' : (dpTxt || '');
+    row.appendChild(nm);
+    if (dp.textContent) row.appendChild(dp);
+    if (!isMainExec) {
+      row.onclick = function() { selectCoExec(lg); };
+    }
+    coFrag.appendChild(row);
+  });
+
+  var coEmpty = document.createElement('div');
+  coEmpty.id = 'coSrchEmpty';
+  coEmpty.className = 'exempty';
+  coEmpty.style.display = 'none';
+  coEmpty.textContent = 'Співробітників за запитом не знайдено';
+  coFrag.appendChild(coEmpty);
+
+  coList.innerHTML = ''; coList.appendChild(coFrag);
+  updCoD();
+
+  var curCoQ = document.getElementById('coSrch') ? document.getElementById('coSrch').value : '';
+  if (curCoQ) filtCoDrop(curCoQ);
+}
+
+function selectCoExec(lg) {
+  var inp = document.getElementById('fCo'); if (inp) inp.value = lg || '';
+  updCoD();
+  closeCoDrop();
+  var dept = String(document.getElementById('fDp').value || '').trim();
+  _renderCoList(_validUsers(), dept);
+}
+
+function updCoD() {
+  var d = document.getElementById('coD'), sp = document.getElementById('coTxt'), inp = document.getElementById('fCo');
+  if (!d || !sp || !inp) return;
+  var lg = String(inp.value || '').toLowerCase().trim();
+  if (!lg) { sp.textContent = '— Не призначати —'; d.classList.remove('hv'); return; }
+  var r = _validUsers().find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
+  sp.textContent = r ? String(r[1]).trim() : lg;
+  d.classList.add('hv');
+}
+
+function closeExDrop() {
+  var d = document.getElementById('exDrop'); if (!d) return;
+  d.style.display = 'none';
+  var inp = document.getElementById('exSrch'); if (inp) inp.value = '';
+  var clr = document.getElementById('exSrchClr'); if (clr) clr.style.display = 'none';
+  filtExDrop('');
+}
+function toggleExDrop() {
+  var d = document.getElementById('exDrop'); if (!d) return;
+  closeCoDrop();
+  if (d.style.display !== 'none') { closeExDrop(); return; }
+  d.style.display = 'flex';
+  var inp = document.getElementById('exSrch');
+  if (inp) {
+    inp.value = '';
+    filtExDrop('');
+    if (window.innerWidth > 768) setTimeout(function() { inp.focus(); }, 15);
+  }
+}
+function clearExSearch(ev) {
+  if (ev) ev.stopPropagation();
+  var inp = document.getElementById('exSrch');
+  if (inp) { inp.value = ''; filtExDrop(''); inp.focus(); }
+}
+function clearExSelection(ev) {
+  if (ev) ev.stopPropagation();
+  selExecs = [];
+  fillExL(false);
+  var inp = document.getElementById('exSrch');
+  if (inp && window.innerWidth > 768) inp.focus();
+}
+function switchToAllDeptsSearch(ev) {
+  if (ev) ev.stopPropagation();
+  var q = document.getElementById('exSrch') ? document.getElementById('exSrch').value : '';
+  document.getElementById('fDp').value = '';
+  fillExL(false);
+  var inp = document.getElementById('exSrch');
+  if (inp) { inp.value = q; filtExDrop(q); inp.focus(); }
+}
+function filtExDrop(q) {
+  var list = document.getElementById('exL2'); if (!list) return;
+  var qt = String(q || '').trim();
+  var clr = document.getElementById('exSrchClr');
+  if (clr) clr.style.display = qt ? '' : 'none';
+  var shown = 0;
+  var rows = list.querySelectorAll('.exi');
+  rows.forEach(function(it) {
+    var ok = _matchUserQuery(it.getAttribute('data-name'), it.getAttribute('data-login'), qt);
+    it.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  var emp = document.getElementById('exSrchEmpty');
+  if (emp) {
+    if (rows.length > 0 && shown === 0 && qt) {
+      var dept = String(document.getElementById('fDp').value || '').trim();
+      var globalHits = dept ? _validUsers().filter(function(r) { return _matchUserQuery(r[1], r[0], qt); }).length : 0;
+      if (dept && globalHits > 0) {
+        emp.innerHTML = '<div>У вибраному відділі не знайдено</div>' +
+          '<button type="button" class="btn bgh bsm" onclick="switchToAllDeptsSearch(event)">Показати з усіх відділів (' + globalHits + ')</button>';
+      } else {
+        emp.textContent = 'Співробітників за запитом не знайдено';
+      }
+      emp.style.display = 'flex';
+    } else {
+      emp.style.display = 'none';
+    }
+  }
+}
+
+function closeCoDrop() {
+  var d = document.getElementById('coDrop'); if (!d) return;
+  d.style.display = 'none';
+  var inp = document.getElementById('coSrch'); if (inp) inp.value = '';
+  var clr = document.getElementById('coSrchClr'); if (clr) clr.style.display = 'none';
+  filtCoDrop('');
+}
+function toggleCoDrop() {
+  var d = document.getElementById('coDrop'); if (!d) return;
+  closeExDrop();
+  if (d.style.display !== 'none') { closeCoDrop(); return; }
+  d.style.display = 'flex';
+  var inp = document.getElementById('coSrch');
+  if (inp) {
+    inp.value = '';
+    filtCoDrop('');
+    if (window.innerWidth > 768) setTimeout(function() { inp.focus(); }, 15);
+  }
+}
+function clearCoSearch(ev) {
+  if (ev) ev.stopPropagation();
+  var inp = document.getElementById('coSrch');
+  if (inp) { inp.value = ''; filtCoDrop(''); inp.focus(); }
+}
+function filtCoDrop(q) {
+  var list = document.getElementById('coL2'); if (!list) return;
+  var qt = String(q || '').trim();
+  var clr = document.getElementById('coSrchClr');
+  if (clr) clr.style.display = qt ? '' : 'none';
+  var shown = 0;
+  list.querySelectorAll('.exi').forEach(function(it) {
+    if (it.getAttribute('data-none') === '1') {
+      it.style.display = qt ? 'none' : '';
+      return;
+    }
+    var ok = _matchUserQuery(it.getAttribute('data-name'), it.getAttribute('data-login'), qt);
+    it.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  var emp = document.getElementById('coSrchEmpty');
+  if (emp) emp.style.display = (qt && shown === 0) ? 'flex' : 'none';
+}
+
 function updExD() {
-  var d=document.getElementById('exD'), sp=document.getElementById('exTxt');
-  if (!selExecs.length) { sp.textContent='Оберіть виконавців...'; d.classList.remove('hv'); return; }
-  var valid=_validUsers();
-  var ns=selExecs.map(function(lg){ var r=valid.find(function(u){return String(u[0]).toLowerCase().trim()===lg;}); return r?String(r[1]):lg; });
-  sp.textContent=ns.join(', '); d.classList.add('hv');
+  var d = document.getElementById('exD'), sp = document.getElementById('exTxt'), sClr = document.getElementById('exSelClr');
+  if (!d || !sp) return;
+  if (sClr) sClr.style.display = selExecs.length ? '' : 'none';
+  if (!selExecs.length) { sp.textContent = 'Оберіть виконавців або пошук за прізвищем...'; d.classList.remove('hv'); return; }
+  var valid = _validUsers();
+  var ns = selExecs.map(function(lg) {
+    var r = valid.find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
+    return r ? String(r[1]).trim() : lg;
+  });
+  sp.textContent = ns.join(', '); d.classList.add('hv');
 }
 function submitTask() {
   var ti=document.getElementById('fTi').value.trim();

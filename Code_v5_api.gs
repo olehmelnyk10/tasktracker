@@ -106,6 +106,70 @@ function cfg(key) {
   } catch(_) { return ""; }
 }
 
+let _cachedSheetTz = "";
+function _sheetTz() {
+  if (!_cachedSheetTz) {
+    try { _cachedSheetTz = ss().getSpreadsheetTimeZone() || TZ; }
+    catch(_) { _cachedSheetTz = TZ; }
+  }
+  return _cachedSheetTz;
+}
+
+const _EN_MONTHS = {Jan:"01",Feb:"02",Mar:"03",Apr:"04",May:"05",Jun:"06",Jul:"07",Aug:"08",Sep:"09",Oct:"10",Nov:"11",Dec:"12"};
+
+function _cellIso(val, dateOnly) {
+  if (val === null || val === undefined || val === "") return "";
+  if (val instanceof Date) {
+    if (isNaN(val.getTime())) return "";
+    const s = Utilities.formatDate(val, _sheetTz(), dateOnly ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm");
+    return dateOnly ? s : s.replace(/ 00:00$/, "");
+  }
+  const str = String(val).trim().replace(/^'+/, "");
+  if (!str || str === "—") return "";
+  let m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+  if (m) {
+    const d = m[1] + "-" + m[2] + "-" + m[3];
+    if (dateOnly) return d;
+    return (m[4] && m[4] !== "00:00") ? (d + " " + m[4]) : d;
+  }
+  m = str.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+  if (m) {
+    const d = m[3] + "-" + m[2] + "-" + m[1];
+    if (dateOnly) return d;
+    return (m[4] && m[4] !== "00:00") ? (d + " " + m[4]) : d;
+  }
+  m = str.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+  if (m && _EN_MONTHS[m[1]]) {
+    const d = m[3] + "-" + _EN_MONTHS[m[1]] + "-" + String(m[2]).padStart(2, "0");
+    if (dateOnly) return d;
+    return (m[4] && m[4] !== "00:00") ? (d + " " + m[4]) : d;
+  }
+  return dateOnly ? str.substring(0, 10) : str.substring(0, 16);
+}
+
+function _fmtDateUA(val) {
+  const iso = _cellIso(val, true);
+  if (!iso) return "—";
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? (m[3] + "." + m[2] + "." + m[1]) : iso;
+}
+
+function _fmtDateTimeUA(val) {
+  const iso = _cellIso(val, false);
+  if (!iso) return "—";
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}))?$/);
+  if (!m) return iso;
+  return m[3] + "." + m[2] + "." + m[1] + (m[4] ? " " + m[4] : "");
+}
+
+function _isSkipUserRow(r) {
+  if (!r || !r[0]) return true;
+  const lg = String(r[0]).toLowerCase().trim();
+  if (!lg || lg === "login" || lg === "h" || lg.indexOf("tasktracker") !== -1 || lg.indexOf("🎯") !== -1) return true;
+  if (String(r[1]||"").toLowerCase().trim() === "name" && String(r[3]||"").toLowerCase().trim() === "role") return true;
+  return false;
+}
+
 function nowStr() {
   return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss");
 }
@@ -136,13 +200,13 @@ function getUser(login) {
   try {
     const rows = sh("Users").getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
-      if (!rows[i][0]) continue;
+      if (_isSkipUserRow(rows[i])) continue;
       if (String(rows[i][0]).toLowerCase().trim() === cl)
         return {
           login: cl,
-          name:  String(rows[i][1]||""),
-          dept:  String(rows[i][2]||""),
-          role:  String(rows[i][3]||""),
+          name:  String(rows[i][1]||"").trim(),
+          dept:  String(rows[i][2]||"").trim(),
+          role:  String(rows[i][3]||"").trim(),
           tgId:  String(rows[i][5]||""),
           email: String(rows[i][7]||""),   // окреме поле email (col 8)
           row:   i + 1
@@ -205,19 +269,13 @@ function getAppData(callerLogin) {
     const uMap = {};
     const userList = [];
     for (let i = 1; i < userRows.length; i++) {
-      if (!userRows[i][0]) continue;
+      if (_isSkipUserRow(userRows[i])) continue;
       const ul = String(userRows[i][0]).toLowerCase().trim();
-      uMap[ul] = {
-        name: String(userRows[i][1]||""),
-        dept: String(userRows[i][2]||""),
-        role: String(userRows[i][3]||"")
-      };
-      userList.push({
-        login: ul,
-        name:  String(userRows[i][1]||""),
-        dept:  String(userRows[i][2]||""),
-        role:  String(userRows[i][3]||"")
-      });
+      const uName = String(userRows[i][1]||"").trim();
+      const uDept = String(userRows[i][2]||"").trim();
+      const uRole = String(userRows[i][3]||"").trim();
+      uMap[ul] = { name: uName, dept: uDept, role: uRole };
+      userList.push({ login: ul, name: uName, dept: uDept, role: uRole });
     }
 
     const tasks = [];
@@ -229,11 +287,11 @@ function getAppData(callerLogin) {
       const execs  = parseExecs(String(r[6]||""));
       const coExec = String(r[7]||"").toLowerCase().trim();
       const author = String(r[8]||"").toLowerCase().trim();
-      const dept   = String(r[5]||"");
+      const dept   = String(r[5]||"").trim();
 
       const isExec = execs.includes(myLogin) || coExec === myLogin;
       const isAuth = author === myLogin;
-      const isDept = dept === caller.dept;
+      const isDept = dept === String(caller.dept||"").trim();
 
       // Видимість задачі по ролі
       let visible = false;
@@ -257,9 +315,9 @@ function getAppData(callerLogin) {
         coExecName:  coExec ? ((uMap[coExec]||{}).name || coExec) : "",
         author:      author,
         authorName:  (uMap[author]||{}).name || author,
-        deadline:    r[9]  ? String(r[9]).replace("T"," ").substring(0,16) : "",
-        startedAt:   r[10] ? String(r[10]).substring(0,16) : "",
-        closedAt:    r[11] ? String(r[11]).substring(0,16) : "",
+        deadline:    _cellIso(r[9], true),
+        startedAt:   _cellIso(r[10], false),
+        closedAt:    _cellIso(r[11], false),
         meetLink:    String(r[12]||""),
         priority:    String(r[13]||"Середній"),
         revComment:  String(r[14]||""),
@@ -293,15 +351,17 @@ function createTask(data, authorLogin) {
       execs = [String(data.executor).toLowerCase().trim()];
     if (!execs.length) return { ok: false, err: "Вкажіть виконавця" };
 
-    const coExec   = data.coExec ? String(data.coExec).toLowerCase().trim() : "";
-    const taskId   = uid();
-    const deadline = data.deadline || "";
-    let meetLink   = "";
+    const coExec      = data.coExec ? String(data.coExec).toLowerCase().trim() : "";
+    const taskId      = uid();
+    const deadlineIso = _cellIso(data.deadline || "", true);
+    const deadlineRaw = _cellIso(data.deadline || "", false);
+    let meetLink      = "";
 
-    if (String(data.type||"").toLowerCase() === "нарада" && deadline) {
+    if (String(data.type||"").toLowerCase() === "нарада" && deadlineIso) {
       try {
         const cal    = CalendarApp.getDefaultCalendar();
-        const start  = new Date(deadline);
+        const hm     = (deadlineRaw.split(" ")[1] || "10:00");
+        const start  = Utilities.parseDate(deadlineIso + " " + hm, TZ, "yyyy-MM-dd HH:mm");
         const end    = new Date(start.getTime() + 3600000);
         const guests = [...execs, coExec].filter(Boolean).map(l => l.includes("@") ? l : l+"@gmail.com").join(",");
         const ev     = cal.createEvent("["+taskId+"] "+data.title, start, end, { description: data.desc||"", guests, sendInvites: true });
@@ -312,23 +372,28 @@ function createTask(data, authorLogin) {
       }
     }
 
-    sh("Tasks").appendRow([
+    const tasksSheet = sh("Tasks");
+    tasksSheet.appendRow([
       taskId,
       String(data.title).trim(),
       String(data.desc||"").trim(),
       String(data.type||"Операційна"),
       "Нова",
-      String(data.dept||""),
+      String(data.dept||"").trim(),
       JSON.stringify(execs),
       coExec,
       authorLogin.toLowerCase().trim(),
-      deadline,
+      deadlineIso,
       "", // startedAt
       "", // closedAt
       meetLink,
       String(data.priority||"Середній"),
       ""  // revComment
     ]);
+    if (deadlineIso) {
+      const lr = tasksSheet.getLastRow();
+      tasksSheet.getRange(lr, 10).setNumberFormat("@").setValue(deadlineIso);
+    }
 
     audit(authorLogin, "CREATE", taskId, data.title);
 
@@ -339,7 +404,7 @@ function createTask(data, authorLogin) {
       "🎯 Нова задача: " + data.title,
       "Постановник: " + callerName +
       "\nПріоритет: " + (data.priority||"Середній") +
-      "\nДедлайн: " + (deadline||"—") +
+      "\nДедлайн: " + _fmtDateUA(deadlineIso) +
       "\nВідділ: " + (data.dept||"—")
     );
 
@@ -452,10 +517,13 @@ function editTask(taskId, data, callerLogin) {
       sheet.getRange(i+1,  3).setValue(data.desc     !== undefined ? data.desc : rows[i][2]);
       sheet.getRange(i+1,  4).setValue(data.type     || rows[i][3]);
       sheet.getRange(i+1,  5).setValue(data.status   || rows[i][4]);
-      sheet.getRange(i+1,  6).setValue(data.dept     || rows[i][5]);
+      sheet.getRange(i+1,  6).setValue(data.dept     !== undefined ? String(data.dept||"").trim() : rows[i][5]);
       sheet.getRange(i+1,  7).setValue(execs);
       sheet.getRange(i+1,  8).setValue(data.coExec   !== undefined ? data.coExec : rows[i][7]);
-      sheet.getRange(i+1, 10).setValue(data.deadline || rows[i][9]);
+      if (data.deadline !== undefined) {
+        const dlIso = _cellIso(data.deadline, true);
+        sheet.getRange(i+1, 10).setNumberFormat("@").setValue(dlIso);
+      }
       sheet.getRange(i+1, 14).setValue(data.priority || rows[i][13]);
 
       audit(callerLogin, "EDIT", taskId, String(data.title||"").substring(0,80));
@@ -527,7 +595,7 @@ function getComments(taskId) {
       .getDataRange().getValues();
     return rows
       .filter((r, i) => i > 0 && String(r[1]) === String(taskId))
-      .map(r => ({ id: r[0], author: r[2], name: r[3], text: r[4], time: String(r[5]||"").substring(0,16) }));
+      .map(r => ({ id: r[0], author: r[2], name: r[3], text: r[4], time: _fmtDateTimeUA(r[5]) }));
   } catch(_) { return []; }
 }
 
@@ -595,7 +663,7 @@ function getTaskFiles(taskId) {
         name:       String(rows[i][2]||""),
         url:        String(rows[i][3]||""),
         uploadedBy: String(rows[i][4]||""),
-        uploadedAt: String(rows[i][5]||"").substring(0,16)
+        uploadedAt: _fmtDateTimeUA(rows[i][5])
       });
     }
     return { ok: true, files };
@@ -634,18 +702,19 @@ function getAnalytics(callerLogin, deptFilter, period) {
     const caller   = checkRole(callerLogin, ROLE_MGR);
     const rows     = sh("Tasks").getDataRange().getValues();
     const userRows = sh("Users").getDataRange().getValues();
-    const now      = new Date();
+    const now       = new Date();
+    const todayKyiv = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
 
     const uMap = {};
     for (let i = 1; i < userRows.length; i++) {
-      if (!userRows[i][0]) continue;
-      uMap[String(userRows[i][0]).toLowerCase().trim()] = String(userRows[i][1]||"");
+      if (_isSkipUserRow(userRows[i])) continue;
+      uMap[String(userRows[i][0]).toLowerCase().trim()] = String(userRows[i][1]||"").trim();
     }
 
-    let dateFrom = new Date(0);
-    if (period === "week")    dateFrom = new Date(now.getTime() - 7*86400000);
-    if (period === "month")   dateFrom = new Date(now.getTime() - 30*86400000);
-    if (period === "quarter") dateFrom = new Date(now.getTime() - 90*86400000);
+    let fromIso = "";
+    if (period === "week")    fromIso = Utilities.formatDate(new Date(now.getTime() - 7*86400000),  TZ, "yyyy-MM-dd");
+    if (period === "month")   fromIso = Utilities.formatDate(new Date(now.getTime() - 30*86400000), TZ, "yyyy-MM-dd");
+    if (period === "quarter") fromIso = Utilities.formatDate(new Date(now.getTime() - 90*86400000), TZ, "yyyy-MM-dd");
 
     let total=0, done=0, inWork=0, overdue=0, revision=0, onTime=0;
     const byExec = {}, byDept = {}, taskList = [];
@@ -655,25 +724,28 @@ function getAnalytics(callerLogin, deptFilter, period) {
       if (!r[0]) continue;
       if (String(r[0]) === "id" || String(r[1]) === "title") continue;
 
-      const dept   = String(r[5]||"");
-      const status = String(r[4]||"");
-      const dl     = r[9]  ? new Date(r[9])  : null;
-      const closed = r[11] ? new Date(r[11]) : null;
-      const execs  = parseExecs(String(r[6]||""));
-      const author = String(r[8]||"").toLowerCase().trim();
+      const dept      = String(r[5]||"").trim();
+      const status    = String(r[4]||"");
+      const dlIso     = _cellIso(r[9], true);
+      const closedIso = _cellIso(r[11], false);
+      const closedDay = closedIso ? closedIso.substring(0, 10) : "";
+      const execs     = parseExecs(String(r[6]||""));
+      const author    = String(r[8]||"").toLowerCase().trim();
 
       if (caller.role === "Керівник" && dept !== caller.dept) continue;
       if (deptFilter && dept !== deptFilter) continue;
 
-      const refDate = closed || dl;
-      if (refDate && refDate < dateFrom) continue;
+      const refDay = closedDay || dlIso;
+      if (fromIso && refDay && refDay < fromIso) continue;
+
+      const isOv = !!(dlIso && dlIso < todayKyiv && !["Виконано","Скасовано"].includes(status));
 
       total++;
       if (status === "Виконано")         done++;
       if (status === "В роботі")         inWork++;
       if (status === "На доопрацювання") revision++;
-      if (dl && dl < now && !["Виконано","Скасовано"].includes(status)) overdue++;
-      if (status === "Виконано" && dl && closed && closed <= dl) onTime++;
+      if (isOv)                          overdue++;
+      if (status === "Виконано" && dlIso && closedDay && closedDay <= dlIso) onTime++;
 
       execs.forEach(l => {
         const name = uMap[l] || l;
@@ -684,7 +756,7 @@ function getAnalytics(callerLogin, deptFilter, period) {
       byDept[dept].total++;
       if (status === "Виконано") byDept[dept].done++;
       if (status === "В роботі") byDept[dept].inWork++;
-      if (dl && dl < now && !["Виконано","Скасовано"].includes(status)) byDept[dept].overdue++;
+      if (isOv) byDept[dept].overdue++;
 
       taskList.push({
         id:         String(r[0]),
@@ -694,8 +766,9 @@ function getAnalytics(callerLogin, deptFilter, period) {
         priority:   String(r[13]||"Середній"),
         executor:   execs.map(l => uMap[l]||l).join(", "),
         authorName: uMap[author] || author,
-        deadline:   dl     ? Utilities.formatDate(dl,     TZ, "dd.MM.yyyy HH:mm") : "—",
-        closedAt:   closed ? Utilities.formatDate(closed, TZ, "dd.MM.yyyy HH:mm") : "—"
+        deadline:   dlIso     ? _fmtDateUA(dlIso)         : "—",
+        closedAt:   closedIso ? _fmtDateTimeUA(closedIso) : "—",
+        overdue:    isOv
       });
     }
 
@@ -725,9 +798,7 @@ function setWorkload(login, date, startTime, endTime, status, note, callerLogin)
 
     for (let i = 1; i < rows.length; i++) {
       const rl = String(rows[i][0]||"").toLowerCase().trim();
-      const rd = rows[i][1] instanceof Date
-        ? Utilities.formatDate(rows[i][1], TZ, "yyyy-MM-dd")
-        : String(rows[i][1]||"").substring(0,10);
+      const rd = _cellIso(rows[i][1], true);
       if (rl === lg && rd === date) {
         sheet.getRange(i+1,3,1,5).setValues([[startTime, endTime, normStatus, note||"", now]]);
         return { ok: true };
@@ -759,9 +830,7 @@ function getWorkloadForDate(targetDate, callerLogin) {
     const wlMap = {};
     for (let i = 1; i < wlRows.length; i++) {
       if (!wlRows[i][0]) continue;
-      const rd = wlRows[i][1] instanceof Date
-        ? Utilities.formatDate(wlRows[i][1], TZ, "yyyy-MM-dd")
-        : String(wlRows[i][1]||"").substring(0,10);
+      const rd = _cellIso(wlRows[i][1], true);
       if (rd !== targetDate) continue;
       const l = String(wlRows[i][0]).toLowerCase().trim();
       wlMap[l] = {
@@ -774,10 +843,10 @@ function getWorkloadForDate(targetDate, callerLogin) {
 
     const result = [];
     for (let i = 1; i < users.length; i++) {
-      if (!users[i][0]) continue;
+      if (_isSkipUserRow(users[i])) continue;
       const l = String(users[i][0]).toLowerCase().trim();
       // Керівник бачить тільки свій відділ; всі інші бачать всіх
-      if (caller.role === "Керівник" && String(users[i][2]) !== caller.dept) continue;
+      if (caller.role === "Керівник" && String(users[i][2]||"").trim() !== caller.dept) continue;
       const wl = wlMap[l] || { startTime:"09:00", endTime:"18:00", status: STATUS_AT_WORK, note:"" };
       result.push({
         login:       l,
@@ -820,9 +889,7 @@ function getUserDayPlan(targetLogin, targetDate, callerLogin) {
     for (let i = 1; i < wlRows.length; i++) {
       if (!wlRows[i][0]) continue;
       const rl = String(wlRows[i][0]).toLowerCase().trim();
-      const rd = wlRows[i][1] instanceof Date
-        ? Utilities.formatDate(wlRows[i][1], TZ, "yyyy-MM-dd")
-        : String(wlRows[i][1]||"").substring(0,10);
+      const rd = _cellIso(wlRows[i][1], true);
       if (rl === login && rd === targetDate) {
         wl = {
           startTime: String(wlRows[i][2]||"09:00"),
@@ -871,7 +938,7 @@ function getInfoRecords(dept, callerLogin) {
         category:  rows[i][3],
         content:   rows[i][4],
         author:    rows[i][5],
-        createdAt: String(rows[i][6]||"")
+        createdAt: _fmtDateUA(rows[i][6])
       });
     }
     return { ok: true, records: result };
@@ -1231,7 +1298,7 @@ function _tgMyTasks(token, chatId, u) {
       id:     rows[i][0],
       title:  String(rows[i][1]),
       status: String(rows[i][4]),
-      dl:     rows[i][9] ? String(rows[i][9]).substring(0,10) : "—"
+      dl:     _fmtDateUA(rows[i][9])
     });
   }
   if (!tasks.length) { _tgSend(token, chatId, "✅ Активних задач немає!"); return; }
@@ -1259,7 +1326,7 @@ function _tgTaskDetail(token, chatId, u, taskId) {
     const SI     = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
     let text     = (SI[status]||"•") + " <b>" + r[1] + "</b>\n" +
                    "<code>" + r[0] + "</code>\n" +
-                   "📅 " + (r[9] ? String(r[9]).substring(0,16) : "—") + " · " + r[13];
+                   "📅 " + _fmtDateUA(r[9]) + " · " + r[13];
     if (r[14]) text += "\n💬 " + r[14];
     const btns = [];
     if (isExec) {
@@ -1415,20 +1482,20 @@ function morningDigest() {
     const byUser = {};
 
     for (let i = 1; i < tasks.length; i++) {
-      if (!tasks[i][0] || ["Виконано","Скасовано"].includes(tasks[i][4])) continue;
+      if (!tasks[i][0] || String(tasks[i][0]) === "id" || ["Виконано","Скасовано"].includes(tasks[i][4])) continue;
       parseExecs(String(tasks[i][6]||"")).forEach(l => {
         if (!byUser[l]) byUser[l] = [];
         byUser[l].push({
           id:     tasks[i][0],
           title:  String(tasks[i][1]),
           status: String(tasks[i][4]),
-          dl:     tasks[i][9] ? String(tasks[i][9]).substring(0,10) : "—"
+          dl:     _fmtDateUA(tasks[i][9])
         });
       });
     }
 
     for (let i = 1; i < users.length; i++) {
-      if (!users[i][0]) continue;
+      if (_isSkipUserRow(users[i])) continue;
       const l     = String(users[i][0]).toLowerCase().trim();
       const tgId  = String(users[i][5]||"");
       const items = byUser[l];
@@ -1458,18 +1525,18 @@ function morningDigest() {
 
 function deadlineReminders() {
   try {
-    const tasks = sh("Tasks").getDataRange().getValues();
-    const now   = new Date();
-    const in24h = new Date(now.getTime() + 86400000);
-    const in25h = new Date(now.getTime() + 90000000);
+    const tasks    = sh("Tasks").getDataRange().getValues();
+    const todayIso = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+    const tp       = todayIso.split("-").map(Number);
+    const tomorrowIso = Utilities.formatDate(new Date(Date.UTC(tp[0], tp[1] - 1, tp[2] + 1, 12, 0, 0)), "UTC", "yyyy-MM-dd");
 
     for (let i = 1; i < tasks.length; i++) {
-      if (!tasks[i][0] || ["Виконано","Скасовано","На перевірці"].includes(tasks[i][4])) continue;
-      const dl = tasks[i][9] ? new Date(tasks[i][9]) : null;
-      if (!dl || dl < in24h || dl > in25h) continue;
+      if (!tasks[i][0] || String(tasks[i][0]) === "id" || ["Виконано","Скасовано","На перевірці"].includes(tasks[i][4])) continue;
+      const dlIso = _cellIso(tasks[i][9], true);
+      if (!dlIso || dlIso !== tomorrowIso) continue;
       const execs  = parseExecs(String(tasks[i][6]||""));
       const author = String(tasks[i][8]||"");
-      const dlStr  = Utilities.formatDate(dl, TZ, "dd.MM.yyyy HH:mm");
+      const dlStr  = _fmtDateUA(dlIso);
       const all    = [...new Set([...execs, author].filter(Boolean))];
       _notifyMany(all,
         "⚠️ Дедлайн завтра: " + tasks[i][1],
@@ -1515,7 +1582,7 @@ function getAnnouncements() {
         body:      String(rows[i][2]||""),
         category:  String(rows[i][3]||"Загальне"),
         author:    String(rows[i][4]||""),
-        createdAt: String(rows[i][5]||""),
+        createdAt: _cellIso(rows[i][5], false),
         pinned:    rows[i][6] === true || String(rows[i][6]) === "TRUE"
       });
     }

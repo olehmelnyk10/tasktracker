@@ -22,6 +22,7 @@
   <style>
 /* ════════════════ CSS ЗМІННІ (темна/світла теми) ════════════════ */
 :root {
+  color-scheme: dark;
   --bg:#15120b; --sf:#1e1a12; --sf2:#282218; --sf3:#332c20;
   --bd:rgba(255,238,214,.09); --bd2:rgba(255,238,214,.17);
   --tx:#f4ede0; --tx2:#b0a48d; --tx3:#7a6f57;
@@ -30,6 +31,7 @@
   --r:13px; --rl:18px;
 }
 body.light {
+  color-scheme: light;
   --bg:#f7f2ea; --sf:#ffffff; --sf2:#fbf6ee; --sf3:#f2ebdf;
   --bd:rgba(70,52,24,.10); --bd2:rgba(70,52,24,.17);
   --tx:#2a2016; --tx2:#7c7060; --tx3:#a89c86;
@@ -215,17 +217,34 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .psdel:hover{color:var(--rd);}
 /* ════════════════ EXEC DROPDOWN ════════════════ */
 .exw{position:relative;}
-.exd{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:38px;transition:border-color .14s;}
+.exd{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;transition:border-color .14s;}
 .exd:hover{border-color:var(--bd2);}
 .exd.hv{color:var(--tx);}
-.exdrop{position:absolute;z-index:100;top:calc(100% + 3px);left:0;right:0;background:var(--sf);border:1px solid var(--bd2);border-radius:var(--r);box-shadow:var(--shl);max-height:210px;overflow-y:auto;}
-.exsrch{padding:7px 11px;border-bottom:1px solid var(--bd);}
-.exsrch input{background:var(--sf2);border:1px solid var(--bd);border-radius:7px;padding:5px 9px;font-size:11px;font-family:inherit;color:var(--tx);width:100%;outline:none;}
-.exi{display:flex;align-items:center;gap:7px;padding:7px 11px;cursor:pointer;transition:background .1s;}
+.exdrop{position:absolute;z-index:120;top:calc(100% + 4px);left:0;right:0;background:var(--sf);border:1px solid var(--bd2);border-radius:var(--r);box-shadow:var(--shl);max-height:236px;display:flex;flex-direction:column;overflow:hidden;}
+#coDrop{top:auto;bottom:calc(100% + 4px);}
+.exsrch{padding:7px 10px;border-bottom:1px solid var(--bd);background:var(--sf);flex-shrink:0;display:flex;align-items:center;gap:6px;}
+.exsrch input{background:var(--sf2);border:1px solid var(--bd);border-radius:7px;padding:6px 9px;font-size:12px;font-family:inherit;color:var(--tx);width:100%;outline:none;flex:1;min-width:0;}
+.exsrch input:focus{border-color:rgba(247,132,17,.5);}
+.exclr{background:var(--sf2);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;color:var(--tx2);cursor:pointer;white-space:nowrap;flex-shrink:0;font-family:inherit;line-height:1.2;}
+.exclr:hover{border-color:var(--bd2);color:var(--tx);}
+.exlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+.exi{display:flex;align-items:center;gap:8px;padding:8px 11px;cursor:pointer;transition:background .1s;user-select:none;}
 .exi:hover{background:var(--sf2);}
-.exi input{accent-color:var(--ac);width:13px;height:13px;cursor:pointer;flex-shrink:0;}
-.exin{font-size:11px;color:var(--tx);flex:1;}
-.exid{font-size:8px;color:var(--tx3);}
+.exi.on{background:rgba(247,132,17,.10);}
+.exi.dis{opacity:.48;cursor:not-allowed;}
+.exi.dis:hover{background:transparent;}
+.exi input{accent-color:var(--ac);width:14px;height:14px;cursor:pointer;flex-shrink:0;}
+.exin{font-size:12px;color:var(--tx);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.exid{font-size:9px;color:var(--tx3);max-width:135px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;}
+.exempty{padding:12px 11px;text-align:center;font-size:11px;color:var(--tx3);display:flex;flex-direction:column;align-items:center;gap:7px;}
+.dlw{position:relative;}
+.dld{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);display:flex;align-items:center;justify-content:space-between;min-height:38px;transition:all .14s;}
+.dld.hv{color:var(--tx);font-family:'JetBrains Mono',monospace;font-weight:600;}
+.dlw:hover .dld,.dlw:focus-within .dld{border-color:rgba(247,132,17,.5);}
+.dlw:focus-within .dld{box-shadow:0 0 0 3px rgba(247,132,17,.1);}
+.dlinp{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:2;border:none;margin:0;padding:0;}
+.dlclr{position:absolute;right:34px;top:50%;transform:translateY(-50%);z-index:3;background:var(--sf3);border:1px solid var(--bd);border-radius:5px;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--tx2);cursor:pointer;padding:0;line-height:1;font-family:inherit;}
+.dlclr:hover{color:var(--tx);border-color:var(--bd2);}
 /* ════════════════ COMMENTS ════════════════ */
 .cbb{padding:7px 11px;border-radius:11px;max-width:86%;}
 .cbb.me{background:rgba(247,132,17,.12);border:1px solid rgba(247,132,17,.2);border-radius:11px 11px 4px 11px;align-self:flex-end;}
@@ -724,7 +743,7 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 <!-- ══ МОДАЛІ ══ -->
 
 <!-- Форма задачі -->
-<div id="mTask" class="ovl" style="display:none;">
+<div id="mTask" class="ovl" style="display:none;z-index:260;">
   <div class="mdl su">
     <div class="mhdr"><div class="mttl" id="mTT">Нова задача</div><button class="mcl" onclick="closeM('mTask')">x</button></div>
     <div style="display:flex;flex-direction:column;gap:10px;">
@@ -734,16 +753,46 @@ select.inp option{background:var(--sf2);color:var(--tx);}
         <div><label class="lbl">Тип</label><select id="fTy" class="inp"><option>Операційна</option><option>Проєктна</option><option>Термінова</option><option>Нарада</option></select></div>
         <div><label class="lbl">Пріоритет</label><select id="fPr" class="inp"><option>Середній</option><option>Низький</option><option>Важливий</option><option>Критичний</option></select></div>
       </div>
-      <div><label class="lbl">Відділ</label><select id="fDp" class="inp" onchange="fillExL()"></select></div>
+      <div><label class="lbl">Відділ</label><select id="fDp" class="inp" onchange="onDeptChange()"><option value="">— Усі відділи —</option></select></div>
       <div>
         <label class="lbl">Виконавці *</label>
         <div class="exw" id="exW">
-          <div class="exd" id="exD" onclick="toggleExDrop()"><span id="exTxt">Оберіть виконавців...</span><span style="color:var(--tx3);font-size:10px;">▼</span></div>
-          <div id="exDrop" class="exdrop" style="display:none;"><div class="exsrch"><input type="text" placeholder="Пошук..." oninput="filtExDrop(this.value)"></div><div id="exL2"></div></div>
+          <div class="exd" id="exD" onclick="toggleExDrop()"><span id="exTxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Оберіть виконавців або пошук за прізвищем...</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></div>
+          <div id="exDrop" class="exdrop" style="display:none;">
+            <div class="exsrch">
+              <input id="exSrch" type="text" placeholder="Введіть прізвище або ім'я..." autocomplete="off" oninput="filtExDrop(this.value)" onkeydown="if(event.key==='Escape')closeExDrop()">
+              <button type="button" id="exSrchClr" class="exclr" style="display:none;" onclick="clearExSearch(event)" title="Очистити пошук">×</button>
+              <button type="button" id="exSelClr" class="exclr" style="display:none;" onclick="clearExSelection(event)" title="Зняти вибір">Скинути</button>
+            </div>
+            <div id="exL2" class="exlist"></div>
+          </div>
         </div>
       </div>
-      <div><label class="lbl">Суміжний виконавець</label><select id="fCo" class="inp"><option value="">— Не призначати —</option></select></div>
-      <div><label class="lbl">Дедлайн</label><input id="fDl" type="datetime-local" class="inp"></div>
+      <div>
+        <label class="lbl">Суміжний виконавець</label>
+        <div class="exw" id="coW">
+          <div class="exd" id="coD" onclick="toggleCoDrop()"><span id="coTxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">— Не призначати —</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></div>
+          <div id="coDrop" class="exdrop" style="display:none;">
+            <div class="exsrch">
+              <input id="coSrch" type="text" placeholder="Введіть прізвище або ім'я..." autocomplete="off" oninput="filtCoDrop(this.value)" onkeydown="if(event.key==='Escape')closeCoDrop()">
+              <button type="button" id="coSrchClr" class="exclr" style="display:none;" onclick="clearCoSearch(event)" title="Очистити пошук">×</button>
+            </div>
+            <div id="coL2" class="exlist"></div>
+          </div>
+          <input type="hidden" id="fCo" value="">
+        </div>
+      </div>
+      <div>
+        <label class="lbl">Дедлайн</label>
+        <div class="dlw" id="fDlW">
+          <div class="dld" id="fDlDisp">
+            <span id="fDlTxt">Оберіть дату (ДД.ММ.РРРР)...</span>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tx2);flex-shrink:0;"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg>
+          </div>
+          <input id="fDl" type="date" class="dlinp" onchange="syncDeadlineDisp()" oninput="syncDeadlineDisp()" onclick="if(this.showPicker)try{this.showPicker();}catch(_){}">
+          <button type="button" id="fDlClr" class="dlclr" style="display:none;" onclick="clearDeadlineField(event)" title="Очистити дедлайн">×</button>
+        </div>
+      </div>
       <div id="fStRow" style="display:none;"><label class="lbl" style="color:var(--am);">Статус</label>
         <select id="fSt" class="inp"><option>Нова</option><option>В роботі</option><option>На перевірці</option><option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option></select>
       </div>
@@ -962,8 +1011,13 @@ var DEMO = {
   users: [
     { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com' },
     { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com' },
+    { login:'melnyk',  name:'Оксана Мельник',    dept:'Технологічний відділ', role:'Керівник', email:'melnyk@example.com' },
     { login:'koval',   name:'Марія Коваль',      dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Співробітник', email:'koval@example.com' },
-    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Працівник',  email:'shevch@example.com' }
+    { login:'tkach',   name:'Андрій Ткаченко',   dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Керівник', email:'tkach@example.com' },
+    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Співробітник',  email:'shevch@example.com' },
+    { login:'bondar',  name:'Наталія Бондар',    dept:'Відділ постачання', role:'Співробітник',  email:'bondar@example.com' },
+    { login:'savch',   name:'Віктор Савченко',   dept:'Юридичний відділ',  role:'Керівник',      email:'savch@example.com' },
+    { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com' }
   ],
   tasks: [
     { id:'T-1001', title:'Підготувати квартальний звіт', desc:'Зібрати дані по відділах і оформити презентацію.', status:'В роботі', priority:'Важливий', deadline:'2026-07-15', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecName:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'2026-07-01', closedAt:'', type:'Задача' },
@@ -1016,10 +1070,27 @@ function _demoAPI(fn, params, onSuccess) {
       case 'generateTgCode':
         onSuccess({ ok:true, code:'123456' }); break;
       case 'createTask':
-        var d=p[0]||{}; var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:d.executor||'', executors:d.executors||[], execNames:'', execDepts:'', coExec:'', coExecName:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:'Задача' };
-        DEMO.tasks.push(nt); onSuccess({ ok:true, id:nt.id }); break;
+        var d=p[0]||{};
+        var exArr=(d.executors||[]).slice();
+        var exNms=exArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
+        var coLg=d.coExec||'';
+        var coU=coLg?DEMO.users.find(function(x){return x.login===coLg;}):null;
+        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coLg, coExecName:coU?coU.name:coLg, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coLg===DEMO.me.login, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
+        DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id }); break;
       case 'editTask':
-        var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;}); if(t) Object.assign(t,data); onSuccess({ ok:true }); break;
+        var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
+        if(t){
+          Object.assign(t,data);
+          if(Array.isArray(data.executors)){
+            t.execNames=data.executors.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
+            t.isExec=data.executors.indexOf(DEMO.me.login)!==-1||t.coExec===DEMO.me.login;
+          }
+          if(data.coExec!==undefined){
+            var cu=data.coExec?DEMO.users.find(function(x){return x.login===data.coExec;}):null;
+            t.coExecName=cu?cu.name:(data.coExec||'');
+          }
+        }
+        onSuccess({ ok:true }); break;
       case 'deleteTask':
         DEMO.tasks = DEMO.tasks.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'updateTaskStatus':
@@ -1275,7 +1346,7 @@ window.addEventListener('DOMContentLoaded', function() {
 
   // Сьогодні у графіку
   var wd=document.getElementById('wlDate');
-  if (wd) wd.value=new Date().toISOString().split('T')[0];
+  if (wd) wd.value=todayIsoLocal();
 
   // Відновлення сесії
   try {
@@ -1293,7 +1364,9 @@ window.addEventListener('DOMContentLoaded', function() {
   document.getElementById('aPs').addEventListener('keydown', function(e){ if(e.key==='Enter') doLogin(); });
   document.addEventListener('click', function(e) {
     if (document.getElementById('exW') && !document.getElementById('exW').contains(e.target))
-      document.getElementById('exDrop').style.display='none';
+      closeExDrop();
+    if (document.getElementById('coW') && !document.getElementById('coW').contains(e.target))
+      closeCoDrop();
   });
 });
 
@@ -1581,7 +1654,7 @@ function renderExec() {
     var oa=ord[a.status]!==undefined?ord[a.status]:6;
     var ob=ord[b.status]!==undefined?ord[b.status]:6;
     if (oa!==ob) return oa-ob;
-    if (a.deadline&&b.deadline) return new Date(a.deadline)-new Date(b.deadline);
+    if (a.deadline||b.deadline) return deadlineSortKey(a.deadline)-deadlineSortKey(b.deadline);
     return 0;
   });
   if (!tasks.length) { list.innerHTML=''; empty.style.display=''; return; }
@@ -1668,8 +1741,7 @@ function mkCard(t, idx, mode) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
   div.style.animationDelay=(idx*0.04)+'s';
-  var now=new Date();
-  var isOv=t.deadline && new Date(t.deadline)<now && !['Виконано','Скасовано'].includes(t.status);
+  var isOv=isDeadlineOverdue(t.deadline, t.status);
   var ml=me.login.toLowerCase().trim();
   var isEx=t.executors.indexOf(ml)!==-1||t.coExec===ml||t.isExec;
   var isMgr=RMGR.includes(me.role);
@@ -1698,8 +1770,8 @@ function mkCard(t, idx, mode) {
   var tl='';
   if (t.startedAt||t.closedAt) {
     tl='<div class="tl-row">';
-    if (t.startedAt) tl+='<span class="tl-item tl-st">'+h(t.startedAt)+'</span>';
-    if (t.closedAt)  tl+='<span class="tl-item tl-cl">'+h(t.closedAt)+'</span>';
+    if (t.startedAt) tl+='<span class="tl-item tl-st">'+h(fmtDate(t.startedAt))+'</span>';
+    if (t.closedAt)  tl+='<span class="tl-item tl-cl">'+h(fmtDate(t.closedAt))+'</span>';
     tl+='</div>';
   }
 
@@ -1713,7 +1785,7 @@ function mkCard(t, idx, mode) {
     '</div>' +
     (t.revComment?'<div class="rvb"><div class="rvbl">Коментар керівника</div><div class="rvbt">'+h(t.revComment.substring(0,160))+'</div></div>':'') +
     '<div class="tcm">' +
-      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+(t.deadline||'—')+(isOv?'':'')+' </span></span>' +
+      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
       '<span style="color:var(--tx3);">від '+h(t.authorName||t.author)+'</span>' +
     '</div>' +
@@ -1732,8 +1804,7 @@ function mkMineCard(t, idx) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
   div.style.animationDelay=(idx*0.03)+'s';
-  var now=new Date();
-  var isOv=t.deadline && new Date(t.deadline)<now && !['Виконано','Скасовано'].includes(t.status);
+  var isOv=isDeadlineOverdue(t.deadline, t.status);
 
   // Кнопки автора — приймає/відхиляє (тільки автор або Адмін)
   var act='';
@@ -1757,7 +1828,7 @@ function mkMineCard(t, idx) {
     (t.revComment?'<div class="rvb"><div class="rvbl">Попередній коментар</div><div class="rvbt">'+h(t.revComment.substring(0,120))+'</div></div>':'') +
     '<div class="tcm">' +
       '<span><b>'+h(t.execNames||(t.executors[0]||'—'))+'</b></span>' +
-      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+(t.deadline||'—')+(isOv?'':'')+' </span></span>' +
+      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
     '</div>' +
     '<div class="tca">' +
@@ -1775,7 +1846,7 @@ function mkAllCard(t, idx) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
   div.style.animationDelay=(idx*0.02)+'s';
-  var isOv=t.deadline && new Date(t.deadline)<now() && !['Виконано','Скасовано'].includes(t.status);
+  var isOv=isDeadlineOverdue(t.deadline, t.status);
   var isMgr=RMGR.includes(me.role);
 
   div.innerHTML=
@@ -1786,7 +1857,7 @@ function mkAllCard(t, idx) {
         '<div class="tcm">' +
           '<span>'+h(t.execNames||(t.executors[0]||'—'))+'</span>' +
           '<span>'+h(t.authorName||t.author)+'</span>' +
-          '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+(t.deadline||'—')+(isOv?'':'')+' </span></span>' +
+          '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
           (t.closedAt?'<span style="color:var(--gr);">'+h(fmtDate(t.closedAt))+'</span>':'') +
         '</div>' +
       '</div>' +
@@ -1821,7 +1892,10 @@ function openDet(tid) {
   document.getElementById('dSt').innerHTML='<span class="'+(SCH[t.status]||'ch cc')+'">'+h(SLAB[t.status]||t.status)+'</span>';
   document.getElementById('dPr').textContent=t.priority;
   document.getElementById('dTy').textContent=t.type;
-  document.getElementById('dDl').textContent=t.deadline||'—';
+  var dlEl=document.getElementById('dDl');
+  var isOvDet=isDeadlineOverdue(t.deadline, t.status);
+  dlEl.textContent=fmtDeadline(t.deadline);
+  dlEl.style.color=isOvDet?'var(--rd)':'var(--tx)';
   var exStr=t.execNames||(t.executors[0]||'—');
   if (t.coExecName) exStr+=' + '+t.coExecName+' (суміжний)';
   if (t.execDepts) exStr+=' (🏢 '+t.execDepts+')';
@@ -1839,9 +1913,9 @@ function openDet(tid) {
   var tl=document.getElementById('dTL'); tl.innerHTML='';
   if (t.deadline||t.startedAt||t.closedAt) {
     var tlH='<div class="tl-row">';
-    if (t.deadline) { var isOv=new Date(t.deadline)<new Date()&&!['Виконано','Скасовано'].includes(t.status); tlH+='<span class="tl-item '+(isOv?'tl-dl over':'tl-dl')+'">'+h(t.deadline)+'</span>'; }
-    if (t.startedAt) tlH+='<span class="tl-item tl-st">'+h(t.startedAt)+'</span>';
-    if (t.closedAt)  tlH+='<span class="tl-item tl-cl">'+h(t.closedAt)+'</span>';
+    if (t.deadline) tlH+='<span class="tl-item '+(isOvDet?'tl-dl over':'tl-dl')+'">'+h(fmtDeadline(t.deadline))+'</span>';
+    if (t.startedAt) tlH+='<span class="tl-item tl-st">'+h(fmtDate(t.startedAt))+'</span>';
+    if (t.closedAt)  tlH+='<span class="tl-item tl-cl">'+h(fmtDate(t.closedAt))+'</span>';
     tlH+='</div>'; tl.innerHTML=tlH;
   }
 
@@ -1939,76 +2013,395 @@ function openTaskForm() {
   }
   _openTaskFormUI();
 }
+function syncDeadlineDisp() {
+  var inp = document.getElementById('fDl'), txt = document.getElementById('fDlTxt'), box = document.getElementById('fDlDisp'), clr = document.getElementById('fDlClr');
+  if (!inp || !txt || !box) return;
+  var val = String(inp.value || '').trim();
+  if (val) {
+    txt.textContent = fmtDeadline(val);
+    box.classList.add('hv');
+    if (clr) clr.style.display = 'inline-flex';
+  } else {
+    txt.textContent = 'Оберіть дату (ДД.ММ.РРРР)...';
+    box.classList.remove('hv');
+    if (clr) clr.style.display = 'none';
+  }
+}
+function clearDeadlineField(ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  var inp = document.getElementById('fDl');
+  if (inp) inp.value = '';
+  syncDeadlineDisp();
+}
+
+function _validUsers() {
+  return (rawUsers || []).filter(function(r) {
+    if (!r || !r[0]) return false;
+    var lg = String(r[0]).toLowerCase().trim();
+    if (!lg || lg === 'h' || lg === 'login' || lg.indexOf('tasktracker') !== -1 || lg.indexOf('🎯') !== -1) return false;
+    if (String(r[1] || '').toLowerCase().trim() === 'name' && String(r[3] || '').toLowerCase().trim() === 'role') return false;
+    return true;
+  });
+}
+
+function _ensureDeptOptions() {
+  var sel = document.getElementById('fDp'); if (!sel) return;
+  var existing = {};
+  for (var i = 0; i < sel.options.length; i++) existing[sel.options[i].value] = true;
+  _validUsers().forEach(function(r) {
+    var dp = String(r[2] || '').trim();
+    if (dp && !existing[dp]) {
+      existing[dp] = true;
+      var o = document.createElement('option');
+      o.value = dp; o.textContent = dp;
+      sel.appendChild(o);
+    }
+  });
+}
+
+function _matchUserQuery(name, login, q) {
+  if (!q) return true;
+  var hay = (String(name || '') + ' ' + String(login || '')).toLowerCase();
+  var tokens = String(q).toLowerCase().trim().split(/\s+/).filter(Boolean);
+  for (var i = 0; i < tokens.length; i++) {
+    if (hay.indexOf(tokens[i]) === -1) return false;
+  }
+  return true;
+}
+
 function _openTaskFormUI() {
+  _ensureDeptOptions();
   document.getElementById('fEId').value='';
   document.getElementById('fTi').value=''; document.getElementById('fDe').value='';
   document.getElementById('fTy').value='Операційна'; document.getElementById('fPr').value='Середній';
+  document.getElementById('fDp').value='';
   document.getElementById('fDl').value=''; document.getElementById('fCo').value='';
+  syncDeadlineDisp();
   document.getElementById('fStRow').style.display='none';
-  selExecs=[]; fillExL(); openM('mTask');
+  selExecs=[];
+  closeExDrop(); closeCoDrop();
+  fillExL(false);
+  openM('mTask');
   setTimeout(function(){document.getElementById('fTi').focus();},140);
 }
 function openEdit(tid) {
   var t=null; for (var i=0;i<allTasks.length;i++){if(allTasks[i].id===tid){t=allTasks[i];break;}}
   if (!t) return; editTId=tid;
+  _ensureDeptOptions();
   document.getElementById('mTT').textContent='Редагувати ['+tid+']';
   document.getElementById('fSBtn').textContent='Зберегти зміни';
   document.getElementById('fEId').value=tid;
   document.getElementById('fTi').value=t.title; document.getElementById('fDe').value=t.desc;
   document.getElementById('fTy').value=t.type;  document.getElementById('fPr').value=t.priority;
-  document.getElementById('fDp').value=t.dept;
+  var dpSel=document.getElementById('fDp');
+  var tDept=String(t.dept||'').trim();
+  if (tDept && !Array.prototype.some.call(dpSel.options, function(o){return o.value===tDept;})) {
+    var eo=document.createElement('option'); eo.value=tDept; eo.textContent=tDept; dpSel.appendChild(eo);
+  }
+  dpSel.value=tDept;
   document.getElementById('fStRow').style.display=''; document.getElementById('fSt').value=t.status;
-  document.getElementById('fDl').value=t.deadline?t.deadline.replace(' ','T').substring(0,16):'';
-  selExecs=t.executors.slice(); fillExL();
-  setTimeout(function(){document.getElementById('fCo').value=t.coExec||'';},110);
+  document.getElementById('fDl').value=deadlineToInput(t.deadline);
+  syncDeadlineDisp();
+  document.getElementById('fCo').value=String(t.coExec||'').toLowerCase().trim();
+  selExecs=(t.executors||[]).map(function(x){return String(x).toLowerCase().trim();}).filter(Boolean);
+  closeExDrop(); closeCoDrop();
+  fillExL(true);
   openM('mTask');
 }
 
-function fillExL() {
-  var dept=document.getElementById('fDp').value;
-  var list=document.getElementById('exL2'), coS=document.getElementById('fCo'); if(!list) return;
-  var frag=document.createDocumentFragment(), coF=document.createDocumentFragment();
-  var dO=document.createElement('option'); dO.value=''; dO.textContent='— Не призначати —'; coF.appendChild(dO);
-  // Показуємо ВСІХ користувачів (не тільки по відділу)
-  var users=rawUsers.slice(1).filter(function(r){return r[0] && String(r[0])!=='h';});
-  // Сортуємо: спочатку свій відділ, потім решта по алфавіту
-  users.sort(function(a,b){
-    var aD=String(a[2])===dept, bD=String(b[2])===dept;
+function onDeptChange() {
+  var dept = String(document.getElementById('fDp').value || '').trim();
+  if (dept) {
+    var valid = _validUsers();
+    selExecs = selExecs.filter(function(lg) {
+      var u = valid.find(function(r) { return String(r[0]).toLowerCase().trim() === lg; });
+      return u && String(u[2] || '').trim() === dept;
+    });
+  }
+  var exInp = document.getElementById('exSrch'); if (exInp) exInp.value = '';
+  var clr = document.getElementById('exSrchClr'); if (clr) clr.style.display = 'none';
+  fillExL(false);
+}
+
+function fillExL(keepSelectedCrossDept) {
+  var dept = String(document.getElementById('fDp').value || '').trim();
+  var list = document.getElementById('exL2'), coList = document.getElementById('coL2');
+  if (!list) return;
+
+  var allUsers = _validUsers().slice();
+  allUsers.sort(function(a, b) {
+    return String(a[1] || '').localeCompare(String(b[1] || ''), 'uk');
+  });
+
+  var deptUsers = dept ? allUsers.filter(function(r) {
+    var uDept = String(r[2] || '').trim();
+    var lg = String(r[0]).toLowerCase().trim();
+    if (uDept === dept) return true;
+    if (keepSelectedCrossDept && selExecs.indexOf(lg) !== -1) return true;
+    return false;
+  }) : allUsers;
+
+  var frag = document.createDocumentFragment();
+  if (!deptUsers.length) {
+    var emp = document.createElement('div');
+    emp.className = 'exempty';
+    emp.textContent = dept ? 'У цьому відділі немає зареєстрованих співробітників' : 'Список співробітників порожній';
+    frag.appendChild(emp);
+  } else {
+    deptUsers.forEach(function(r) {
+      var lg = String(r[0]).toLowerCase().trim();
+      var nmTxt = String(r[1] || lg).trim();
+      var dpTxt = String(r[2] || '').trim();
+      var it = document.createElement('label');
+      it.className = 'exi' + (selExecs.indexOf(lg) !== -1 ? ' on' : '');
+      it.setAttribute('data-name', nmTxt);
+      it.setAttribute('data-login', lg);
+      var ck = document.createElement('input');
+      ck.type = 'checkbox'; ck.value = lg; ck.checked = selExecs.indexOf(lg) !== -1;
+      ck.onchange = function() {
+        if (ck.checked) {
+          if (selExecs.indexOf(lg) === -1) selExecs.push(lg);
+          it.classList.add('on');
+          var coInp = document.getElementById('fCo');
+          if (coInp && coInp.value === lg) coInp.value = '';
+        } else {
+          selExecs = selExecs.filter(function(x) { return x !== lg; });
+          it.classList.remove('on');
+        }
+        updExD();
+        _renderCoList(allUsers, dept);
+      };
+      var nm = document.createElement('span'); nm.className = 'exin'; nm.textContent = nmTxt;
+      var dp = document.createElement('span'); dp.className = 'exid';
+      dp.textContent = (!dept || dpTxt !== dept) ? (dpTxt || 'Без відділу') : '';
+      it.appendChild(ck); it.appendChild(nm);
+      if (dp.textContent) it.appendChild(dp);
+      frag.appendChild(it);
+    });
+  }
+  var srchEmpty = document.createElement('div');
+  srchEmpty.id = 'exSrchEmpty';
+  srchEmpty.className = 'exempty';
+  srchEmpty.style.display = 'none';
+  frag.appendChild(srchEmpty);
+
+  list.innerHTML = ''; list.appendChild(frag);
+  if (coList) _renderCoList(allUsers, dept);
+  updExD();
+
+  var curQ = document.getElementById('exSrch') ? document.getElementById('exSrch').value : '';
+  if (curQ) filtExDrop(curQ);
+}
+
+function _renderCoList(allUsers, dept) {
+  var coList = document.getElementById('coL2'); if (!coList) return;
+  var curCo = String(document.getElementById('fCo').value || '').toLowerCase().trim();
+  var coFrag = document.createDocumentFragment();
+
+  var noneRow = document.createElement('div');
+  noneRow.className = 'exi' + (!curCo ? ' on' : '');
+  noneRow.setAttribute('data-none', '1');
+  noneRow.innerHTML = '<span class="exin" style="color:var(--tx2);">— Не призначати —</span>';
+  noneRow.onclick = function() { selectCoExec(''); };
+  coFrag.appendChild(noneRow);
+
+  var sortedCo = allUsers.slice().sort(function(a, b) {
+    var aD = dept && String(a[2] || '').trim() === dept;
+    var bD = dept && String(b[2] || '').trim() === dept;
     if (aD && !bD) return -1;
     if (!aD && bD) return 1;
-    return String(a[1]).localeCompare(String(b[1]),'uk');
+    return String(a[1] || '').localeCompare(String(b[1] || ''), 'uk');
   });
-  users.forEach(function(r) {
-    var lg=String(r[0]).toLowerCase().trim();
-    var it=document.createElement('div'); it.className='exi';
-    var ck=document.createElement('input'); ck.type='checkbox'; ck.value=lg; ck.checked=selExecs.indexOf(lg)!==-1;
-    ck.onchange=function(){ if(ck.checked){if(selExecs.indexOf(lg)===-1)selExecs.push(lg);}else selExecs=selExecs.filter(function(x){return x!==lg;}); updExD(); };
-    var nm=document.createElement('span'); nm.className='exin'; nm.textContent=String(r[1])+(String(r[2])===dept?' ✓':'');
-    var dp=document.createElement('span'); dp.className='exid'; dp.textContent=String(r[2]).substring(0,14);
-    it.appendChild(ck); it.appendChild(nm); it.appendChild(dp); frag.appendChild(it);
-    var oo=document.createElement('option'); oo.value=lg; oo.textContent=String(r[1]); coF.appendChild(oo);
+
+  sortedCo.forEach(function(r) {
+    var lg = String(r[0]).toLowerCase().trim();
+    var nmTxt = String(r[1] || lg).trim();
+    var dpTxt = String(r[2] || '').trim();
+    var isMainExec = selExecs.indexOf(lg) !== -1;
+    var row = document.createElement('div');
+    row.className = 'exi' + (curCo === lg ? ' on' : '') + (isMainExec ? ' dis' : '');
+    row.setAttribute('data-name', nmTxt);
+    row.setAttribute('data-login', lg);
+    var nm = document.createElement('span'); nm.className = 'exin';
+    nm.textContent = nmTxt + (dept && dpTxt === dept ? ' ✓' : '');
+    var dp = document.createElement('span'); dp.className = 'exid';
+    dp.textContent = isMainExec ? 'Вже обрано' : (dpTxt || '');
+    row.appendChild(nm);
+    if (dp.textContent) row.appendChild(dp);
+    if (!isMainExec) {
+      row.onclick = function() { selectCoExec(lg); };
+    }
+    coFrag.appendChild(row);
   });
-  list.innerHTML=''; list.appendChild(frag); coS.innerHTML=''; coS.appendChild(coF); updExD();
+
+  var coEmpty = document.createElement('div');
+  coEmpty.id = 'coSrchEmpty';
+  coEmpty.className = 'exempty';
+  coEmpty.style.display = 'none';
+  coEmpty.textContent = 'Співробітників за запитом не знайдено';
+  coFrag.appendChild(coEmpty);
+
+  coList.innerHTML = ''; coList.appendChild(coFrag);
+  updCoD();
+
+  var curCoQ = document.getElementById('coSrch') ? document.getElementById('coSrch').value : '';
+  if (curCoQ) filtCoDrop(curCoQ);
 }
-function toggleExDrop(){ var d=document.getElementById('exDrop'); d.style.display=d.style.display==='none'?'block':'none'; }
-function filtExDrop(q){ document.querySelectorAll('.exi').forEach(function(it){it.style.display=it.textContent.toLowerCase().indexOf(q.toLowerCase())!==-1?'':'none';}); }
+
+function selectCoExec(lg) {
+  var inp = document.getElementById('fCo'); if (inp) inp.value = lg || '';
+  updCoD();
+  closeCoDrop();
+  var dept = String(document.getElementById('fDp').value || '').trim();
+  _renderCoList(_validUsers(), dept);
+}
+
+function updCoD() {
+  var d = document.getElementById('coD'), sp = document.getElementById('coTxt'), inp = document.getElementById('fCo');
+  if (!d || !sp || !inp) return;
+  var lg = String(inp.value || '').toLowerCase().trim();
+  if (!lg) { sp.textContent = '— Не призначати —'; d.classList.remove('hv'); return; }
+  var r = _validUsers().find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
+  sp.textContent = r ? String(r[1]).trim() : lg;
+  d.classList.add('hv');
+}
+
+function closeExDrop() {
+  var d = document.getElementById('exDrop'); if (!d) return;
+  d.style.display = 'none';
+  var inp = document.getElementById('exSrch'); if (inp) inp.value = '';
+  var clr = document.getElementById('exSrchClr'); if (clr) clr.style.display = 'none';
+  filtExDrop('');
+}
+function toggleExDrop() {
+  var d = document.getElementById('exDrop'); if (!d) return;
+  closeCoDrop();
+  if (d.style.display !== 'none') { closeExDrop(); return; }
+  d.style.display = 'flex';
+  var inp = document.getElementById('exSrch');
+  if (inp) {
+    inp.value = '';
+    filtExDrop('');
+    if (window.innerWidth > 768) setTimeout(function() { inp.focus(); }, 15);
+  }
+}
+function clearExSearch(ev) {
+  if (ev) ev.stopPropagation();
+  var inp = document.getElementById('exSrch');
+  if (inp) { inp.value = ''; filtExDrop(''); inp.focus(); }
+}
+function clearExSelection(ev) {
+  if (ev) ev.stopPropagation();
+  selExecs = [];
+  fillExL(false);
+  var inp = document.getElementById('exSrch');
+  if (inp && window.innerWidth > 768) inp.focus();
+}
+function switchToAllDeptsSearch(ev) {
+  if (ev) ev.stopPropagation();
+  var q = document.getElementById('exSrch') ? document.getElementById('exSrch').value : '';
+  document.getElementById('fDp').value = '';
+  fillExL(false);
+  var inp = document.getElementById('exSrch');
+  if (inp) { inp.value = q; filtExDrop(q); inp.focus(); }
+}
+function filtExDrop(q) {
+  var list = document.getElementById('exL2'); if (!list) return;
+  var qt = String(q || '').trim();
+  var clr = document.getElementById('exSrchClr');
+  if (clr) clr.style.display = qt ? '' : 'none';
+  var shown = 0;
+  var rows = list.querySelectorAll('.exi');
+  rows.forEach(function(it) {
+    var ok = _matchUserQuery(it.getAttribute('data-name'), it.getAttribute('data-login'), qt);
+    it.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  var emp = document.getElementById('exSrchEmpty');
+  if (emp) {
+    if (rows.length > 0 && shown === 0 && qt) {
+      var dept = String(document.getElementById('fDp').value || '').trim();
+      var globalHits = dept ? _validUsers().filter(function(r) { return _matchUserQuery(r[1], r[0], qt); }).length : 0;
+      if (dept && globalHits > 0) {
+        emp.innerHTML = '<div>У вибраному відділі не знайдено</div>' +
+          '<button type="button" class="btn bgh bsm" onclick="switchToAllDeptsSearch(event)">Показати з усіх відділів (' + globalHits + ')</button>';
+      } else {
+        emp.textContent = 'Співробітників за запитом не знайдено';
+      }
+      emp.style.display = 'flex';
+    } else {
+      emp.style.display = 'none';
+    }
+  }
+}
+
+function closeCoDrop() {
+  var d = document.getElementById('coDrop'); if (!d) return;
+  d.style.display = 'none';
+  var inp = document.getElementById('coSrch'); if (inp) inp.value = '';
+  var clr = document.getElementById('coSrchClr'); if (clr) clr.style.display = 'none';
+  filtCoDrop('');
+}
+function toggleCoDrop() {
+  var d = document.getElementById('coDrop'); if (!d) return;
+  closeExDrop();
+  if (d.style.display !== 'none') { closeCoDrop(); return; }
+  d.style.display = 'flex';
+  var inp = document.getElementById('coSrch');
+  if (inp) {
+    inp.value = '';
+    filtCoDrop('');
+    if (window.innerWidth > 768) setTimeout(function() { inp.focus(); }, 15);
+  }
+}
+function clearCoSearch(ev) {
+  if (ev) ev.stopPropagation();
+  var inp = document.getElementById('coSrch');
+  if (inp) { inp.value = ''; filtCoDrop(''); inp.focus(); }
+}
+function filtCoDrop(q) {
+  var list = document.getElementById('coL2'); if (!list) return;
+  var qt = String(q || '').trim();
+  var clr = document.getElementById('coSrchClr');
+  if (clr) clr.style.display = qt ? '' : 'none';
+  var shown = 0;
+  list.querySelectorAll('.exi').forEach(function(it) {
+    if (it.getAttribute('data-none') === '1') {
+      it.style.display = qt ? 'none' : '';
+      return;
+    }
+    var ok = _matchUserQuery(it.getAttribute('data-name'), it.getAttribute('data-login'), qt);
+    it.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  var emp = document.getElementById('coSrchEmpty');
+  if (emp) emp.style.display = (qt && shown === 0) ? 'flex' : 'none';
+}
+
 function updExD() {
-  var d=document.getElementById('exD'), sp=document.getElementById('exTxt');
-  if (!selExecs.length) { sp.textContent='Оберіть виконавців...'; d.classList.remove('hv'); return; }
-  var ns=selExecs.map(function(lg){ var r=rawUsers.find(function(u){return String(u[0]).toLowerCase().trim()===lg;}); return r?String(r[1]):lg; });
-  sp.textContent=ns.join(', '); d.classList.add('hv');
+  var d = document.getElementById('exD'), sp = document.getElementById('exTxt'), sClr = document.getElementById('exSelClr');
+  if (!d || !sp) return;
+  if (sClr) sClr.style.display = selExecs.length ? '' : 'none';
+  if (!selExecs.length) { sp.textContent = 'Оберіть виконавців або пошук за прізвищем...'; d.classList.remove('hv'); return; }
+  var valid = _validUsers();
+  var ns = selExecs.map(function(lg) {
+    var r = valid.find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
+    return r ? String(r[1]).trim() : lg;
+  });
+  sp.textContent = ns.join(', '); d.classList.add('hv');
 }
 function submitTask() {
   var ti=document.getElementById('fTi').value.trim();
   if (!ti) { toast('Введіть назву задачі','err'); return; }
   if (!selExecs.length) { toast('Оберіть виконавця','err'); return; }
   // Відділ: якщо не вибрано - визначаємо з першого виконавця
-  var deptVal = document.getElementById('fDp').value;
+  var deptVal = String(document.getElementById('fDp').value || '').trim();
   if (!deptVal && selExecs.length) {
-    var firstExec = rawUsers.find(function(r){ return r[0] && String(r[0]).toLowerCase().trim()===selExecs[0]; });
-    if (firstExec) deptVal = String(firstExec[2]||'');
+    var firstExec = _validUsers().find(function(r){ return String(r[0]).toLowerCase().trim()===selExecs[0]; });
+    if (firstExec) deptVal = String(firstExec[2]||'').trim();
   }
-  var data={title:ti,desc:document.getElementById('fDe').value.trim(),type:document.getElementById('fTy').value,priority:document.getElementById('fPr').value,dept:deptVal,executors:selExecs,coExec:document.getElementById('fCo').value,deadline:document.getElementById('fDl').value};
+  var dlVal=deadlineToInput(document.getElementById('fDl').value);
+  var data={title:ti,desc:document.getElementById('fDe').value.trim(),type:document.getElementById('fTy').value,priority:document.getElementById('fPr').value,dept:deptVal,executors:selExecs,coExec:document.getElementById('fCo').value,deadline:dlVal};
   closeM('mTask'); barOn();
   if (editTId) {
     data.status=document.getElementById('fSt').value;
@@ -2338,9 +2731,9 @@ function statDetailHtml(t) {
   g+=it('Виконавець',h(t.executor||'—'));
   if (t.coExec)   g+=it('Суміжний виконавець',h(t.coExec));
   g+=it('Постановник',h(t.authorName||'—'));
-  g+=it('Дедлайн','<span'+(ov?' class="st-ov"':'')+'>'+h(t.deadline||'—')+'</span>');
-  if (t.startedAt) g+=it('Взято в роботу',h(t.startedAt));
-  g+=it('Закрито',h(t.closedAt||'—'));
+  g+=it('Дедлайн','<span'+(ov?' class="st-ov"':'')+'>'+h(fmtDeadline(t.deadline))+'</span>');
+  if (t.startedAt) g+=it('Взято в роботу',h(fmtDate(t.startedAt)));
+  g+=it('Закрито',h(t.closedAt&&t.closedAt!=='—'?fmtDate(t.closedAt):'—'));
   var html='<div class="st-box">' +
     '<div class="st-full">'+h(t.title)+'</div>' +
     '<div class="st-grid">'+g+'</div>';
@@ -2376,8 +2769,8 @@ function renderStatTasks(list) {
       '<td>'+h(t.executor||'—')+'</td>' +
       '<td>'+h(t.authorName||'—')+'</td>' +
       '<td><span class="'+(SCH[t.status]||'ch cc')+'">'+h(SLAB[t.status]||t.status)+'</span></td>' +
-      '<td style="white-space:nowrap;font-family:monospace;font-size:10px;'+(isStatOverdue(t)?'color:var(--rd);':'')+'">'+h(t.deadline||'—')+'</td>' +
-      '<td style="white-space:nowrap;font-family:monospace;font-size:10px;color:var(--gr);">'+h(t.closedAt||'—')+'</td>' +
+      '<td style="white-space:nowrap;font-family:monospace;font-size:10px;'+(isStatOverdue(t)?'color:var(--rd);':'')+'">'+h(fmtDeadline(t.deadline))+'</td>' +
+      '<td style="white-space:nowrap;font-family:monospace;font-size:10px;color:var(--gr);">'+h(t.closedAt&&t.closedAt!=='—'?fmtDate(t.closedAt):'—')+'</td>' +
     '</tr>';
     if (open) html+='<tr class="st-det" data-for="'+h(t.id)+'"><td colspan="6">'+statDetailHtml(t)+'</td></tr>';
   });
@@ -2838,10 +3231,60 @@ function toast(msg, type, ms) {
 }
 
 
-// Форматування дати → укр формат dd.MM.yyyy HH:mm
+var _EN_MON_MAP = {Jan:'01',Feb:'02',Mar:'03',Apr:'04',May:'05',Jun:'06',Jul:'07',Aug:'08',Sep:'09',Oct:'10',Nov:'11',Dec:'12'};
+
+function todayIsoLocal() {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function parseDateParts(s) {
+  if (!s) return null;
+  var str = String(s).trim().replace(/^'+/, '');
+  if (!str || str === '—') return null;
+  var m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?/);
+  if (m) return { y: m[1], m: m[2], d: m[3], hh: m[4] || '', mi: m[5] || '' };
+  m = str.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+  if (m) return { y: m[3], m: m[2], d: m[1], hh: m[4] || '', mi: m[5] || '' };
+  m = str.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+  if (m && _EN_MON_MAP[m[1]]) {
+    return { y: m[3], m: _EN_MON_MAP[m[1]], d: String(m[2]).padStart(2, '0'), hh: m[4] || '', mi: m[5] || '' };
+  }
+  return null;
+}
+
+function fmtDeadline(s) {
+  var p = parseDateParts(s);
+  if (!p) return (s && String(s).trim() !== '—') ? String(s).trim() : '—';
+  return p.d + '.' + p.m + '.' + p.y;
+}
+
+function deadlineToInput(s) {
+  var p = parseDateParts(s);
+  return p ? (p.y + '-' + p.m + '-' + p.d) : '';
+}
+
+function isDeadlineOverdue(deadlineStr, status) {
+  if (!deadlineStr || ['Виконано', 'Скасовано'].indexOf(status) !== -1) return false;
+  var p = parseDateParts(deadlineStr);
+  if (!p) return false;
+  return (p.y + '-' + p.m + '-' + p.d) < todayIsoLocal();
+}
+
+function deadlineSortKey(s) {
+  var p = parseDateParts(s);
+  if (!p) return 99999999;
+  return Number(p.y) * 10000 + Number(p.m) * 100 + Number(p.d);
+}
+
+// Форматування дати → укр формат dd.MM.yyyy (або dd.MM.yyyy HH:mm якщо є час)
 function fmtDate(s) {
   if (!s) return '—';
-  // "2026-06-09 07:32" або "Tue Jun 09 2026"
+  var p = parseDateParts(s);
+  if (p) {
+    var base = p.d + '.' + p.m + '.' + p.y;
+    return (p.hh && p.mi) ? (base + ' ' + p.hh + ':' + p.mi) : base;
+  }
   try {
     var d = new Date(s);
     if (isNaN(d.getTime())) return s;

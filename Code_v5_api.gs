@@ -74,6 +74,8 @@ function _route(fn, p) {
     case "deleteUser":         return _ok(deleteUser(p.login, p.caller));
     case "generateTgCode":     return _ok(generateTgCode(p.caller));
     case "getTgBotName":       return _ok(getTgBotName());
+    case "registerWebhookUI":  return _ok(registerWebhookUI(p.caller, p.url));
+    case "disconnectTg":       return _ok(disconnectTg(p.caller));
     case "getAnnouncements":   return _ok(getAnnouncements());
     case "saveAnnouncement":   return _ok(saveAnnouncement(p.data, p.caller));
     case "deleteAnnouncement": return _ok(deleteAnnouncement(p.id, p.caller));
@@ -194,6 +196,18 @@ function audit(actor, action, target, detail) {
   } catch(_) {}
 }
 
+function _normTgId(val) {
+  if (val === null || val === undefined || val === "") return "";
+  return String(val).trim().replace(/\.0$/, "");
+}
+
+function _tgEsc(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -207,7 +221,7 @@ function getUser(login) {
           name:  String(rows[i][1]||"").trim(),
           dept:  String(rows[i][2]||"").trim(),
           role:  String(rows[i][3]||"").trim(),
-          tgId:  String(rows[i][5]||""),
+          tgId:  _normTgId(rows[i][5]),
           email: String(rows[i][7]||""),   // окреме поле email (col 8)
           row:   i + 1
         };
@@ -247,7 +261,7 @@ function loginUser(login, password) {
           name:  String(rows[i][1]||""),
           dept:  String(rows[i][2]||""),
           role:  String(rows[i][3]||""),
-          tg:    !!(rows[i][5])
+          tg:    !!_normTgId(rows[i][5])
         }
       };
     }
@@ -327,7 +341,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId) };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -578,8 +592,8 @@ function addComment(taskId, text, callerLogin) {
         if (String(r[0]) !== String(taskId)) continue;
         const all = [...new Set([
           ...parseExecs(String(r[6]||"")),
-          String(r[7]||""),
-          String(r[8]||"")
+          String(r[7]||"").toLowerCase().trim(),
+          String(r[8]||"").toLowerCase().trim()
         ].filter(Boolean))].filter(l => l !== callerLogin.toLowerCase().trim());
         _notifyMany(all, "💬 Коментар до ["+taskId+"]", u.name + ": " + String(text).substring(0,200));
         break;
@@ -1096,15 +1110,17 @@ function generateTgCode(callerLogin) {
     }
 
     const code = Math.random().toString(36).substring(2,8).toUpperCase();
-    const s    = getOrCreate("TgCodes", ["code","login","createdAt"]);
+    const s    = getOrCreate("TgCodes", ["code","login","createdAt","expiresAt"]);
     const rows = s.getDataRange().getValues();
 
     // Видаляємо старі коди цього користувача
+    const cl = callerLogin.toLowerCase().trim();
     for (let i = rows.length - 1; i >= 1; i--) {
-      if (String(rows[i][1]).toLowerCase().trim() === callerLogin.toLowerCase().trim())
+      if (String(rows[i][1]).toLowerCase().trim() === cl)
         s.deleteRow(i+1);
     }
-    s.appendRow([code, callerLogin.toLowerCase().trim(), nowStr()]);
+    const expiresAt = Date.now() + 600000;
+    s.appendRow([code, cl, nowStr(), expiresAt]);
     audit(callerLogin, "TG_CODE_GEN", "", code);
 
     // Відправляємо код собі в Telegram якщо вже прив'язаний
@@ -1132,11 +1148,56 @@ function getTgBotName() {
     );
     const r = JSON.parse(response.getContentText());
     Logger.log("getMe response: " + JSON.stringify(r));
-    if (r.ok) return { ok: true, name: r.result.username };
-    audit("system", "TG_GETME_FAIL", "", JSON.stringify(r));
-    return { ok: false, err: r.description || "Невірний токен" };
+    if (!r.ok) {
+      audit("system", "TG_GETME_FAIL", "", JSON.stringify(r));
+      return { ok: false, err: r.description || "Невірний токен" };
+    }
+    const res = {
+      ok: true,
+      name: r.result.username,
+      webhookUrl: "",
+      pendingCount: 0,
+      lastError: ""
+    };
+    try {
+      const whRes = UrlFetchApp.fetch(
+        "https://api.telegram.org/bot" + token + "/getWebhookInfo",
+        { muteHttpExceptions: true }
+      );
+      const wh = JSON.parse(whRes.getContentText());
+      if (wh.ok && wh.result) {
+        res.webhookUrl   = String(wh.result.url || "");
+        res.pendingCount = Number(wh.result.pending_update_count || 0);
+        res.lastError    = String(wh.result.last_error_message || "");
+      }
+    } catch(_) {}
+    return res;
   } catch(e) {
     Logger.log("getTgBotName error: " + e.message);
+    return { ok: false, err: e.message };
+  }
+}
+
+function disconnectTg(callerLogin) {
+  try {
+    const cl = String(callerLogin || "").toLowerCase().trim();
+    if (!cl) return { ok: false, err: "Не авторизовано" };
+    const uSh = sh("Users");
+    if (!uSh) return { ok: false, err: "Лист Users не знайдено" };
+    const rows = uSh.getDataRange().getValues();
+    let found = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (_isSkipUserRow(rows[i])) continue;
+      if (String(rows[i][0]).toLowerCase().trim() === cl) {
+        uSh.getRange(i + 1, 6).setValue("");
+        found = true;
+        break;
+      }
+    }
+    if (!found) return { ok: false, err: "Користувача не знайдено" };
+    audit(cl, "TG_DISCONNECT", "", "");
+    return { ok: true };
+  } catch(e) {
     return { ok: false, err: e.message };
   }
 }
@@ -1162,20 +1223,69 @@ function doPost(e) {
   }
 }
 
+function _isDuplicateTgUpdate(updateId) {
+  if (updateId === undefined || updateId === null || updateId === "") return false;
+  const idStr = String(updateId);
+  const key = "tg_upd_" + idStr;
+  let cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    if (cache && cache.get(key)) return true;
+  } catch(_) { cache = null; }
+
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const raw = props.getProperty("tg_seen_updates");
+    const list = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(list) && list.indexOf(idStr) !== -1) {
+      try { if (cache) cache.put(key, "1", 21600); } catch(_) {}
+      return true;
+    }
+    const next = (Array.isArray(list) ? list : []).slice(-79);
+    next.push(idStr);
+    props.setProperty("tg_seen_updates", JSON.stringify(next));
+  } catch(_) {}
+
+  try { if (cache) cache.put(key, "1", 21600); } catch(_) {}
+  return false;
+}
+
 function _handleTelegram(update) {
   try {
+    if (update.update_id && _isDuplicateTgUpdate(update.update_id)) {
+      return ContentService.createTextOutput("ok");
+    }
+    if (update.my_chat_member) {
+      const mc = update.my_chat_member;
+      const mcChat = _normTgId(mc.chat && mc.chat.id);
+      const st = mc.new_chat_member ? String(mc.new_chat_member.status || "") : "";
+      if (mcChat && (st === "kicked" || st === "left")) {
+        _clearBlockedTgId(mcChat, "TG_BLOCKED_USER");
+      }
+      return ContentService.createTextOutput("ok");
+    }
     if (update.callback_query) _tgAnswerCb(update.callback_query.id);
     const msg = update.message || (update.callback_query && update.callback_query.message);
     if (!msg) return ContentService.createTextOutput("ok");
-    const chatId = String(msg.chat.id);
-    const text   = update.callback_query ? update.callback_query.data : (msg.text||"").trim();
+    const chatId = _normTgId(msg.chat && msg.chat.id);
+    if (!chatId) return ContentService.createTextOutput("ok");
+    const isCb   = !!update.callback_query;
+    const text   = isCb ? String(update.callback_query.data || "") : String(msg.text || "").trim();
     const token  = cfg("TG_TOKEN");
     const u      = _tgGetUser(chatId);
+
+    if (!isCb) {
+      const mCode = text.match(/^(?:\/start(?:@\w+)?\s+|CODE\s+)([A-Z0-9]{4,12})$/i)
+        || (!u ? text.match(/^([A-Z0-9]{6})$/i) : null);
+      if (mCode) {
+        _tgBind(token, chatId, mCode[1].toUpperCase());
+        return ContentService.createTextOutput("ok");
+      }
+    }
+
     if (!u) {
-      if (text === "/start")
-        _tgSend(token, chatId, "👋 <b>TaskTracker — Рамедас Україна</b>\n\nДля прив'язки:\n1. Відкрийте TaskTracker\n2. Налаштування → «Отримати код»\n3. Надішліть сюди: <code>CODE XXXXXX</code>");
-      else if (text.toUpperCase().startsWith("CODE "))
-        _tgBind(token, chatId, text.substring(5).trim().toUpperCase());
+      if (/^\/start(?:@\w+)?$/i.test(text))
+        _tgSend(token, chatId, "👋 <b>TaskTracker — Рамедас Україна</b>\n\nДля прив'язки:\n1. Відкрийте TaskTracker\n2. Налаштування → «Отримати код прив'язки»\n3. Надішліть сюди код або відкрийте посилання з кнопки");
       else
         _tgSend(token, chatId, "Надішліть /start або CODE XXXXXX для прив'язки.");
       return ContentService.createTextOutput("ok");
@@ -1186,7 +1296,7 @@ function _handleTelegram(update) {
     else if (text.startsWith("status_")) {
       const parts = text.replace("status_","").split("|");
       const res   = updateTaskStatus(parts[0], parts[1], u.login, "");
-      _tgSend(token, chatId, res.ok ? "✅ "+parts[1] : "❌ "+(res.err||"Помилка"));
+      _tgSend(token, chatId, res.ok ? "✅ " + _tgEsc(parts[1]) : "❌ " + _tgEsc(res.err||"Помилка"));
     } else _tgMenu(token, chatId, u);
     return ContentService.createTextOutput("ok");
   } catch(err) {
@@ -1196,90 +1306,157 @@ function _handleTelegram(update) {
 }
 
 
-function registerWebhook() {
+function _setTgWebhook(url) {
   const token = cfg("TG_TOKEN");
-  const url   = getAppUrl();
-  if (!token) { Logger.log("❌ TG_TOKEN не знайдено в Settings"); return; }
-  if (!url)   { Logger.log("❌ Спочатку зробіть Deploy"); return; }
-  const r = UrlFetchApp.fetch(
-    "https://api.telegram.org/bot" + token + "/setWebhook?url=" + encodeURIComponent(url)
-  );
-  Logger.log("Webhook: " + r.getContentText());
+  if (!token) return { ok: false, err: "TG_TOKEN не налаштовано в Settings" };
+  const cleanUrl = String(url || "").trim();
+  if (!cleanUrl) return { ok: false, err: "Не вказано URL для webhook" };
+  try {
+    const res = UrlFetchApp.fetch(
+      "https://api.telegram.org/bot" + token + "/setWebhook",
+      {
+        method: "post",
+        contentType: "application/json",
+        payload: JSON.stringify({
+          url: cleanUrl,
+          allowed_updates: ["message", "callback_query", "my_chat_member"]
+        }),
+        muteHttpExceptions: true
+      }
+    );
+    const r = JSON.parse(res.getContentText());
+    if (r.ok) {
+      audit("system", "TG_WEBHOOK_SET", "", cleanUrl);
+      return { ok: true, url: cleanUrl };
+    }
+    audit("system", "TG_WEBHOOK_FAIL", "", r.description || res.getContentText());
+    return { ok: false, err: r.description || "Помилка setWebhook" };
+  } catch(e) {
+    audit("system", "TG_WEBHOOK_FAIL", "", e.message);
+    return { ok: false, err: e.message };
+  }
+}
+
+function registerWebhook() {
+  const url = getAppUrl();
+  if (!url) { Logger.log("❌ Спочатку зробіть Deploy"); return; }
+  const res = _setTgWebhook(url);
+  Logger.log("Webhook: " + JSON.stringify(res));
+}
+
+function registerWebhookUI(callerLogin, customUrl) {
+  try {
+    checkRole(callerLogin, ["Адмін"]);
+    const gasExecRe = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+    let url = getAppUrl();
+    if (!url || !gasExecRe.test(url)) {
+      const candidate = String(customUrl || "").trim();
+      if (gasExecRe.test(candidate)) url = candidate;
+    }
+    if (!url) return { ok: false, err: "Спочатку зробіть Deploy Web App (/exec)" };
+    return _setTgWebhook(url);
+  } catch(e) {
+    return { ok: false, err: e.message };
+  }
 }
 
 // ─── TG ДОПОМІЖНІ ────────────────────────────────
 function _tgGetUser(chatId) {
   try {
+    const target = _normTgId(chatId);
+    if (!target) return null;
     const rows = sh("Users").getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++)
-      if (String(rows[i][5]) === String(chatId))
+    for (let i = 1; i < rows.length; i++) {
+      if (_isSkipUserRow(rows[i])) continue;
+      if (_normTgId(rows[i][5]) === target)
         return {
           login: String(rows[i][0]).toLowerCase().trim(),
-          name:  String(rows[i][1]),
-          role:  String(rows[i][3])
+          name:  String(rows[i][1]||"").trim(),
+          role:  String(rows[i][3]||"").trim()
         };
+    }
     return null;
   } catch(_) { return null; }
 }
 
 function _tgBind(token, chatId, code) {
   try {
-    const s    = getOrCreate("TgCodes", ["code","login","createdAt"]);
+    const s    = getOrCreate("TgCodes", ["code","login","createdAt","expiresAt"]);
     const rows = s.getDataRange().getValues();
+    const cleanCode = String(code || "").trim().toUpperCase();
+    const cleanChat = _normTgId(chatId);
 
     for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).trim().toUpperCase() !== code) continue;
+      if (String(rows[i][0]).trim().toUpperCase() !== cleanCode) continue;
 
       const login = String(rows[i][1]).toLowerCase().trim();
 
-      // Перевіряємо термін дії (10 хвилин)
-      const created    = new Date(rows[i][2]);
-      const ageMinutes = (new Date() - created) / 60000;
-      if (ageMinutes > 10) {
+      // Перевіряємо термін дії (10 хвилин) без залежності від таймзони таблиці
+      let expired = false;
+      const expRaw = Number(rows[i][3] || 0);
+      if (expRaw > 0) {
+        expired = Date.now() > expRaw;
+      } else if (rows[i][2]) {
+        const cr = rows[i][2];
+        let crMs = 0;
+        if (cr instanceof Date && !isNaN(cr.getTime())) crMs = cr.getTime();
+        else {
+          const iso = _cellIso(cr, false);
+          if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(iso)) {
+            const p = Utilities.parseDate(iso.length === 16 ? iso + ":00" : iso, TZ, "yyyy-MM-dd HH:mm:ss");
+            crMs = p.getTime();
+          }
+        }
+        if (crMs > 0) expired = (Date.now() - crMs) > 600000;
+      }
+      if (expired) {
         s.deleteRow(i+1);
-        _tgSend(token, chatId, "⏳ Код прострочено. Згенеруйте новий у Налаштуваннях.");
+        _tgSend(token, cleanChat, "⏳ Код прострочено. Згенеруйте новий у Налаштуваннях.");
         return;
       }
 
-      // Зберігаємо chatId
+      // Зберігаємо chatId як текст і прибираємо дублі в інших рядках
       const uSh  = sh("Users");
       const uR   = uSh.getDataRange().getValues();
       let bound  = false;
       for (let j = 1; j < uR.length; j++) {
-        if (String(uR[j][0]).toLowerCase().trim() === login) {
-          uSh.getRange(j+1, 6).setValue(chatId);
+        if (_isSkipUserRow(uR[j])) continue;
+        const rowLogin = String(uR[j][0]).toLowerCase().trim();
+        if (rowLogin === login) {
+          uSh.getRange(j+1, 6).setNumberFormat("@").setValue(cleanChat);
           bound = true;
-          break;
+        } else if (_normTgId(uR[j][5]) === cleanChat) {
+          uSh.getRange(j+1, 6).setValue("");
         }
       }
       if (!bound) {
-        _tgSend(token, chatId, "❌ Користувача не знайдено.");
+        _tgSend(token, cleanChat, "❌ Користувача не знайдено.");
         return;
       }
 
       s.deleteRow(i+1);
       const u = getUser(login);
-      audit(login, "TG_BIND", "", "chatId:" + chatId);
+      audit(login, "TG_BIND", "", "chatId:" + cleanChat);
 
-      _tgSend(token, chatId,
+      _tgSend(token, cleanChat,
         "✅ <b>Telegram прив'язано!</b>\n\n" +
-        "👤 " + (u ? u.name : login) + "\n" +
-        "🏢 " + (u ? u.dept : "") + "\n" +
-        "🎭 " + (u ? u.role : "") + "\n\n" +
+        "👤 " + _tgEsc(u ? u.name : login) + "\n" +
+        "🏢 " + _tgEsc(u ? u.dept : "") + "\n" +
+        "🎭 " + _tgEsc(u ? u.role : "") + "\n\n" +
         "Тепер ви будете отримувати сповіщення про задачі.\n\nНадішліть /menu"
       );
       return;
     }
-    _tgSend(token, chatId, "❌ Невірний код. Перевірте і спробуйте ще раз.");
+    _tgSend(token, cleanChat, "❌ Невірний код. Перевірте і спробуйте ще раз.");
   } catch(err) {
     Logger.log("_tgBind error: " + err.message);
-    _tgSend(token, chatId, "❌ Помилка прив'язки: " + err.message);
+    _tgSend(token, chatId, "❌ Помилка прив'язки: " + _tgEsc(err.message));
   }
 }
 
 function _tgMenu(token, chatId, u) {
   _tgSend(token, chatId,
-    "🏠 <b>TaskTracker</b>\n\n👤 " + u.name + " · " + u.role,
+    "🏠 <b>TaskTracker</b>\n\n👤 " + _tgEsc(u.name) + " · " + _tgEsc(u.role),
     { inline_keyboard: [
       [{ text: "📋 Мої задачі", callback_data: "my_tasks" }],
       [{ text: "ℹ️ Допомога",   callback_data: "/start"   }]
@@ -1291,11 +1468,12 @@ function _tgMyTasks(token, chatId, u) {
   const rows  = sh("Tasks").getDataRange().getValues();
   const tasks = [];
   for (let i = 1; i < rows.length; i++) {
-    if (!rows[i][0] || ["Виконано","Скасовано"].includes(rows[i][4])) continue;
-    const execs = parseExecs(String(rows[i][6]||""));
-    if (!execs.includes(u.login) && String(rows[i][7]||"").toLowerCase() !== u.login) continue;
+    if (!rows[i][0] || String(rows[i][0]) === "id" || ["Виконано","Скасовано"].includes(rows[i][4])) continue;
+    const execs  = parseExecs(String(rows[i][6]||""));
+    const coExec = String(rows[i][7]||"").toLowerCase().trim();
+    if (!execs.includes(u.login) && coExec !== u.login) continue;
     tasks.push({
-      id:     rows[i][0],
+      id:     String(rows[i][0]),
       title:  String(rows[i][1]),
       status: String(rows[i][4]),
       dl:     _fmtDateUA(rows[i][9])
@@ -1306,7 +1484,7 @@ function _tgMyTasks(token, chatId, u) {
   const SI = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴"};
   let text  = "📋 <b>Ваші задачі (" + tasks.length + "):</b>\n\n";
   tasks.slice(0,10).forEach(t => {
-    text += (SI[t.status]||"•") + " " + t.title + "\n  📅 " + t.dl + " · " + t.id + "\n\n";
+    text += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + " · " + _tgEsc(t.id) + "\n\n";
   });
   const btns = tasks.slice(0,5).map(t => [{
     text: t.title.substring(0,35),
@@ -1322,12 +1500,12 @@ function _tgTaskDetail(token, chatId, u, taskId) {
     if (String(r[0]) !== taskId) continue;
     const status = String(r[4]);
     const execs  = parseExecs(String(r[6]||""));
-    const isExec = execs.includes(u.login) || String(r[7]||"").toLowerCase() === u.login;
+    const isExec = execs.includes(u.login) || String(r[7]||"").toLowerCase().trim() === u.login;
     const SI     = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
-    let text     = (SI[status]||"•") + " <b>" + r[1] + "</b>\n" +
-                   "<code>" + r[0] + "</code>\n" +
-                   "📅 " + _fmtDateUA(r[9]) + " · " + r[13];
-    if (r[14]) text += "\n💬 " + r[14];
+    let text     = (SI[status]||"•") + " <b>" + _tgEsc(r[1]) + "</b>\n" +
+                   "<code>" + _tgEsc(r[0]) + "</code>\n" +
+                   "📅 " + _tgEsc(_fmtDateUA(r[9])) + " · " + _tgEsc(r[13]);
+    if (r[14]) text += "\n💬 " + _tgEsc(r[14]);
     const btns = [];
     if (isExec) {
       if (status === "Нова")
@@ -1353,40 +1531,70 @@ function _tgSend(token, chatId, text, keyboard) {
   return _tgSendWithLog(token, chatId, text, keyboard);
 }
 
-function _tgSendWithLog(token, chatId, text, keyboard) {
+function _clearBlockedTgId(chatId, reason) {
+  const target = _normTgId(chatId);
+  if (!target) return;
   try {
-    const payload = {
-      chat_id:              String(chatId),
-      text:                 String(text).substring(0, 4096),
-      parse_mode:           "HTML",
-      disable_web_page_preview: true
-    };
-    if (keyboard) payload.reply_markup = JSON.stringify(keyboard);
-
-    const response = UrlFetchApp.fetch(
-      "https://api.telegram.org/bot" + token + "/sendMessage",
-      {
-        method:      "post",
-        contentType: "application/json",
-        payload:     JSON.stringify(payload),
-        muteHttpExceptions: true
+    const uSh = sh("Users");
+    if (!uSh) return;
+    const rows = uSh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (_isSkipUserRow(rows[i])) continue;
+      if (_normTgId(rows[i][5]) === target) {
+        uSh.getRange(i + 1, 6).setValue("");
+        audit(String(rows[i][0]).toLowerCase().trim(), reason || "TG_UNBOUND_403", "", "chatId:" + target);
       }
-    );
-
-    const responseText = response.getContentText();
-    const result       = JSON.parse(responseText);
-
-    if (!result.ok) {
-      Logger.log("TG sendMessage FAILED: " + responseText);
-      audit("system", "TG_SEND_FAIL", String(chatId), result.description || responseText);
     }
-
-    return result;
   } catch(e) {
-    Logger.log("_tgSendWithLog error: " + e.message);
-    audit("system", "TG_SEND_ERROR", String(chatId), e.message);
-    return null;
+    Logger.log("_clearBlockedTgId error: " + e.message);
   }
+}
+
+function _tgSendWithLog(token, chatId, text, keyboard) {
+  const payload = {
+    chat_id:                  _normTgId(chatId),
+    text:                     String(text).substring(0, 4096),
+    parse_mode:               "HTML",
+    disable_web_page_preview: true
+  };
+  if (keyboard) payload.reply_markup = JSON.stringify(keyboard);
+
+  const reqOpts = {
+    method:             "post",
+    contentType:        "application/json",
+    payload:            JSON.stringify(payload),
+    muteHttpExceptions: true
+  };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response     = UrlFetchApp.fetch("https://api.telegram.org/bot" + token + "/sendMessage", reqOpts);
+      const responseText = response.getContentText();
+      let result = null;
+      try { result = JSON.parse(responseText); } catch(_) {}
+
+      if (result && result.ok) return result;
+
+      const errCode = result ? Number(result.error_code || 0) : response.getResponseCode();
+      const errDesc = (result && result.description) ? result.description : String(responseText).substring(0, 200);
+      Logger.log("TG sendMessage FAILED: " + errCode + " " + errDesc);
+      audit("system", "TG_SEND_FAIL", payload.chat_id, (errCode ? errCode + ": " : "") + errDesc);
+
+      if (errCode === 403) {
+        _clearBlockedTgId(payload.chat_id, "TG_UNBOUND_403");
+      }
+      return result || { ok: false, error_code: errCode, description: errDesc };
+    } catch(e) {
+      Logger.log("_tgSendWithLog error (attempt " + (attempt + 1) + "): " + e.message);
+      if (attempt === 0) {
+        try { Utilities.sleep(400); } catch(_) {}
+        continue;
+      }
+      audit("system", "TG_SEND_ERROR", payload.chat_id, e.message);
+      return null;
+    }
+  }
+  return null;
 }
 
 function _tgAnswerCb(id) {
@@ -1426,7 +1634,7 @@ function _notifyOne(login, subject, body) {
   if (u.tgId) {
     const token = cfg("TG_TOKEN");
     if (token) {
-      _tgSendWithLog(token, u.tgId, "<b>" + subject + "</b>\n\n" + body);
+      _tgSendWithLog(token, u.tgId, "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body));
     }
   }
 }
@@ -1483,7 +1691,10 @@ function morningDigest() {
 
     for (let i = 1; i < tasks.length; i++) {
       if (!tasks[i][0] || String(tasks[i][0]) === "id" || ["Виконано","Скасовано"].includes(tasks[i][4])) continue;
-      parseExecs(String(tasks[i][6]||"")).forEach(l => {
+      const execs  = parseExecs(String(tasks[i][6]||""));
+      const coExec = String(tasks[i][7]||"").toLowerCase().trim();
+      const recips = [...new Set([...execs, ...(coExec ? [coExec] : [])])];
+      recips.forEach(l => {
         if (!byUser[l]) byUser[l] = [];
         byUser[l].push({
           id:     tasks[i][0],
@@ -1497,27 +1708,29 @@ function morningDigest() {
     for (let i = 1; i < users.length; i++) {
       if (_isSkipUserRow(users[i])) continue;
       const l     = String(users[i][0]).toLowerCase().trim();
-      const tgId  = String(users[i][5]||"");
+      const tgId  = _normTgId(users[i][5]);
       const items = byUser[l];
       if (!items || !items.length) continue;
 
       const SI  = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴"};
-      let msg   = "☀️ Доброго ранку, " + users[i][1] + "!\n\nВаші задачі:\n\n";
-      items.forEach(t => { msg += (SI[t.status]||"•") + " " + t.title + "\n  📅 " + t.dl + "\n\n"; });
+      let msg   = "☀️ Доброго ранку, " + _tgEsc(users[i][1]) + "!\n\nВаші задачі:\n\n";
+      items.forEach(t => { msg += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + "\n\n"; });
 
       if (tgId && token) _tgSendWithLog(token, tgId, msg);
 
       try {
-        const email = l.includes("@") ? l : l + "@gmail.com";
-        MailApp.sendEmail({
-          to: email,
-          subject: "☀️ Ваші задачі на сьогодні — TaskTracker",
-          htmlBody: _emailHtml(
-            "Ваші задачі на сьогодні",
-            items.map(t => t.title + " | " + t.status + " | до " + t.dl).join("\n"),
-            users[i][1]
-          )
-        });
+        const email = _getUserEmail({ login: l });
+        if (email) {
+          MailApp.sendEmail({
+            to: email,
+            subject: "☀️ Ваші задачі на сьогодні — TaskTracker",
+            htmlBody: _emailHtml(
+              "Ваші задачі на сьогодні",
+              items.map(t => t.title + " | " + t.status + " | до " + t.dl).join("\n"),
+              users[i][1]
+            )
+          });
+        }
       } catch(_) {}
     }
   } catch(e) { Logger.log("morningDigest: " + e.message); }
@@ -1535,9 +1748,10 @@ function deadlineReminders() {
       const dlIso = _cellIso(tasks[i][9], true);
       if (!dlIso || dlIso !== tomorrowIso) continue;
       const execs  = parseExecs(String(tasks[i][6]||""));
-      const author = String(tasks[i][8]||"");
+      const coExec = String(tasks[i][7]||"").toLowerCase().trim();
+      const author = String(tasks[i][8]||"").toLowerCase().trim();
       const dlStr  = _fmtDateUA(dlIso);
-      const all    = [...new Set([...execs, author].filter(Boolean))];
+      const all    = [...new Set([...execs, coExec, author].filter(Boolean))];
       _notifyMany(all,
         "⚠️ Дедлайн завтра: " + tasks[i][1],
         "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4]
@@ -1674,10 +1888,10 @@ function _notifyAllUsers(subject, body, fromLogin) {
     const senderName = sender ? sender.name : fromLogin;
 
     for (let i = 1; i < users.length; i++) {
-      if (!users[i][0]) continue;
+      if (_isSkipUserRow(users[i])) continue;
       const login = String(users[i][0]).toLowerCase().trim();
       const name  = String(users[i][1]||"");
-      const tgId  = String(users[i][5]||"");
+      const tgId  = _normTgId(users[i][5]);
       // Email зі спеціального поля (col 8) або login якщо є @
       const emailField = String(users[i][7]||"").trim();
       const emailAddr  = (emailField && emailField.includes("@")) ? emailField :
@@ -1699,7 +1913,7 @@ function _notifyAllUsers(subject, body, fromLogin) {
       }
 
       if (tgId && token) {
-        _tgSendWithLog(token, tgId, "<b>" + subject + "</b>\n\n" + fullBody);
+        _tgSendWithLog(token, tgId, "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(fullBody));
       }
     }
   } catch(e) { Logger.log("_notifyAllUsers error: " + e.message); }
@@ -1715,7 +1929,7 @@ function initSheets() {
   getOrCreate("InfoRecords",  ["id","dept","heading","category","content","author","createdAt","updatedAt"]);
   getOrCreate("InfoFiles",    ["id","infoId","fileName","fileUrl","uploadedBy","uploadedAt"]);
   getOrCreate("Settings",     ["key","value"]);
-  getOrCreate("TgCodes",      ["code","login","createdAt"]);
+  getOrCreate("TgCodes",      ["code","login","createdAt","expiresAt"]);
   getOrCreate("AuditLog",     ["timestamp","actor","action","targetId","detail"]);
   getOrCreate("TaskFiles",    ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"]);
   // Оголошення

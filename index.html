@@ -678,11 +678,16 @@ select.inp option{background:var(--sf2);color:var(--tx);}
               <div style="font-size:8px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ac);margin-bottom:5px;">Ваш код (10 хвилин)</div>
               <div id="tgCV" style="font-size:26px;font-weight:900;letter-spacing:.2em;color:var(--tx);font-family:'JetBrains Mono',monospace;"></div>
               <div style="font-size:9px;color:var(--tx2);margin-top:5px;">Надішліть боту: CODE <span id="tgCI" style="font-family:monospace;"></span></div>
+              <a id="tgDeepLink" class="btn bp bfl" href="#" target="_blank" rel="noopener" style="display:none;margin-top:9px;text-decoration:none;justify-content:center;">Підключити в один клік</a>
+              <button class="btn bgh bsm" onclick="refresh()" style="margin-top:7px;width:100%;">Перевірити підключення</button>
             </div>
           </div>
-          <div id="tgLK" style="display:none;background:rgba(191,208,91,.08);border:1px solid rgba(191,208,91,.2);border-radius:9px;padding:11px;align-items:center;gap:9px;">
-            <span style="font-size:22px;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M5 12l4 4 10-10"></path></svg></span>
-            <div><div style="font-size:12px;font-weight:700;color:var(--gr);">Telegram підключено</div><div style="font-size:10px;color:var(--tx2);">Сповіщення надходять у Telegram</div></div>
+          <div id="tgLK" style="display:none;background:rgba(191,208,91,.08);border:1px solid rgba(191,208,91,.2);border-radius:9px;padding:11px;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:9px;">
+              <span style="font-size:22px;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M5 12l4 4 10-10"></path></svg></span>
+              <div><div style="font-size:12px;font-weight:700;color:var(--gr);">Telegram підключено</div><div style="font-size:10px;color:var(--tx2);">Сповіщення надходять у Telegram</div></div>
+            </div>
+            <button class="btn bgh bsm" onclick="disconnectTg()">Відключити</button>
           </div>
         </div>
         <!-- API URL — тільки для GitHub Pages режиму -->
@@ -1044,7 +1049,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'loginUser':
         onSuccess({ ok:true, user: DEMO.me }); break;
       case 'getAppData':
-        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users }); break;
+        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg }); break;
       case 'getRawUsers':
         var rows=[['h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email];}));
         onSuccess({ rows: rows }); break;
@@ -1066,7 +1071,12 @@ function _demoAPI(fn, params, onSuccess) {
       case 'getTaskFiles': case 'getInfoFiles':
         onSuccess({ ok:true, files:[] }); break;
       case 'getTgBotName':
-        onSuccess({ ok:true, name:'demo_bot' }); break;
+        onSuccess({ ok:true, name:'demo_bot', webhookUrl:'https://script.google.com/macros/s/demo/exec', pendingCount:0, lastError:'' }); break;
+      case 'registerWebhookUI':
+        onSuccess({ ok:true, url: p[1] || 'https://script.google.com/macros/s/demo/exec' }); break;
+      case 'disconnectTg':
+        DEMO.me.tg = false;
+        onSuccess({ ok:true }); break;
       case 'generateTgCode':
         onSuccess({ ok:true, code:'123456' }); break;
       case 'createTask':
@@ -1214,6 +1224,8 @@ function _argsToParams(fn, args) {
     'deleteUser':         { login:a[0], caller:a[1] },
     'generateTgCode':     { caller:a[0] },
     'getTgBotName':       {},
+    'registerWebhookUI':  { caller:a[0], url:a[1]||'' },
+    'disconnectTg':       { caller:a[0] },
     'getAnnouncements':   {},
     'saveAnnouncement':   { data:a[0], caller:a[1] },
     'deleteAnnouncement': { id:a[0], caller:a[1] },
@@ -1394,12 +1406,39 @@ function doLogin() {
   );
 }
 
+function _syncTgUI(isLinked) {
+  var nl = document.getElementById('tgNL');
+  var lk = document.getElementById('tgLK');
+  var cb = document.getElementById('tgCB');
+  var cv = document.getElementById('tgCV');
+  var ci = document.getElementById('tgCI');
+  if (me) {
+    me.tg = !!isLinked;
+    try { sessionStorage.setItem('ttv5', JSON.stringify(me)); } catch(_) {}
+  }
+  if (nl) nl.style.display = isLinked ? 'none' : '';
+  if (lk) lk.style.display = isLinked ? 'flex' : 'none';
+  if (isLinked) {
+    if (cb) cb.style.display = 'none';
+    if (cv) cv.textContent = '';
+    if (ci) ci.textContent = '';
+    var dl = document.getElementById('tgDeepLink');
+    if (dl) { dl.style.display = 'none'; dl.href = '#'; }
+  }
+}
+
 function logout() {
   sessionStorage.removeItem('ttv5');
   try { sessionStorage.removeItem('tt_users'); } catch(_) {}
   me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; statOpen={}; statShown=[];
   selExecs=[]; filesId=''; selFile=null; selInfoFile=null;
   if (autoT) clearInterval(autoT);
+  _syncTgUI(false);
+  var cb = document.getElementById('tgCB'); if (cb) cb.style.display='none';
+  var cv = document.getElementById('tgCV'); if (cv) cv.textContent='';
+  var ci = document.getElementById('tgCI'); if (ci) ci.textContent='';
+  var dl = document.getElementById('tgDeepLink'); if (dl) { dl.style.display='none'; dl.href='#'; }
+  var st = document.getElementById('tgStatus'); if (st) { st.textContent=''; st.style.display='none'; }
   document.getElementById('app').classList.remove('on');
   document.getElementById('auth').style.display='flex';
   document.getElementById('aPs').value='';
@@ -1426,10 +1465,7 @@ function activateApp() {
   document.getElementById('pcDp').textContent = me.dept;
   document.getElementById('wMsg').textContent = me.name + ' · ' + me.role;
 
-  if (me.tg) {
-    document.getElementById('tgNL').style.display='none';
-    document.getElementById('tgLK').style.display='flex';
-  }
+  _syncTgUI(!!me.tg);
 
   // ── Адмін: все ──
   if (isAdm) {
@@ -1563,6 +1599,7 @@ function startAutoRefresh() {
       .withSuccessHandler(function(r) {
         if (!r||!r.ok) return;
         allTasks = r.tasks||[];
+        if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
         if (r.users && r.users.length) {
           rawUsers = [['h','h','h','h','h','h']].concat(r.users.map(function(u){
             return [u.login,u.name,u.dept,u.role,'',u.email||''];
@@ -1586,6 +1623,7 @@ function refresh() {
       barOff();
       if (!r||!r.ok) { toast((r&&r.err)||'Помилка завантаження','err'); return; }
       allTasks = r.tasks||[];
+      if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
       if (r.users && r.users.length) {
         rawUsers = [['h','h','h','h','h','h']].concat(r.users.map(function(u){
           return [u.login,u.name,u.dept,u.role,'',u.email||''];
@@ -3045,12 +3083,59 @@ function delUser(lg) {
 // ══════════════════════════════════════════
 //  TELEGRAM
 // ══════════════════════════════════════════
+var _tgBotName = '';
+function _updateTgDeepLink(code) {
+  var dl = document.getElementById('tgDeepLink');
+  if (!dl) return;
+  if (_tgBotName && code) {
+    dl.href = 'https://t.me/' + _tgBotName + '?start=' + encodeURIComponent(code);
+    dl.textContent = 'Відкрити @' + _tgBotName + ' і прив\'язати';
+    dl.style.display = 'flex';
+  } else {
+    dl.href = '#';
+    dl.style.display = 'none';
+  }
+}
 function genTgCode() {
   barOn();
-  google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){document.getElementById('tgCV').textContent=r.code;document.getElementById('tgCI').textContent=r.code;document.getElementById('tgCB').style.display='';}else toast(r.err||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).generateTgCode(me.login);
+  google.script.run.withSuccessHandler(function(r){
+    barOff();
+    if (!r || !r.ok) { toast((r&&r.err)||'Помилка','err'); return; }
+    document.getElementById('tgCV').textContent = r.code;
+    document.getElementById('tgCI').textContent = r.code;
+    document.getElementById('tgCB').style.display = '';
+    if (_tgBotName) { _updateTgDeepLink(r.code); return; }
+    google.script.run
+      .withSuccessHandler(function(b){ if (b && b.ok && b.name) { _tgBotName = b.name; _updateTgDeepLink(r.code); } })
+      .withFailureHandler(function(){})
+      .getTgBotName();
+  }).withFailureHandler(function(){barOff();toast('Помилка','err');}).generateTgCode(me.login);
 }
 function openTgBot() {
-  google.script.run.withSuccessHandler(function(r){if(r.ok)window.open('https://t.me/'+r.name,'_blank');else toast('TG_TOKEN не налаштовано','info');}).withFailureHandler(function(){toast('Помилка','err');}).getTgBotName();
+  var cv = document.getElementById('tgCV');
+  var code = cv ? cv.textContent.trim() : '';
+  if (_tgBotName) {
+    window.open('https://t.me/' + _tgBotName + (code ? '?start=' + encodeURIComponent(code) : ''), '_blank');
+    return;
+  }
+  google.script.run.withSuccessHandler(function(r){
+    if (r && r.ok) {
+      _tgBotName = r.name || '';
+      _updateTgDeepLink(code);
+      window.open('https://t.me/' + r.name + (code ? '?start=' + encodeURIComponent(code) : ''), '_blank');
+    } else toast('TG_TOKEN не налаштовано','info');
+  }).withFailureHandler(function(){toast('Помилка','err');}).getTgBotName();
+}
+function disconnectTg() {
+  barOn();
+  google.script.run
+    .withSuccessHandler(function(r){
+      barOff();
+      if (r && r.ok) { _syncTgUI(false); toast('Telegram відключено', 'info'); }
+      else toast((r && r.err) || 'Помилка', 'err');
+    })
+    .withFailureHandler(function(){ barOff(); toast('Помилка', 'err'); })
+    .disconnectTg(me.login);
 }
 
 // ══════════════════════════════════════════
@@ -3385,16 +3470,25 @@ if ('serviceWorker' in navigator && !isGAS()) {
 function runTgWebhook() {
   var st=document.getElementById('tgStatus');
   st.style.display=''; st.textContent='⏳ Реєструємо webhook...'; barOn();
+  var apiUrl = !isGAS() ? GAS_API_URL : '';
   google.script.run
-    .withSuccessHandler(function(r){ barOff(); st.textContent=r.ok ? 'Webhook зареєстровано! '+( r.url||'') : '❌ Помилка: '+(r.err||''); })
-    .withFailureHandler(function(){ barOff(); st.textContent='❌ Помилка виклику GAS'; })
-    .registerWebhookUI();
+    .withSuccessHandler(function(r){ barOff(); st.textContent=r.ok ? 'Webhook зареєстровано: '+(r.url||'') : '❌ Помилка: '+(r.err||''); })
+    .withFailureHandler(function(e){ barOff(); st.textContent='❌ '+((e&&e.message)||'Помилка виклику GAS'); })
+    .registerWebhookUI(me.login, apiUrl);
 }
 function runTgTest() {
   var st=document.getElementById('tgStatus');
-  st.style.display=''; st.textContent='⏳ Перевіряємо бота...'; barOn();
+  st.style.display=''; st.style.whiteSpace='pre-line'; st.textContent='⏳ Перевіряємо бота...'; barOn();
   google.script.run
-    .withSuccessHandler(function(r){ barOff(); st.textContent=r.ok ? 'Бот: @'+r.name+' — працює!' : '❌ '+(r.err||'Бот не відповідає'); })
+    .withSuccessHandler(function(r){
+      barOff();
+      if (!r.ok) { st.textContent='❌ '+(r.err||'Бот не відповідає'); return; }
+      var info = ['Бот: @'+r.name+' — працює'];
+      info.push('Webhook: '+(r.webhookUrl ? r.webhookUrl : 'не встановлено'));
+      if (r.pendingCount) info.push('Оновлень у черзі: '+r.pendingCount);
+      if (r.lastError) info.push('Остання помилка TG: '+r.lastError);
+      st.textContent = info.join('\n');
+    })
     .withFailureHandler(function(){ barOff(); st.textContent='❌ Помилка'; })
     .getTgBotName();
 }

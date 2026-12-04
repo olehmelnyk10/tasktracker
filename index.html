@@ -2462,26 +2462,39 @@ function openCommD(tid) {
   openM('mComm');
   google.script.run
     .withSuccessHandler(function(cs) {
+      if (commId !== tid) return;
       list.innerHTML='';
-      if (!cs||!cs.length) { list.innerHTML='<div style="text-align:center;color:var(--tx3);font-size:11px;padding:18px;">Коментарів ще немає</div>'; return; }
+      if (cs && cs.ok === false) {
+        list.innerHTML='<div style="color:var(--rd);text-align:center;font-size:11px;padding:14px;">'+h(cs.err||'Помилка')+'</div>';
+        return;
+      }
+      var items=Array.isArray(cs)?cs:(cs&&Array.isArray(cs.comments)?cs.comments:[]);
+      if (!items.length) { list.innerHTML='<div style="text-align:center;color:var(--tx3);font-size:11px;padding:18px;">Коментарів ще немає</div>'; return; }
       var frag=document.createDocumentFragment();
-      cs.forEach(function(c) {
-        var iM=c.author===me.login;
+      var myLogin=String((me&&me.login)||'').toLowerCase().trim();
+      items.forEach(function(c) {
+        var iM=String(c.author||'').toLowerCase().trim()===myLogin;
         var wr=document.createElement('div'); wr.style.cssText='display:flex;'+(iM?'justify-content:flex-end;':'');
         var bb=document.createElement('div'); bb.className='cbb '+(iM?'me':'ot');
-        bb.innerHTML='<div class="cba '+(iM?'me':'ot')+'">'+h(c.name||c.author)+' · '+h(c.time)+'</div><div class="cbt">'+h(c.text)+'</div>';
+        var cName=c.name||c.authorName||c.author||'';
+        var cTime=c.time||c.createdAt||'';
+        bb.innerHTML='<div class="cba '+(iM?'me':'ot')+'">'+h(cName)+' · '+h(fmtDate(cTime))+'</div><div class="cbt">'+h(c.text||'')+'</div>';
         wr.appendChild(bb); frag.appendChild(wr);
       });
       list.appendChild(frag); list.scrollTop=list.scrollHeight;
     })
-    .withFailureHandler(function(){ list.innerHTML='<div style="color:var(--rd);text-align:center;font-size:11px;padding:14px;">Помилка</div>'; })
+    .withFailureHandler(function(){ if (commId !== tid) return; list.innerHTML='<div style="color:var(--rd);text-align:center;font-size:11px;padding:14px;">Помилка</div>'; })
     .getComments(tid);
 }
 function submitComm() {
-  var txt=document.getElementById('cmInp').value.trim();
+  var inp=document.getElementById('cmInp');
+  var txt=inp.value.trim();
   if (!txt||!commId) return;
-  document.getElementById('cmInp').value='';
-  google.script.run.withSuccessHandler(function(){openCommD(commId);}).withFailureHandler(function(){toast('Помилка','err');}).addComment(commId,txt,me.login);
+  inp.value='';
+  google.script.run.withSuccessHandler(function(r){
+    if (r && r.ok === false) { toast(r.err||'Помилка','err'); return; }
+    openCommD(commId);
+  }).withFailureHandler(function(){toast('Помилка','err');}).addComment(commId,txt,me.login);
 }
 
 // ══════════════════════════════════════════

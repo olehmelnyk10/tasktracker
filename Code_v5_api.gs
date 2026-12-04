@@ -1064,22 +1064,195 @@ function updateUser(oldLogin, data, callerLogin) {
     checkRole(callerLogin, ["Адмін"]);
     const sheet = sh("Users");
     const rows  = sheet.getDataRange().getValues();
-    const ol    = oldLogin.toLowerCase().trim();
+    const ol    = String(oldLogin||"").toLowerCase().trim();
+    if (!ol) return { ok: false, err: "Не вказано старий логін" };
+
+    let userRowIdx = -1;
     for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).toLowerCase().trim() !== ol) continue;
-      const nl = String(data.login||ol).toLowerCase().trim();
-      sheet.getRange(i+1,1).setValue(nl);
-      sheet.getRange(i+1,2).setValue(data.name  || rows[i][1]);
-      sheet.getRange(i+1,3).setValue(data.dept  || rows[i][2]);
-      sheet.getRange(i+1,4).setValue(data.role  || rows[i][3]);
-      if (data.password) sheet.getRange(i+1,5).setValue(data.password);
-      // Оновлюємо email якщо передано
-      if (data.email !== undefined) sheet.getRange(i+1,8).setValue(String(data.email||"").trim());
-      audit(callerLogin, "USER_UPDATE", ol, data.role);
-      return { ok: true };
+      if (_isSkipUserRow(rows[i])) continue;
+      if (String(rows[i][0]).toLowerCase().trim() === ol) {
+        userRowIdx = i;
+        break;
+      }
     }
-    return { ok: false, err: "Не знайдено" };
+    if (userRowIdx === -1) return { ok: false, err: "Не знайдено" };
+
+    const nl = (data && data.login !== undefined)
+      ? String(data.login || "").toLowerCase().trim()
+      : ol;
+    if (!nl) return { ok: false, err: "Вкажіть логін" };
+
+    if (nl !== ol) {
+      if (/^[=+\-@]/.test(nl) || _isSkipUserRow([nl]) || (nl in Object.prototype))
+        return { ok: false, err: "Некоректний логін" };
+      for (let j = 1; j < rows.length; j++) {
+        if (j === userRowIdx || _isSkipUserRow(rows[j])) continue;
+        if (String(rows[j][0]).toLowerCase().trim() === nl) {
+          return { ok: false, err: "Логін вже існує: " + nl };
+        }
+      }
+    }
+
+    if (nl !== ol) {
+      _renameUserReferences(ol, nl);
+    }
+
+    const cur  = rows[userRowIdx];
+    const row  = userRowIdx + 1;
+    const nm   = (data && data.name) || cur[1];
+    const dp   = (data && data.dept !== undefined) ? data.dept : cur[2];
+    const rl   = (data && data.role) || cur[3];
+
+    // Спершу незалежні поля; колонки F/G (Telegram-привʼязка) не чіпаємо взагалі
+    if (data && data.password) sheet.getRange(row,5).setValue(data.password);
+    if (data && data.email !== undefined) sheet.getRange(row,8).setValue(String(data.email||"").trim());
+
+    // Останнім — атомарно логін+імʼя+відділ+роль, щоб роль і логін змінились разом
+    if (nl !== ol) {
+      sheet.getRange(row,1,1,4).setValues([[nl, nm, dp, rl]]);
+    } else {
+      // Профіль без зміни логіна — колонку A не чіпаємо
+      sheet.getRange(row,2,1,3).setValues([[nm, dp, rl]]);
+    }
+
+    if (nl !== ol) {
+      audit(callerLogin, "USER_UPDATE", nl, ol + " -> " + nl + (data && data.role ? " (" + data.role + ")" : ""));
+    } else {
+      audit(callerLogin, "USER_UPDATE", ol, (data && data.role) || "");
+    }
+    return { ok: true, renamedFrom: ol, renamedTo: nl };
   } catch(e) { return { ok: false, err: e.message }; }
+}
+
+function _renameUserReferences(oldLogin, newLogin) {
+  const ol = String(oldLogin||"").toLowerCase().trim();
+  const nl = String(newLogin||"").toLowerCase().trim();
+  if (!ol || !nl || ol === nl) return;
+
+  // Preflight: не мігруємо, якщо у цільового логіна вже є дані на ті самі дати
+  const props = PropertiesService.getScriptProperties();
+  const allProps = props.getProperties() || {};
+
+  const wPre = sh("WorkloadLog");
+  if (wPre) {
+    const wPreRows = wPre.getDataRange().getValues();
+    const oldWl = {}, newWl = {};
+    for (let i = 1; i < wPreRows.length; i++) {
+      const l = String(wPreRows[i][0]||"").toLowerCase().trim();
+      const d = _cellIso(wPreRows[i][1], true);
+      if (!d) continue;
+      if (l === ol) oldWl[d] = true;
+      else if (l === nl) newWl[d] = true;
+    }
+    const clashWl = Object.keys(oldWl).find(d => newWl[d]);
+    if (clashWl) throw new Error("У логіна «" + nl + "» вже є графік на " + clashWl + " — усуньте конфлікт перед перейменуванням");
+  }
+
+  const oldDp = {}, newDp = {};
+  Object.keys(allProps).forEach(key => {
+    if (key.indexOf("ttp_") !== 0) return;
+    const rest = key.substring(4);
+    const us = rest.lastIndexOf("_");
+    if (us <= 0) return;
+    const owner = rest.substring(0, us).toLowerCase().trim();
+    if (owner === ol) oldDp[rest.substring(us + 1)] = allProps[key];
+    else if (owner === nl) newDp[rest.substring(us + 1)] = allProps[key];
+  });
+  // Конфлікт — лише якщо в цілі інший план. Однакове значення = залишок перерваного переносу,
+  // такий ключ можна безпечно довести до кінця (крок 3 перезапише тим самим і видалить джерело).
+  const clashDp = Object.keys(oldDp).find(d => (d in newDp) && newDp[d] !== oldDp[d]);
+  if (clashDp) throw new Error("У логіна «" + nl + "» вже є інший план дня на " + clashDp + " — усуньте конфлікт перед перейменуванням");
+
+  // 1. Tasks: executors (col 7), coExec (col 8), author (col 9)
+  const tSh = sh("Tasks");
+  if (tSh) {
+    const tRows = tSh.getDataRange().getValues();
+    for (let i = 1; i < tRows.length; i++) {
+      if (!tRows[i][0] || String(tRows[i][0]) === "id") continue;
+      const execs = parseExecs(String(tRows[i][6]||""));
+      if (execs.includes(ol)) {
+        const nextExecs = [...new Set(execs.map(l => l === ol ? nl : l))];
+        tSh.getRange(i+1, 7).setValue(JSON.stringify(nextExecs));
+      }
+      if (String(tRows[i][7]||"").toLowerCase().trim() === ol) {
+        tSh.getRange(i+1, 8).setValue(nl);
+      }
+      if (String(tRows[i][8]||"").toLowerCase().trim() === ol) {
+        tSh.getRange(i+1, 9).setValue(nl);
+      }
+    }
+  }
+
+  // 2. WorkloadLog: login (col 1)
+  const wSh = sh("WorkloadLog");
+  if (wSh) {
+    const wRows = wSh.getDataRange().getValues();
+    for (let i = 1; i < wRows.length; i++) {
+      if (!wRows[i][0]) continue;
+      if (String(wRows[i][0]).toLowerCase().trim() === ol) {
+        wSh.getRange(i+1, 1).setValue(nl);
+      }
+    }
+  }
+
+  // 3. План дня в PropertiesService: ttp_<owner>_<date>
+  Object.keys(allProps).forEach(key => {
+    if (key.indexOf("ttp_") !== 0) return;
+    const rest = key.substring(4);
+    const us = rest.lastIndexOf("_");
+    if (us <= 0) return;
+    if (rest.substring(0, us).toLowerCase().trim() !== ol) return;
+    props.setProperty("ttp_" + nl + "_" + rest.substring(us + 1), allProps[key]);
+    props.deleteProperty(key);
+  });
+
+  // 4. Comments: author (col 3)
+  const cSh = sh("Comments");
+  if (cSh) {
+    const cRows = cSh.getDataRange().getValues();
+    for (let i = 1; i < cRows.length; i++) {
+      if (!cRows[i][0]) continue;
+      if (String(cRows[i][2]||"").toLowerCase().trim() === ol) {
+        cSh.getRange(i+1, 3).setValue(nl);
+      }
+    }
+  }
+
+  // 5. TaskFiles: uploadedBy (col 5)
+  const tfSh = sh("TaskFiles");
+  if (tfSh) {
+    const tfRows = tfSh.getDataRange().getValues();
+    for (let i = 1; i < tfRows.length; i++) {
+      if (!tfRows[i][0]) continue;
+      if (String(tfRows[i][4]||"").toLowerCase().trim() === ol) {
+        tfSh.getRange(i+1, 5).setValue(nl);
+      }
+    }
+  }
+
+  // 6. InfoFiles: uploadedBy (col 5)
+  const ifSh = sh("InfoFiles");
+  if (ifSh) {
+    const ifRows = ifSh.getDataRange().getValues();
+    for (let i = 1; i < ifRows.length; i++) {
+      if (!ifRows[i][0]) continue;
+      if (String(ifRows[i][4]||"").toLowerCase().trim() === ol) {
+        ifSh.getRange(i+1, 5).setValue(nl);
+      }
+    }
+  }
+
+  // 7. TgCodes: login (col 2)
+  const tgSh = sh("TgCodes");
+  if (tgSh) {
+    const tgRows = tgSh.getDataRange().getValues();
+    for (let i = 1; i < tgRows.length; i++) {
+      if (!tgRows[i][0]) continue;
+      if (String(tgRows[i][1]||"").toLowerCase().trim() === ol) {
+        tgSh.getRange(i+1, 2).setValue(nl);
+      }
+    }
+  }
 }
 
 function deleteUser(login, callerLogin) {

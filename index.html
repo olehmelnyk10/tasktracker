@@ -1116,7 +1116,17 @@ function _demoAPI(fn, params, onSuccess) {
       case 'addUser':
         var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||''}); onSuccess({ ok:true }); break;
       case 'updateUser':
-        var ou=DEMO.users.find(function(x){return x.login===p[0];}); if(ou) Object.assign(ou,p[1]||{}); onSuccess({ ok:true }); break;
+        var uOl=String(p[0]||'').toLowerCase().trim(), uD=p[1]||{};
+        var uNl=(uD.login!==undefined)?String(uD.login||'').toLowerCase().trim():uOl;
+        if(!uNl){ onSuccess({ ok:false, err:'Вкажіть логін' }); break; }
+        var ou=DEMO.users.find(function(x){return x.login===uOl;});
+        if(!ou){ onSuccess({ ok:false, err:'Не знайдено' }); break; }
+        if(uNl!==uOl){
+          if(uNl==='login'||uNl==='h'||uNl.indexOf('tasktracker')!==-1||uNl.indexOf('🎯')!==-1||/^[=+\-@]/.test(uNl)||(uNl in Object.prototype)){ onSuccess({ ok:false, err:'Некоректний логін' }); break; }
+          if(DEMO.users.some(function(x){return x!==ou && x.login===uNl;})){ onSuccess({ ok:false, err:'Логін вже існує: '+uNl }); break; }
+        }
+        Object.assign(ou,uD,{login:uNl});
+        onSuccess({ ok:true, renamedFrom:uOl, renamedTo:uNl }); break;
       case 'deleteUser':
         DEMO.users = DEMO.users.filter(function(x){return x.login!==p[0];}); onSuccess({ ok:true }); break;
       default:
@@ -3080,12 +3090,50 @@ function openUserEdit(lg,nm,dp,rl,ps,em) {
 function submitUser() {
   var d={name:document.getElementById('uNm').value.trim(),login:document.getElementById('uLg').value.trim(),password:document.getElementById('uPs').value.trim(),dept:document.getElementById('uDp').value,role:document.getElementById('uRl').value,email:(document.getElementById('uEm')?document.getElementById('uEm').value.trim():'')};
   if (!d.name||!d.login){toast("ПІБ та Логін обов'язкові",'err');return;}
-  closeM('mUser'); barOn();
   if (editUId) {
-    google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){toast('Збережено','ok');renderUsers();}else toast(r.err||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).updateUser(editUId,d,me.login);
+    var prevLogin = String(editUId);
+    barOn();
+    google.script.run.withSuccessHandler(function(r){
+      barOff();
+      if (r && r.ok) {
+        closeM('mUser');
+        if (me && prevLogin.toLowerCase().trim() === String(me.login||'').toLowerCase().trim()) {
+          var oldL = String(me.login||'').toLowerCase().trim();
+          var newL = String(r.renamedTo || d.login || oldL).toLowerCase().trim();
+          me.login = newL;
+          if (d.name) me.name = d.name;
+          if (d.dept !== undefined) me.dept = d.dept;
+          if (d.role) me.role = d.role;
+          try { sessionStorage.setItem('ttv5', JSON.stringify(me)); } catch(_) {}
+          if (oldL && newL && oldL !== newL) {
+            try {
+              Object.keys(localStorage).forEach(function(k) {
+                if (k.indexOf('ttp_') !== 0) return;
+                var rest = k.substring(4), us = rest.lastIndexOf('_');
+                if (us <= 0 || rest.substring(0, us).toLowerCase().trim() !== oldL) return;
+                var dst = 'ttp_' + newL + '_' + rest.substring(us + 1);
+                if (localStorage.getItem(dst) !== null) return;
+                localStorage.setItem(dst, localStorage.getItem(k));
+                localStorage.removeItem(k);
+              });
+            } catch(_) {}
+          }
+          var pcNm = document.getElementById('pcNm'); if (pcNm) pcNm.textContent = me.name;
+          var pcRl = document.getElementById('pcRl'); if (pcRl) pcRl.textContent = me.role;
+          var pcDp = document.getElementById('pcDp'); if (pcDp) pcDp.textContent = me.dept;
+          var wMsg = document.getElementById('wMsg'); if (wMsg) wMsg.textContent = me.name + ' · ' + me.role;
+        }
+        toast('Збережено','ok');
+        renderUsers();
+        refresh();
+      } else {
+        toast((r&&r.err)||'Помилка','err');
+      }
+    }).withFailureHandler(function(){barOff();toast('Помилка','err');}).updateUser(prevLogin,d,me.login);
   } else {
     if (!d.password){toast('Вкажіть пароль','err');return;}
-    google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){toast('Додано','ok');renderUsers();refresh();}else toast(r.err||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).addUser(d,me.login);
+    closeM('mUser'); barOn();
+    google.script.run.withSuccessHandler(function(r){barOff();if(r&&r.ok){toast('Додано','ok');renderUsers();refresh();}else toast((r&&r.err)||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).addUser(d,me.login);
   }
 }
 function delUser(lg) {

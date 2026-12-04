@@ -104,7 +104,7 @@ html,body{height:100%;font-family:'Inter',sans-serif;background:var(--bg);color:
 .mnd{position:absolute;top:2px;right:calc(50% - 13px);width:6px;height:6px;background:var(--rd);border-radius:99px;border:1.5px solid var(--sf);display:none;}
 .mnd.on{display:block;}
 /* ════════════════ CONTENT ════════════════ */
-.ct{flex:1;padding:22px;max-width:880px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:18px;}
+.ct{flex:1;padding:22px;max-width:910px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:18px;}
 .ph{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 .pt{font-size:20px;font-weight:900;color:var(--tx);letter-spacing:-.3px;}
 .ps{font-size:11px;color:var(--tx2);margin-top:1px;}
@@ -176,8 +176,8 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .fbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
 .fch{padding:4px 11px;border-radius:99px;font-size:10px;font-weight:700;background:var(--sf2);color:var(--tx2);border:1px solid var(--bd);cursor:pointer;transition:all .14s;}
 .fch.on{background:rgba(247,132,17,.14);color:var(--ac);border-color:rgba(247,132,17,.3);}
-.sinp{background:var(--sf2);border:1px solid var(--bd);border-radius:99px;padding:5px 13px;font-size:11px;font-family:inherit;color:var(--tx);outline:none;width:140px;transition:width .2s,border-color .15s;}
-.sinp:focus{width:180px;border-color:rgba(247,132,17,.4);}
+.sinp{background:var(--sf2);border:1px solid var(--bd);border-radius:99px;padding:5px 13px;font-size:11px;font-family:inherit;color:var(--tx);outline:none;width:140px;transition:border-color .15s;}
+.sinp:focus{border-color:rgba(247,132,17,.4);}
 .sinp::placeholder{color:var(--tx3);}
 /* ════════════════ STATS ════════════════ */
 .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;}
@@ -237,6 +237,13 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .exin{font-size:12px;color:var(--tx);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .exid{font-size:9px;color:var(--tx3);max-width:135px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;}
 .exempty{padding:12px 11px;text-align:center;font-size:11px;color:var(--tx3);display:flex;flex-direction:column;align-items:center;gap:7px;}
+/* Компактний фільтр виконавців у панелі фільтрів */
+.fexw{min-width:190px;flex:0 1 auto;}
+.fexw .exd{min-height:0;padding:5px 10px;font-size:11px;gap:6px;}
+.fexw .exdrop{max-height:280px;}
+button.exd{width:100%;font-family:inherit;text-align:left;appearance:none;-webkit-appearance:none;}
+button.exi{width:100%;font-family:inherit;text-align:left;background:transparent;border:none;color:inherit;box-sizing:border-box;appearance:none;-webkit-appearance:none;}
+button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132,17,.6);outline-offset:-2px;}
 .dlw{position:relative;}
 .dld{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);display:flex;align-items:center;justify-content:space-between;min-height:38px;transition:all .14s;}
 .dld.hv{color:var(--tx);font-family:'JetBrains Mono',monospace;font-weight:600;}
@@ -443,14 +450,30 @@ select.inp option{background:var(--sf2);color:var(--tx);}
             <button class="btn bgh bsm" onclick="refresh()"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2 5"></path><path d="M20 5v6h-6"></path></svg></button>
           </div>
         </div>
-        <!-- Фільтри тільки для менеджерів -->
-        <div class="fbar" id="exFilt" style="display:none;">
-          <button class="fch on" id="fc-a" onclick="setEF('')">Всі</button>
-          <button class="fch" id="fc-n" onclick="setEF('Нова')">Нові</button>
-          <button class="fch" id="fc-w" onclick="setEF('В роботі')">В роботі</button>
-          <button class="fch" id="fc-r" onclick="setEF('На перевірці')">Перевірка</button>
-          <button class="fch" id="fc-f" onclick="setEF('На доопрацювання')">Доопрац.</button>
-          <button class="fch" id="fc-d" onclick="setEF('Виконано')">Виконано</button>
+        <div class="fbar" id="exFilters" style="justify-content:space-between;">
+          <!-- Статуси-вкладки: доступні менеджерам -->
+          <div class="fbar" id="exFilt" style="display:none;">
+            <button class="fch on" id="fc-a" onclick="setEF('')">Всі</button>
+            <button class="fch" id="fc-n" onclick="setEF('Нова')">Нові</button>
+            <button class="fch" id="fc-w" onclick="setEF('В роботі')">В роботі</button>
+            <button class="fch" id="fc-r" onclick="setEF('На перевірці')">Перевірка</button>
+            <button class="fch" id="fc-f" onclick="setEF('На доопрацювання')">Доопрац.</button>
+            <button class="fch" id="fc-d" onclick="setEF('Виконано')">Виконано</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-left:auto;">
+            <select class="inp" id="exDL" aria-label="Фільтр за дедлайном" onchange="renderExec()" style="width:auto;font-size:11px;padding:5px 10px;">
+              <option value="">Всі дедлайни</option>
+              <option value="overdue">Прострочені</option>
+              <option value="today">Сьогодні</option>
+              <option value="7">Найближчі 7 днів</option>
+              <option value="month">Цей місяць</option>
+              <option value="none">Без дедлайну</option>
+            </select>
+            <select class="inp" id="exPR" aria-label="Фільтр за пріоритетом" onchange="renderExec()" style="width:auto;font-size:11px;padding:5px 10px;">
+              <option value="">Всі пріоритети</option>
+              <option>Критичний</option><option>Важливий</option><option>Середній</option><option>Низький</option>
+            </select>
+          </div>
         </div>
         <div id="exList" style="display:flex;flex-direction:column;gap:9px;"></div>
         <div id="exEmpty" style="display:none;text-align:center;padding:44px 0;color:var(--tx2);">
@@ -474,6 +497,16 @@ select.inp option{background:var(--sf2);color:var(--tx);}
             <option>Нова</option><option>В роботі</option><option>На перевірці</option>
             <option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option>
           </select>
+          <div class="exw fexw" id="mnFW" onkeydown="execFilterWrapKey('mine',event)">
+            <button type="button" class="exd" id="mnFE" aria-expanded="false" aria-controls="mnFEDrop" onclick="toggleExecFilter('mine')"><span id="mnFETxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Всі виконавці</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></button>
+            <div id="mnFEDrop" class="exdrop" style="display:none;">
+              <div class="exsrch">
+                <input id="mnFESr" type="text" placeholder="Пошук за ПІБ або логіном..." autocomplete="off" oninput="filtExecDrop('mine',this.value)" onkeydown="execFilterSearchKey('mine',event)">
+                <button type="button" id="mnFESrClr" class="exclr" style="display:none;" onclick="clearExecDropSearch('mine',event)" title="Очистити пошук">×</button>
+              </div>
+              <div id="mnFEL2" class="exlist"></div>
+            </div>
+          </div>
           <input class="sinp" id="mnSr" type="text" placeholder="Пошук..." oninput="renderMine()">
         </div>
         <div id="mnList" style="display:flex;flex-direction:column;gap:9px;"></div>
@@ -489,6 +522,16 @@ select.inp option{background:var(--sf2);color:var(--tx);}
         <div class="fbar">
           <select class="inp" id="alFS" onchange="renderAll()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі статуси</option><option>Нова</option><option>В роботі</option><option>На перевірці</option><option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option></select>
           <select class="inp" id="alFD" onchange="renderAll()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі відділи</option></select>
+          <div class="exw fexw" id="alFW" onkeydown="execFilterWrapKey('all',event)">
+            <button type="button" class="exd" id="alFE" aria-expanded="false" aria-controls="alFEDrop" onclick="toggleExecFilter('all')"><span id="alFETxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Всі виконавці</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></button>
+            <div id="alFEDrop" class="exdrop" style="display:none;">
+              <div class="exsrch">
+                <input id="alFESr" type="text" placeholder="Пошук за ПІБ або логіном..." autocomplete="off" oninput="filtExecDrop('all',this.value)" onkeydown="execFilterSearchKey('all',event)">
+                <button type="button" id="alFESrClr" class="exclr" style="display:none;" onclick="clearExecDropSearch('all',event)" title="Очистити пошук">×</button>
+              </div>
+              <div id="alFEL2" class="exlist"></div>
+            </div>
+          </div>
           <input class="sinp" id="alSr" type="text" placeholder="Пошук..." oninput="renderAll()">
         </div>
         <div id="alList" style="display:flex;flex-direction:column;gap:7px;"></div>
@@ -1298,6 +1341,7 @@ var SLAB = {'Нова':'Нова','В роботі':'В роботі','На пе
 // ══════════════════════════════════════════
 var me=null, rawUsers=[], allTasks=[], infoRecs=[], planSlots=[], statTasksAll=[];
 var execTasks=[], mineTasks=[];
+var execFilter = { mine:'', all:'' };
 var selExecs=[], editTId=null, editUId=null, editIId=null;
 var revId='', commId='', curDetId='', filesId='', infoFilesId='';
 var selFile=null, selInfoFile=null;
@@ -1389,6 +1433,10 @@ window.addEventListener('DOMContentLoaded', function() {
       closeExDrop();
     if (document.getElementById('coW') && !document.getElementById('coW').contains(e.target))
       closeCoDrop();
+    if (document.getElementById('mnFW') && !document.getElementById('mnFW').contains(e.target))
+      closeExecFilter('mine');
+    if (document.getElementById('alFW') && !document.getElementById('alFW').contains(e.target))
+      closeExecFilter('all');
   });
 });
 
@@ -1656,6 +1704,7 @@ function buildViews() {
   mineTasks = allTasks.filter(function(t){
     return t.isAuthor===true || t.author===ml;
   });
+  buildExecFilter('mine'); buildExecFilter('all');
   renderExec(); renderMine(); renderAll(); renderArch();
 }
 
@@ -1682,13 +1731,41 @@ function setEF(s) {
   renderExec();
 }
 
+function _taskMatchesDeadline(t, mode) {
+  if (!mode) return true;
+  var p = parseDateParts(t.deadline);
+  if (mode === 'none') return !p;
+  if (!p) return false;
+  var iso = p.y + '-' + p.m + '-' + p.d;
+  var today = todayIsoLocal();
+  if (mode === 'overdue') return isDeadlineOverdue(t.deadline, t.status);
+  if (mode === 'today') return iso === today;
+  if (mode === 'month') {
+    var tm = parseDateParts(today);
+    return !!tm && p.y === tm.y && p.m === tm.m;
+  }
+  if (mode === '7') {
+    var tp = parseDateParts(today);
+    if (!tp) return false;
+    var base = new Date(Number(tp.y), Number(tp.m) - 1, Number(tp.d));
+    var d = new Date(Number(p.y), Number(p.m) - 1, Number(p.d));
+    var diff = Math.round((d - base) / 86400000);
+    return diff >= 0 && diff <= 7;
+  }
+  return true;
+}
+
 function renderExec() {
   var list=document.getElementById('exList'), empty=document.getElementById('exEmpty');
   var q=(document.getElementById('exSr')?document.getElementById('exSr').value:'').toLowerCase();
+  var dl=(document.getElementById('exDL')?document.getElementById('exDL').value:'');
+  var pr=(document.getElementById('exPR')?document.getElementById('exPR').value:'');
   // Показуємо ВСІ задачі де я виконавець — включно виконані/архівні
   var tasks=execTasks.filter(function(t) {
     if (t.title==='title' || t.id==='id') return false; // службові рядки
     if (execF && t.status!==execF) return false;
+    if (!_taskMatchesDeadline(t, dl)) return false;
+    if (pr && t.priority!==pr) return false;
     if (q && t.title.toLowerCase().indexOf(q)===-1 && t.id.toLowerCase().indexOf(q)===-1) return false;
     return true;
   }).sort(function(a,b) {
@@ -1720,9 +1797,11 @@ function renderMine() {
   if (!list) return;
   var fs=document.getElementById('mnFS')?document.getElementById('mnFS').value:'';
   var q=document.getElementById('mnSr')?document.getElementById('mnSr').value.toLowerCase():'';
+  var fe=_execFilterLogin('mine');
   var tasks=mineTasks.filter(function(t) {
     if (t.title==='title' || t.id==='id') return false; // службові рядки
     if (fs && t.status!==fs) return false;
+    if (!_taskMatchesExecFilter(t, fe)) return false;
     if (q && t.title.toLowerCase().indexOf(q)===-1) return false;
     return true;
   }).slice().reverse();
@@ -1743,10 +1822,12 @@ function renderAll() {
   var fs=document.getElementById('alFS')?document.getElementById('alFS').value:'';
   var fd=document.getElementById('alFD')?document.getElementById('alFD').value:'';
   var q=document.getElementById('alSr')?document.getElementById('alSr').value.toLowerCase():'';
+  var fe=_execFilterLogin('all');
   var tasks=allTasks.filter(function(t) {
     if (me.role==='Керівник' && t.dept!==me.dept && t.executors.indexOf(ml)===-1 && t.author!==ml) return false;
     if (fs && t.status!==fs) return false;
     if (fd && t.dept!==fd) return false;
+    if (!_taskMatchesExecFilter(t, fe)) return false;
     if (q && t.title.toLowerCase().indexOf(q)===-1 && t.id.toLowerCase().indexOf(q)===-1) return false;
     return true;
   }).slice().reverse();
@@ -1875,7 +1956,7 @@ function mkMineCard(t, idx) {
     '</div>' +
     (t.revComment?'<div class="rvb"><div class="rvbl">Попередній коментар</div><div class="rvbt">'+h(t.revComment.substring(0,120))+'</div></div>':'') +
     '<div class="tcm">' +
-      '<span><b>'+h(t.execNames||(t.executors[0]||'—'))+'</b></span>' +
+      '<span><b>'+h((t.execNames||(t.executors[0]||'—')) + (t.coExecName ? ' + '+t.coExecName+' (суміжний)' : ''))+'</b></span>' +
       '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
     '</div>' +
@@ -1903,7 +1984,7 @@ function mkAllCard(t, idx) {
         '<div class="tcid">'+h(t.id)+' · '+h(t.type)+'</div>' +
         '<div style="font-size:12px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px;">'+h(t.title)+'</div>' +
         '<div class="tcm">' +
-          '<span>'+h(t.execNames||(t.executors[0]||'—'))+'</span>' +
+          '<span>'+h((t.execNames||(t.executors[0]||'—')) + (t.coExecName ? ' + '+t.coExecName+' (суміжний)' : ''))+'</span>' +
           '<span>'+h(t.authorName||t.author)+'</span>' +
           '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
           (t.closedAt?'<span style="color:var(--gr);">'+h(fmtDate(t.closedAt))+'</span>':'') +
@@ -2115,6 +2196,238 @@ function _matchUserQuery(name, login, q) {
     if (hay.indexOf(tokens[i]) === -1) return false;
   }
   return true;
+}
+
+// ══════════════════════════════════════════
+//  ФІЛЬТР ЗА ВИКОНАВЦЯМИ (вкладки "Від мене" / "Всі")
+// ══════════════════════════════════════════
+var _execFilterCfg = {
+  mine: { src:'mineTasks', trig:'mnFE', txt:'mnFETxt', drop:'mnFEDrop', srch:'mnFESr', clr:'mnFESrClr', list:'mnFEL2', render:renderMine },
+  all:  { src:'allTasks',  trig:'alFE', txt:'alFETxt', drop:'alFEDrop', srch:'alFESr', clr:'alFESrClr', list:'alFEL2', render:renderAll }
+};
+
+// Логін → ПІБ (fallback на логін)
+function _execName(lg) {
+  var key = String(lg || '').toLowerCase().trim();
+  if (!key) return '';
+  var r = _validUsers().find(function(u) { return String(u[0]).toLowerCase().trim() === key; });
+  return r ? String(r[1] || key).trim() : (lg || key);
+}
+
+function _execFilterLogin(kind) {
+  return String((execFilter && execFilter[kind]) || '').toLowerCase().trim();
+}
+
+// Задача проходить фільтр, якщо обраний логін є серед executors або coExec
+function _taskMatchesExecFilter(t, login) {
+  if (!login) return true;
+  var execs = (t.executors || []).map(function(x) { return String(x).toLowerCase().trim(); });
+  if (execs.indexOf(login) !== -1) return true;
+  return String(t.coExec || '').toLowerCase().trim() === login;
+}
+
+// Опції з ПОВНОГО набору задач вкладки (не з відфільтрованого)
+function _execFilterOptions(kind) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return [];
+  var src = cfg.src === 'mineTasks' ? mineTasks : allTasks;
+  var seen = {}, out = [];
+  (src || []).forEach(function(t) {
+    if (t.title==='title' || t.id==='id') return; // службові рядки
+    var lgs = (t.executors || []).slice();
+    if (t.coExec) lgs.push(t.coExec);
+    lgs.forEach(function(lg) {
+      var key = String(lg || '').toLowerCase().trim();
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      out.push({ login: key, name: _execName(key) });
+    });
+  });
+  out.sort(function(a, b) { return String(a.name).localeCompare(String(b.name), 'uk'); });
+  return out;
+}
+
+function buildExecFilter(kind) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var list = document.getElementById(cfg.list); if (!list) return;
+  var opts = _execFilterOptions(kind);
+  var cur = _execFilterLogin(kind);
+
+  var frag = document.createDocumentFragment();
+  var none = document.createElement('button');
+  none.type = 'button';
+  none.className = 'exi' + (!cur ? ' on' : '');
+  none.setAttribute('aria-pressed', !cur ? 'true' : 'false');
+  none.setAttribute('data-none', '1');
+  none.innerHTML = '<span class="exin" style="color:var(--tx2);">Всі виконавці</span>';
+  none.onclick = function() { selectExecFilter(kind, ''); };
+  none.onkeydown = function(ev) { execFilterOptKey(kind, ev); };
+  frag.appendChild(none);
+
+  opts.forEach(function(o) {
+    var row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'exi' + (o.login === cur ? ' on' : '');
+    row.setAttribute('aria-pressed', o.login === cur ? 'true' : 'false');
+    row.setAttribute('data-name', o.name);
+    row.setAttribute('data-login', o.login);
+    var nm = document.createElement('span'); nm.className = 'exin';
+    nm.textContent = o.name || o.login;
+    row.appendChild(nm);
+    row.onclick = function() { selectExecFilter(kind, o.login); };
+    row.onkeydown = function(ev) { execFilterOptKey(kind, ev); };
+    frag.appendChild(row);
+  });
+
+  var emp = document.createElement('div');
+  emp.id = cfg.list + 'Empty';
+  emp.className = 'exempty';
+  emp.style.display = 'none';
+  emp.textContent = 'Виконавців не знайдено';
+  frag.appendChild(emp);
+
+  list.innerHTML = ''; list.appendChild(frag);
+
+  // Зберегти вибір, якщо він ще існує; інакше скинути
+  if (cur && !opts.some(function(o) { return o.login === cur; })) {
+    execFilter[kind] = '';
+    var noneRow = list.querySelector('.exi[data-none="1"]');
+    if (noneRow) noneRow.classList.add('on');
+  }
+  updExecFilterText(kind);
+
+  var q = document.getElementById(cfg.srch) ? document.getElementById(cfg.srch).value : '';
+  if (q) filtExecDrop(kind, q);
+}
+
+// Синхронізує .on-маркер на опціях з поточним вибором
+function _syncExecSelection(kind) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var list = document.getElementById(cfg.list); if (!list) return;
+  var cur = _execFilterLogin(kind);
+  list.querySelectorAll('.exi').forEach(function(it) {
+    var on = it.getAttribute('data-none') === '1' ? !cur : (it.getAttribute('data-login') === cur);
+    if (on) it.classList.add('on'); else it.classList.remove('on');
+    it.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+function updExecFilterText(kind) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  _syncExecSelection(kind);
+  var d = document.getElementById(cfg.trig), sp = document.getElementById(cfg.txt);
+  if (!d || !sp) return;
+  var cur = _execFilterLogin(kind);
+  if (!cur) { sp.textContent = 'Всі виконавці'; d.classList.remove('hv'); return; }
+  sp.textContent = _execName(cur) || cur;
+  d.classList.add('hv');
+}
+
+function selectExecFilter(kind, login) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  execFilter[kind] = String(login || '').toLowerCase().trim();
+  closeExecFilter(kind);
+  updExecFilterText(kind);
+  if (typeof cfg.render === 'function') cfg.render();
+  var trg = document.getElementById(cfg.trig);
+  if (trg && typeof trg.focus === 'function') trg.focus();
+}
+
+function toggleExecFilter(kind) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var d = document.getElementById(cfg.drop); if (!d) return;
+  var trg = document.getElementById(cfg.trig);
+  closeExecFilter(kind === 'mine' ? 'all' : 'mine');
+  if (d.style.display !== 'none') { closeExecFilter(kind, true); return; }
+  d.style.display = 'flex';
+  if (trg) trg.setAttribute('aria-expanded', 'true');
+  var inp = document.getElementById(cfg.srch);
+  if (inp) {
+    inp.value = '';
+    filtExecDrop(kind, '');
+    if (window.innerWidth > 768) setTimeout(function() { inp.focus(); }, 15);
+  }
+}
+
+function closeExecFilter(kind, focusTrigger) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var d = document.getElementById(cfg.drop); if (!d || d.style.display === 'none') return;
+  var hadFocusInside = d.contains(document.activeElement);
+  d.style.display = 'none';
+  var trg = document.getElementById(cfg.trig);
+  if (trg) trg.setAttribute('aria-expanded', 'false');
+  var inp = document.getElementById(cfg.srch); if (inp) inp.value = '';
+  var clr = document.getElementById(cfg.clr); if (clr) clr.style.display = 'none';
+  filtExecDrop(kind, '');
+  if ((focusTrigger || hadFocusInside) && trg && typeof trg.focus === 'function') trg.focus();
+}
+
+function clearExecDropSearch(kind, ev) {
+  if (ev) ev.stopPropagation();
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var inp = document.getElementById(cfg.srch);
+  if (inp) { inp.value = ''; filtExecDrop(kind, ''); inp.focus(); }
+}
+
+function filtExecDrop(kind, q) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var list = document.getElementById(cfg.list); if (!list) return;
+  var qt = String(q || '').trim();
+  var clr = document.getElementById(cfg.clr);
+  if (clr) clr.style.display = qt ? '' : 'none';
+  var shown = 0;
+  list.querySelectorAll('.exi').forEach(function(it) {
+    if (it.getAttribute('data-none') === '1') {
+      it.style.display = qt ? 'none' : '';
+      return;
+    }
+    var ok = _matchUserQuery(it.getAttribute('data-name'), it.getAttribute('data-login'), qt);
+    it.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  var emp = document.getElementById(cfg.list + 'Empty');
+  if (emp) emp.style.display = (qt && shown === 0) ? 'flex' : 'none';
+}
+
+// ── Клавіатурна навігація у фільтрі виконавців ──
+function _execVisibleRows(kind) {
+  var cfg = _execFilterCfg[kind]; if (!cfg) return [];
+  var list = document.getElementById(cfg.list); if (!list) return [];
+  return Array.prototype.filter.call(list.querySelectorAll('.exi'), function(el) {
+    return el.style.display !== 'none';
+  });
+}
+function _focusExecRow(kind, index) {
+  var rows = _execVisibleRows(kind);
+  if (!rows.length) return;
+  var i = Math.max(0, Math.min(rows.length - 1, index));
+  rows[i].focus();
+}
+function _moveExecRow(kind, dir) {
+  var rows = _execVisibleRows(kind);
+  if (!rows.length) return;
+  var idx = rows.indexOf(document.activeElement);
+  if (idx === -1) { _focusExecRow(kind, dir > 0 ? 0 : rows.length - 1); return; }
+  _focusExecRow(kind, idx + dir);
+}
+function execFilterWrapKey(kind, ev) {
+  if (ev.key !== 'Escape') return;
+  var cfg = _execFilterCfg[kind]; if (!cfg) return;
+  var d = document.getElementById(cfg.drop);
+  if (!d || d.style.display === 'none') return;
+  ev.preventDefault(); ev.stopPropagation();
+  closeExecFilter(kind, true);
+}
+function execFilterSearchKey(kind, ev) {
+  if (ev.key === 'Escape') { ev.preventDefault(); closeExecFilter(kind, true); return; }
+  if (ev.key === 'ArrowDown' || ev.key === 'Enter') { ev.preventDefault(); _focusExecRow(kind, 0); return; }
+  if (ev.key === 'ArrowUp') { ev.preventDefault(); _focusExecRow(kind, _execVisibleRows(kind).length - 1); }
+}
+function execFilterOptKey(kind, ev) {
+  if (ev.key === 'Escape') { ev.preventDefault(); closeExecFilter(kind, true); return; }
+  if (ev.key === 'ArrowDown') { ev.preventDefault(); _moveExecRow(kind, 1); return; }
+  if (ev.key === 'ArrowUp') { ev.preventDefault(); _moveExecRow(kind, -1); return; }
+  if (ev.key === 'Home') { ev.preventDefault(); _focusExecRow(kind, 0); return; }
+  if (ev.key === 'End') { ev.preventDefault(); _focusExecRow(kind, _execVisibleRows(kind).length - 1); }
 }
 
 function _openTaskFormUI() {

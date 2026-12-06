@@ -614,6 +614,28 @@ function getComments(taskId) {
 }
 
 // ─── ФАЙЛИ ───────────────────────────────────────
+// Колонка "kind": "file" — завантажений файл (має Drive-копію), "link" — зовнішнє посилання.
+// Старі рядки без kind визначаються за префіксом "🔗" у назві.
+const TASK_FILES_HEADERS = ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt","kind"];
+const TASK_FILES_KIND_COL = 7; // 1-базовий номер колонки kind
+
+function _taskFilesSheet() {
+  const sheet = getOrCreate("TaskFiles", TASK_FILES_HEADERS.slice());
+  // Міграція: додаємо заголовок kind, якщо його ще немає (старі таблиці).
+  const lastCol = sheet.getLastColumn ? sheet.getLastColumn() : 0;
+  if (lastCol && lastCol < TASK_FILES_KIND_COL) {
+    sheet.getRange(1, TASK_FILES_KIND_COL).setValue("kind");
+  }
+  return sheet;
+}
+
+// "link" чи "file" для рядка: явний kind, інакше — legacy-префікс назви.
+function _taskFileKind(fileName, kindCell) {
+  const k = String(kindCell||"").toLowerCase().trim();
+  if (k === "link" || k === "file") return k;
+  return String(fileName||"").indexOf("🔗") === 0 ? "link" : "file";
+}
+
 function uploadTaskFile(taskId, fileName, base64Data, mimeType, callerLogin) {
   try {
     if (!taskId || !fileName || !base64Data) return { ok: false, err: "Невалідні дані" };
@@ -623,8 +645,22 @@ function uploadTaskFile(taskId, fileName, base64Data, mimeType, callerLogin) {
     const taskRow  = _getTaskRow(taskId);
     const dept     = taskRow ? String(taskRow[5]||"Загальне") : "Загальне";
     const fname    = "TaskTracker_Files_" + dept.replace(/[\/\\:*?"<>|]/g,"_").substring(0,40);
-    const fl       = DriveApp.getFoldersByName(fname);
-    const folder   = fl.hasNext() ? fl.next() : DriveApp.createFolder(fname);
+    // Лок лише на пошук/створення папки: паралельні завантаження одного відділу
+    // інакше створять дублікати TaskTracker_Files_<відділ>.
+    const folderLock   = LockService.getScriptLock();
+    let   folderLocked = false;
+    let   folder;
+    try {
+      try { folderLock.waitLock(30000); folderLocked = true; } catch(_) {
+        // Без локу два завантаження можуть не знайти папку і створити дві.
+        // Краще попросити повторити, ніж наплодити дублікати.
+        return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+      }
+      const fl = DriveApp.getFoldersByName(fname);
+      folder = fl.hasNext() ? fl.next() : DriveApp.createFolder(fname);
+    } finally {
+      if (folderLocked) { try { folderLock.releaseLock(); } catch(_) {} }
+    }
     folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
     const bytes = Utilities.base64Decode(base64Data);
@@ -632,11 +668,11 @@ function uploadTaskFile(taskId, fileName, base64Data, mimeType, callerLogin) {
     const file  = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
-    getOrCreate("TaskFiles", ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"])
+    _taskFilesSheet()
       .appendRow([
         Utilities.getUuid().substring(0,8).toUpperCase(),
         taskId, fileName, file.getUrl(),
-        callerLogin.toLowerCase().trim(), nowStr()
+        callerLogin.toLowerCase().trim(), nowStr(), "file"
       ]);
     audit(callerLogin, "FILE_UPLOAD", taskId, fileName);
     return { ok: true, url: file.getUrl(), name: fileName };
@@ -651,14 +687,15 @@ function addDriveLinkToTask(taskId, linkUrl, linkName, callerLogin) {
     if (!taskId || !linkUrl) return { ok: false, err: "Вкажіть посилання" };
     const u = getUser(callerLogin);
     if (!u) return { ok: false, err: "Не авторизовано" };
-    getOrCreate("TaskFiles", ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"])
+    _taskFilesSheet()
       .appendRow([
         Utilities.getUuid().substring(0,8).toUpperCase(),
         taskId,
         "🔗 " + (linkName || linkUrl.substring(0,50)),
         linkUrl,
         callerLogin.toLowerCase().trim(),
-        nowStr()
+        nowStr(),
+        "link"
       ]);
     audit(callerLogin, "LINK_ADD", taskId, linkUrl);
     return { ok: true };
@@ -667,17 +704,18 @@ function addDriveLinkToTask(taskId, linkUrl, linkName, callerLogin) {
 
 function getTaskFiles(taskId) {
   try {
-    const rows = getOrCreate("TaskFiles", ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"])
-      .getDataRange().getValues();
+    const rows = _taskFilesSheet().getDataRange().getValues();
     const files = [];
     for (let i = 1; i < rows.length; i++) {
       if (!rows[i][0] || String(rows[i][1]) !== String(taskId)) continue;
+      const name = String(rows[i][2]||"");
       files.push({
         id:         String(rows[i][0]),
-        name:       String(rows[i][2]||""),
+        name:       name,
         url:        String(rows[i][3]||""),
         uploadedBy: String(rows[i][4]||""),
-        uploadedAt: _fmtDateTimeUA(rows[i][5])
+        uploadedAt: _fmtDateTimeUA(rows[i][5]),
+        kind:       _taskFileKind(name, rows[i][6])
       });
     }
     return { ok: true, files };
@@ -685,8 +723,15 @@ function getTaskFiles(taskId) {
 }
 
 function deleteTaskFile(fileId, callerLogin) {
+  // Блокування: індекси рядків мають лишатися стабільними від читання до deleteRow.
+  // Drive-операція всередині — тому тримаємо лок і на ній теж.
+  const lock = LockService.getScriptLock();
+  let locked = false;
   try {
-    const sheet = getOrCreate("TaskFiles", ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"]);
+    try { lock.waitLock(30000); locked = true; } catch(_) {
+      return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+    }
+    const sheet = _taskFilesSheet();
     const rows  = sheet.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0]) !== String(fileId)) continue;
@@ -695,11 +740,45 @@ function deleteTaskFile(fileId, callerLogin) {
       if (!caller) return { ok: false, err: "Не авторизовано" };
       if (uploader !== callerLogin.toLowerCase().trim() && !isMgrRole(caller.role))
         return { ok: false, err: "Немає прав" };
+      const fileName = String(rows[i][2]||"");
+      // Тип беремо з колонки kind, а не з назви: файл може називатись "🔗 ...".
+      if (_taskFileKind(fileName, rows[i][6]) !== "link") {
+        const fileUrl = String(rows[i][3]||"");
+        const match = fileUrl.match(/(?:\/d\/|[?&]id=)([-\w]+)/);
+        if (!match) return { ok: false, err: "Не вдалося визначити файл Google Drive" };
+        try {
+          DriveApp.getFileById(match[1]).setTrashed(true);
+        } catch(driveErr) {
+          // Файл уже відсутній у Drive — це не привід лишати "мертвий" рядок.
+          // Інші причини (права, тимчасова помилка) — рядок зберігаємо.
+          if (!_isDriveFileMissing(driveErr)) return { ok: false, err: driveErr.message };
+          audit(callerLogin, "FILE_DRIVE_MISSING", String(rows[i][1]||""), fileName);
+        }
+      }
       sheet.deleteRow(i+1);
       return { ok: true };
     }
     return { ok: false, err: "Файл не знайдено" };
   } catch(e) { return { ok: false, err: e.message }; }
+  finally {
+    if (locked) {
+      // Запис у таблицю може лишатися в буфері. Якщо відпустити лок раніше,
+      // наступний запит прочитає старі позиції рядків — і видалить не той рядок.
+      try { SpreadsheetApp.flush(); } catch(_) {}
+      try { lock.releaseLock(); } catch(_) {}
+    }
+  }
+}
+
+function _isDriveFileMissing(err) {
+  const msg = String((err && (err.message || err)) || "").toLowerCase();
+  if (!msg) return false;
+  // Google Drive для відсутнього id віддає комбінований текст із словом "permission",
+  // тому цей випадок треба розпізнавати РАНІШЕ за загальний блок прав.
+  if (/no item with the given id/.test(msg)) return true;
+  // Права/тимчасові збої — НЕ "відсутній файл"
+  if (/permission|forbidden|access denied|not authorized|unauthorized|rate limit|quota|timeout|timed out|try again|later/.test(msg)) return false;
+  return /not found|no longer exists|does not exist|deleted|trashed|could not be found|notfound|404/.test(msg);
 }
 
 function _getTaskRow(taskId) {
@@ -2104,7 +2183,7 @@ function initSheets() {
   getOrCreate("Settings",     ["key","value"]);
   getOrCreate("TgCodes",      ["code","login","createdAt","expiresAt"]);
   getOrCreate("AuditLog",     ["timestamp","actor","action","targetId","detail"]);
-  getOrCreate("TaskFiles",    ["id","taskId","fileName","fileUrl","uploadedBy","uploadedAt"]);
+  getOrCreate("TaskFiles",    TASK_FILES_HEADERS.slice());
   // Оголошення
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);
   Logger.log("✅ Всі листи ініціалізовано (v5)");

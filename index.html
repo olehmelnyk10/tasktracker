@@ -103,6 +103,10 @@ html,body{height:100%;font-family:'Inter',sans-serif;background:var(--bg);color:
 .mnb .lb{font-size:7px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;}
 .mnd{position:absolute;top:2px;right:calc(50% - 13px);width:6px;height:6px;background:var(--rd);border-radius:99px;border:1.5px solid var(--sf);display:none;}
 .mnd.on{display:block;}
+.mobile-more-list{display:flex;flex-direction:column;gap:7px;}
+.mobile-more-item{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 13px;border:1px solid var(--bd);border-radius:10px;background:var(--sf2);color:var(--tx);font-family:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer;}
+.mobile-more-item:after{content:'›';color:var(--tx3);font-size:19px;line-height:1;}
+.mobile-more-item.on{border-color:rgba(247,132,17,.4);color:var(--ac);background:rgba(247,132,17,.08);}
 /* ════════════════ CONTENT ════════════════ */
 .ct{flex:1;padding:22px;max-width:910px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:18px;}
 .ph{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
@@ -333,6 +337,10 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
 /* ════════════════ RESPONSIVE ════════════════ */
 @media(max-width:768px){
   .sb{display:none;}.mhd{display:flex;}#mnav{display:block;}
+  /* На мобільній ширині вертикальна смуга скролу .ma малюється біля кнопки «Ще»;
+     ховаємо її (нативний скрол працює), щоб не було артефакту-«стовпчика». */
+  .ma{scrollbar-width:none;-ms-overflow-style:none;}
+  .ma::-webkit-scrollbar{width:0;height:0;}
   .ct{padding:12px 12px 72px;gap:13px;}
   .acard{padding:22px 18px;}.mdl{padding:15px 15px 26px;}
   #toasts{top:7px;right:7px;left:7px;min-width:0;}
@@ -784,7 +792,14 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
     <button class="mnb on" id="mb-exec" onclick="goTab('exec')"><span class="ic2"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M9 5h10M9 12h10M9 19h10"></path><path d="M3 5l1.3 1.3L6.5 4M3 12l1.3 1.3L6.5 11M3 19l1.3 1.3L6.5 18"></path></svg></span><span class="lb">Завдання</span><span class="mnd" id="dot-fix"></span></button>
     <button class="mnb"    id="mb-archive" onclick="goTab('archive')"><span class="ic2"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="3" y="4" width="18" height="4" rx="1"></rect><path d="M5 8v11a1 1 0 001 1h12a1 1 0 001-1V8"></path><path d="M10 12h4"></path></svg></span><span class="lb">Архів</span></button>
     <button class="mnb"    id="mb-workload" onclick="goTab('workload')"><span class="ic2"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></span><span class="lb">Графік</span></button>
-    <button class="mnb"    id="mb-settings" onclick="goTab('settings')"><span class="ic2"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2.2"></circle><circle cx="9" cy="16" r="2.2"></circle></svg></span><span class="lb">Ще</span></button>
+    <button class="mnb" id="mb-more" type="button" aria-label="Ще розділи" aria-controls="mobileMoreMenu" aria-expanded="false" onclick="openMobileMore()"><span class="ic2">⋯</span><span class="lb">Ще</span></button>
+  </div>
+</div>
+
+<div id="mobileMoreMenu" class="ovl" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="mobileMoreTitle" onclick="if(event.target===this)closeMobileMore()">
+  <div class="mdl su">
+    <div class="mhdr"><div class="mttl" id="mobileMoreTitle">Інші розділи</div><button class="mcl" type="button" aria-label="Закрити" onclick="closeMobileMore()">×</button></div>
+    <div id="mobileMoreList" class="mobile-more-list"></div>
   </div>
 </div>
 
@@ -1598,7 +1613,7 @@ function buildMNav(roleType) {
       mkMB('mb-mine','mine','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"></path><path d="M12 3v12M8 7l4-4 4 4"></path></svg>','Мої',false)+
       mkMB('mb-all','all','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 3l9 5-9 5-9-5 9-5z"></path><path d="M3 13l9 5 9-5"></path></svg>','Всі',false)+
       mkMB('mb-workload','workload','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg>','Графік',false)+
-      mkMB('mb-settings','settings','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2.2"></circle><circle cx="9" cy="16" r="2.2"></circle></svg>','Ще',false);
+      mkMoreMB();
   } else if (roleType === 'director') {
     // Дирекція: 4 кнопки — без Архіву і Всіх задач
     g.style.gridTemplateColumns='repeat(4,1fr)';
@@ -1606,7 +1621,7 @@ function buildMNav(roleType) {
       mkMB('mb-mine','mine','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"></path><path d="M12 3v12M8 7l4-4 4 4"></path></svg>','Поставив',true)+
       mkMB('mb-exec','exec','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M9 5h10M9 12h10M9 19h10"></path><path d="M3 5l1.3 1.3L6.5 4M3 12l1.3 1.3L6.5 11M3 19l1.3 1.3L6.5 18"></path></svg>','Мої',false)+
       mkMB('mb-workload','workload','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg>','Графік',false)+
-      mkMB('mb-settings','settings','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2.2"></circle><circle cx="9" cy="16" r="2.2"></circle></svg>','Ще',false);
+      mkMoreMB();
   } else {
     // Співробітник: 4 кнопки — Задачі, Оголошення, Графік, Ще
     g.style.gridTemplateColumns='repeat(4,1fr)';
@@ -1614,8 +1629,63 @@ function buildMNav(roleType) {
       mkMB('mb-exec','exec','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M9 5h10M9 12h10M9 19h10"></path><path d="M3 5l1.3 1.3L6.5 4M3 12l1.3 1.3L6.5 11M3 19l1.3 1.3L6.5 18"></path></svg>','Задачі',true)+
       mkMB('mb-ann','ann','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 10v4a1 1 0 001 1h2l4 4V5L7 9H5a1 1 0 00-1 1z"></path><path d="M16 8.5a4 4 0 010 7"></path></svg>','Новини',false)+
       mkMB('mb-workload','workload','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg>','Графік',false)+
-      mkMB('mb-settings','settings','<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2.2"></circle><circle cx="9" cy="16" r="2.2"></circle></svg>','Ще',false);
+      mkMoreMB();
   }
+  buildMobileMore(roleType);
+}
+function mkMoreMB() {
+  return '<button class="mnb" id="mb-more" type="button" aria-label="Ще розділи" aria-controls="mobileMoreMenu" aria-expanded="false" onclick="openMobileMore()">' +
+    '<span class="ic2">⋯</span><span class="lb">Ще</span></button>';
+}
+function buildMobileMore(roleType) {
+  var items = [
+    {tab:'mine', label:'Завдання від мене'},
+    {tab:'all', label:'Всі завдання'},
+    {tab:'archive', label:'Архів'},
+    {tab:'stats', label:'Аналітика'},
+    {tab:'info', label:'База знань'},
+    {tab:'ann', label:'Оголошення'},
+    {tab:'admin', label:'Адмін'},
+    {tab:'settings', label:'Налаштування'}
+  ];
+  if (roleType === 'manager') items = items.filter(function(item) { return item.tab !== 'admin'; });
+  if (roleType === 'director') items = items.filter(function(item) { return item.tab !== 'archive' && item.tab !== 'admin' && item.tab !== 'all'; });
+  if (roleType === 'staff') items = items.filter(function(item) { return item.tab === 'info' || item.tab === 'ann' || item.tab === 'settings'; });
+  var list = document.getElementById('mobileMoreList'); if (!list) return;
+  list.innerHTML = items.map(function(item) {
+    return '<button class="mobile-more-item" type="button" data-mobile-tab="' + item.tab +
+      '" onclick="goTab(\'' + item.tab + '\');closeMobileMore()">' + item.label + '</button>';
+  }).join('');
+}
+function openMobileMore() {
+  var menu=document.getElementById('mobileMoreMenu'); if (!menu) return;
+  var btn=document.getElementById('mb-more'); if (btn) btn.setAttribute('aria-expanded','true');
+  var cur=null;
+  document.querySelectorAll('[id^="tab-"]').forEach(function(s){ if (s.style.display !== 'none') cur=s.id.replace('tab-',''); });
+  document.querySelectorAll('[data-mobile-tab]').forEach(function(b) {
+    b.classList.toggle('on', b.getAttribute('data-mobile-tab')===cur);
+  });
+  menu.style.display='flex';
+  document.body.style.overflow='hidden';
+  var ma=document.querySelector('.ma');
+  if (ma) { _mmScrollEl=ma; _mmScrollTop=ma.scrollTop; ma.style.overflowY='hidden'; }
+  document.addEventListener('keydown', _mobileMoreEsc);
+}
+var _mmScrollEl=null, _mmScrollTop=0;
+function closeMobileMore() {
+  var menu=document.getElementById('mobileMoreMenu'); if (!menu) return;
+  menu.style.display='none';
+  var btn=document.getElementById('mb-more'); if (btn) btn.setAttribute('aria-expanded','false');
+  document.body.style.overflow='';
+  if (_mmScrollEl) { _mmScrollEl.style.overflowY=''; _mmScrollEl.scrollTop=_mmScrollTop; _mmScrollEl=null; }
+  document.removeEventListener('keydown', _mobileMoreEsc);
+}
+function _mobileMoreEsc(ev) {
+  if (ev.key !== 'Escape') return;
+  var menu=document.getElementById('mobileMoreMenu');
+  if (!menu || menu.style.display === 'none') return;
+  ev.preventDefault();
+  closeMobileMore();
 }
 function mkMB(id,tab,ico,lbl,on) {
   return '<button class="mnb'+(on?' on':'')+'" id="'+id+'" onclick="goTab(\''+tab+'\')">' +
@@ -1640,7 +1710,12 @@ function goTab(t) {
   document.querySelectorAll('.sbn').forEach(function(b){ b.classList.remove('on'); });
   var pc=document.getElementById('pc-'+t); if (pc) pc.classList.add('on');
   document.querySelectorAll('.mnb').forEach(function(b){ b.classList.remove('on'); });
-  var mb=document.getElementById('mb-'+t); if (mb) mb.classList.add('on');
+  var mb=document.getElementById('mb-'+t);
+  if (mb) mb.classList.add('on');
+  else { var mbm=document.getElementById('mb-more'); if (mbm) mbm.classList.add('on'); }
+  document.querySelectorAll('[data-mobile-tab]').forEach(function(b) {
+    b.classList.toggle('on', b.getAttribute('data-mobile-tab')===t);
+  });
 
   if (t==='exec')    renderExec();
   if (t==='mine')    renderMine();

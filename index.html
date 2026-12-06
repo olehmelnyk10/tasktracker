@@ -914,7 +914,8 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
         <div id="dId" style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--tx3);margin-bottom:2px;"></div>
         <div id="dTi" style="font-size:15px;font-weight:800;color:var(--tx);line-height:1.3;"></div>
       </div>
-      <button class="mcl" onclick="closeM('mDet')" style="flex-shrink:0;margin-left:9px;">x</button>
+      <button class="mcl" onclick="copyTaskLink()" title="Копіювати посилання" aria-label="Копіювати посилання" style="flex-shrink:0;margin-left:9px;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"></path></svg></button>
+      <button class="mcl" onclick="closeM('mDet')" style="flex-shrink:0;margin-left:6px;">x</button>
     </div>
     <div id="dRvB" style="display:none;" class="rvb"><div class="rvbl"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.3-4.2A8 8 0 1121 12z"></path></svg> Коментар керівника</div><div id="dRvT" class="rvbt"></div></div>
     <div id="dDe" style="display:none;font-size:11px;color:var(--tx2);background:var(--sf2);border-radius:9px;padding:9px 11px;margin-bottom:7px;white-space:pre-line;line-height:1.5;"></div>
@@ -1344,6 +1345,8 @@ var execTasks=[], mineTasks=[];
 var execFilter = { mine:'', all:'' };
 var selExecs=[], editTId=null, editUId=null, editIId=null;
 var revId='', commId='', curDetId='', filesId='', infoFilesId='';
+var taskDataReady=false;
+var sessionSeq=0;  // зростає при виході: відповіді старих запитів ігноруються
 var selFile=null, selInfoFile=null;
 var execF='', wlTab='mine', autoT=null;
 var isLight=false;
@@ -1384,6 +1387,8 @@ function toggleTheme() {
 //  ІНІЦІАЛІЗАЦІЯ
 // ══════════════════════════════════════════
 window.addEventListener('DOMContentLoaded', function() {
+  window.addEventListener('popstate', syncTaskLinkFromUrl);
+  window.addEventListener('hashchange', syncTaskLinkFromUrl);
   setupPWA();
   loadApiUrl();
   // Завантажуємо кешованих users для швидшого відкриття форми задачі
@@ -1486,9 +1491,10 @@ function _syncTgUI(isLinked) {
 }
 
 function logout() {
+  sessionSeq++;  // усі відповіді запитів попередньої сесії стають недійсними
   sessionStorage.removeItem('ttv5');
   try { sessionStorage.removeItem('tt_users'); } catch(_) {}
-  me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; statOpen={}; statShown=[];
+  me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; statOpen={}; statShown=[]; taskDataReady=false;
   selExecs=[]; filesId=''; selFile=null; selInfoFile=null;
   if (autoT) clearInterval(autoT);
   _syncTgUI(false);
@@ -1653,8 +1659,10 @@ function goTab(t) {
 function startAutoRefresh() {
   if (autoT) clearInterval(autoT);
   autoT = setInterval(function() {
+    var seq=sessionSeq;
     google.script.run
       .withSuccessHandler(function(r) {
+        if (seq!==sessionSeq || !me) return;
         if (!r||!r.ok) return;
         allTasks = r.tasks||[];
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
@@ -1665,6 +1673,8 @@ function startAutoRefresh() {
           try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
         }
         buildViews(); updateBadges();
+        taskDataReady=true;
+        syncTaskLinkFromUrl();
       })
       .withFailureHandler(function(){})
       .getAppData(me.login);
@@ -1675,9 +1685,11 @@ function startAutoRefresh() {
 //  ДАНІ
 // ══════════════════════════════════════════
 function refresh() {
+  var seq=sessionSeq;
   barOn();
   google.script.run
     .withSuccessHandler(function(r) {
+      if (seq!==sessionSeq || !me) return;
       barOff();
       if (!r||!r.ok) { toast((r&&r.err)||'Помилка завантаження','err'); return; }
       allTasks = r.tasks||[];
@@ -1689,6 +1701,8 @@ function refresh() {
         try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
       }
       buildViews(); updateBadges();
+      taskDataReady=true;
+      syncTaskLinkFromUrl();
     })
     .withFailureHandler(function(){ barOff(); toast("Помилка з'єднання",'err'); })
     .getAppData(me.login);
@@ -2007,10 +2021,13 @@ function now(){ return new Date(); }
 // ══════════════════════════════════════════
 //  ДЕТАЛІ ЗАДАЧІ
 // ══════════════════════════════════════════
-function openDet(tid) {
+function openDet(tid, fromUrl) {
   var t=null; for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){t=allTasks[i];break;} }
   if (!t) return;
   curDetId=tid;
+  // Пряме відкриття зі списку — новий запис історії (Back повертає до списку);
+  // відкриття за посиланням з URL не пише ще один запис.
+  if (!fromUrl) updateTaskUrl(tid, false);
   var ml=me.login.toLowerCase().trim();
   var isEx=t.executors.indexOf(ml)!==-1||t.coExec===ml||t.isExec;
   var isMgr=RMGR.includes(me.role);
@@ -2069,6 +2086,87 @@ function openDet(tid) {
   var eb=document.getElementById('dEdB');
   if (isMgr&&!['Виконано','Скасовано'].includes(t.status)) eb.style.display=''; else eb.style.display='none';
   openM('mDet');
+}
+
+// ══════════════════════════════════════════
+//  ПРЯМІ ПОСИЛАННЯ НА ЗАДАЧУ (#task=ID)
+// ══════════════════════════════════════════
+// Повертає сире значення після #task= або null, якщо хешу задачі немає взагалі
+function getTaskHash() {
+  var hash=window.location.hash;
+  if (hash.indexOf('#task=')!==0) return null;
+  return hash.slice(6);
+}
+function getTaskIdFromUrl() {
+  var raw=getTaskHash();
+  if (raw===null) return '';
+  try { return decodeURIComponent(raw); } catch(error) { return ''; }
+}
+function updateTaskUrl(tid, replace) {
+  var hash=tid?'#task='+encodeURIComponent(tid):'';
+  if (window.location.hash===hash) return;
+  var url=window.location.href.split('#')[0]+hash;
+  try {
+    if (window.history && window.history.replaceState) {
+      window.history[replace?'replaceState':'pushState'](window.history.state,'',url);
+    } else {
+      window.location.hash=hash.slice(1);
+    }
+  } catch(error) {
+    window.location.hash=hash.slice(1);
+  }
+}
+function openTaskFromUrl() {
+  if (getTaskHash()===null || !me || !taskDataReady) return;
+  var tid=getTaskIdFromUrl();
+  var modal=document.getElementById('mDet');
+  // Зіпсований або порожній ID — теж невалідне посилання, а не «немає посилання»
+  var task=tid ? allTasks.find(function(item){return item.id===tid;}) : null;
+  if (!task) {
+    if (modal && modal.style.display!=='none') closeM('mDet');
+    toast('Задачу за посиланням не знайдено або вона вам недоступна','err');
+    updateTaskUrl('', true);
+    return;
+  }
+  if (curDetId===tid && modal && modal.style.display!=='none') return;
+  openDet(tid, true);
+}
+function syncTaskLinkFromUrl() {
+  if (getTaskHash()!==null) {
+    openTaskFromUrl();
+  } else {
+    var modal=document.getElementById('mDet');
+    if (modal && modal.style.display!=='none') closeM('mDet');
+  }
+}
+function copyTaskLink() {
+  var url=window.location.href;
+  function showCopied() { toast('Посилання на задачу скопійовано','ok'); }
+  function fallbackCopy() {
+    var input=document.createElement('textarea');
+    input.value=url;
+    input.setAttribute('readonly','');
+    input.style.position='fixed';
+    input.style.opacity='0';
+    document.body.appendChild(input);
+    input.select();
+    var copied=false;
+    try {
+      copied=document.execCommand('copy');
+    } catch(error) {
+      toast('Браузер не дозволив скопіювати посилання. Скопіюйте його з адресного рядка','err');
+      return;
+    } finally {
+      if (input.parentNode) input.parentNode.removeChild(input);
+    }
+    if (copied) showCopied();
+    else toast('Не вдалося скопіювати посилання. Скопіюйте його з адресного рядка','err');
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(url).then(showCopied, fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
 }
 
 // ══════════════════════════════════════════
@@ -3673,7 +3771,11 @@ function checkApiUrlCard() {
 //  УТИЛІТИ
 // ══════════════════════════════════════════
 function openM(id){ document.getElementById(id).style.display='flex'; document.body.style.overflow='hidden'; }
-function closeM(id){ document.getElementById(id).style.display='none'; document.body.style.overflow=''; }
+function closeM(id){
+  document.getElementById(id).style.display='none';
+  document.body.style.overflow='';
+  if (id==='mDet') { curDetId=''; if (getTaskHash()!==null) updateTaskUrl('', true); }
+}
 function showE(id){ var el=document.getElementById(id); if(el) el.style.display=''; }
 function barOn(){ document.getElementById('tbar').style.opacity='1'; }
 function barOff(){ document.getElementById('tbar').style.opacity='0'; }

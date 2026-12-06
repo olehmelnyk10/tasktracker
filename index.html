@@ -126,6 +126,10 @@ html,body{height:100%;font-family:'Inter',sans-serif;background:var(--bg);color:
 .bdn{background:linear-gradient(135deg,#f4731c,#ec5c0d);color:#fff;box-shadow:0 3px 12px rgba(244,115,28,.26);}
 .bgh{background:var(--sf2);color:var(--tx2);border:1px solid var(--bd);}
 .bgh:hover{color:var(--tx);border-color:var(--bd2);}
+.bwait{background:rgba(139,92,246,.14);color:#c4b5fd;border:1px solid rgba(139,92,246,.3);}
+.bwait:hover{background:rgba(139,92,246,.22);border-color:rgba(139,92,246,.5);color:#ede9fe;}
+body.light .bwait{background:rgba(124,58,237,.1);color:#6d28d9;border-color:rgba(124,58,237,.28);}
+body.light .bwait:hover{background:rgba(124,58,237,.16);color:#5b21b6;}
 .bsm{padding:5px 11px;font-size:11px;border-radius:8px;}
 .bfl{width:100%;}
 /* ════════════════ STATUS CHIPS ════════════════ */
@@ -134,6 +138,8 @@ html,body{height:100%;font-family:'Inter',sans-serif;background:var(--bg);color:
 .cw{background:rgba(255,167,79,.15);color:var(--ac2);}
 .cr{background:rgba(255,200,80,.15);color:var(--am);}
 .cf{background:rgba(238,106,78,.15);color:var(--rd);}
+.cwait{background:rgba(139,92,246,.16);color:#c4b5fd;}
+body.light .cwait{background:rgba(124,58,237,.12);color:#6d28d9;}
 .cd{background:rgba(191,208,91,.15);color:var(--gr);}
 .cc{background:rgba(255,255,255,.06);color:var(--tx3);}
 /* ════════════════ PRIORITY ════════════════ */
@@ -178,6 +184,16 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .rvb{background:rgba(238,106,78,.07);border:1px solid rgba(238,106,78,.18);border-radius:9px;padding:7px 11px;margin:6px 0;}
 .rvbl{font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--rd);margin-bottom:2px;}
 .rvbt{font-size:11px;color:#ffaab5;line-height:1.4;}
+.wtb{background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.22);border-radius:9px;padding:7px 11px;margin:6px 0;}
+.wtbl{font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a78bfa;margin-bottom:2px;}
+body.light .wtbl{color:#6d28d9;}
+.wtbt{font-size:11px;color:#ddd6fe;line-height:1.4;}
+body.light .wtbt{color:#4c1d95;}
+.wait-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+.wait-preset{padding:5px 10px;border-radius:99px;font-size:11px;font-weight:600;border:1px solid var(--bd);background:var(--sf2);color:var(--tx2);cursor:pointer;font-family:inherit;transition:all .14s;}
+.wait-preset:hover{border-color:rgba(139,92,246,.45);color:var(--tx);}
+.wait-preset.on{background:rgba(139,92,246,.18);border-color:rgba(139,92,246,.55);color:#ddd6fe;}
+body.light .wait-preset.on{background:rgba(124,58,237,.12);border-color:rgba(124,58,237,.45);color:#5b21b6;}
 /* Таймлайн */
 .tl-row{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0;}
 .tl-item{display:flex;align-items:center;gap:4px;font-size:9px;padding:2px 7px;border-radius:99px;}
@@ -209,6 +225,7 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .scard.gr::before{background:var(--gr);}
 .scard.rd::before{background:var(--rd);}
 .scard.am::before{background:var(--am);}
+.scard.wait::before{background:#a78bfa;}
 .scard.pu::before{background:var(--pu);}
 .slbl{font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--tx2);margin-bottom:5px;}
 .sval{font-size:26px;font-weight:900;color:var(--tx);line-height:1;}
@@ -323,6 +340,8 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
 .st-det .st-v{font-size:11px;color:var(--tx);white-space:normal;word-break:break-word;}
 .st-det .st-ds{font-size:11px;color:var(--tx2);background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:9px 11px;margin-bottom:8px;white-space:pre-line;line-height:1.5;}
 .st-det .st-rv{font-size:11px;color:var(--am);border:1px solid var(--bd);border-radius:8px;padding:9px 11px;margin-bottom:8px;white-space:pre-line;line-height:1.5;}
+.st-det .st-wt{font-size:11px;color:#c4b5fd;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.22);border-radius:8px;padding:9px 11px;margin-bottom:8px;white-space:pre-line;line-height:1.5;}
+body.light .st-det .st-wt{color:#5b21b6;}
 .st-det a{color:var(--ac);}
 .st-ov{color:var(--rd) !important;}
 /* ════════════════ AUTH ════════════════ */
@@ -488,6 +507,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
             <button class="fch on" id="fc-a" onclick="setEF('')">Всі</button>
             <button class="fch" id="fc-n" onclick="setEF('Нова')">Нові</button>
             <button class="fch" id="fc-w" onclick="setEF('В роботі')">В роботі</button>
+            <button class="fch" id="fc-p" onclick="setEF('Очікує')">Очікує</button>
             <button class="fch" id="fc-r" onclick="setEF('На перевірці')">Перевірка</button>
             <button class="fch" id="fc-f" onclick="setEF('На доопрацювання')">Доопрац.</button>
             <button class="fch" id="fc-d" onclick="setEF('Виконано')">Виконано</button>
@@ -526,7 +546,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
         <div class="fbar">
           <select class="inp" id="mnFS" onchange="renderMine()" style="width:auto;font-size:11px;padding:5px 10px;">
             <option value="">Всі статуси</option>
-            <option>Нова</option><option>В роботі</option><option>На перевірці</option>
+            <option>Нова</option><option>В роботі</option><option>Очікує</option><option>На перевірці</option>
             <option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option>
           </select>
           <div class="exw fexw" id="mnFW" onkeydown="execFilterWrapKey('mine',event)">
@@ -552,7 +572,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
           <button class="btn bp bsm" onclick="openTaskForm()">+ Нова задача</button>
         </div>
         <div class="fbar">
-          <select class="inp" id="alFS" onchange="renderAll()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі статуси</option><option>Нова</option><option>В роботі</option><option>На перевірці</option><option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option></select>
+          <select class="inp" id="alFS" onchange="renderAll()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі статуси</option><option>Нова</option><option>В роботі</option><option>Очікує</option><option>На перевірці</option><option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option></select>
           <select class="inp" id="alFD" onchange="renderAll()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі відділи</option></select>
           <div class="exw fexw" id="alFW" onkeydown="execFilterWrapKey('all',event)">
             <button type="button" class="exd" id="alFE" aria-expanded="false" aria-controls="alFEDrop" onclick="toggleExecFilter('all')"><span id="alFETxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Всі виконавці</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></button>
@@ -668,6 +688,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
           <div class="scard gr"><div class="slbl">Виконано</div><div class="sval" id="stD">—</div></div>
           <div class="scard rd"><div class="slbl">Прострочено</div><div class="sval" id="stO">—</div></div>
           <div class="scard am"><div class="slbl">Доопрацювання</div><div class="sval" id="stR">—</div></div>
+          <div class="scard wait"><div class="slbl">Очікує</div><div class="sval" id="stW">—</div></div>
           <div class="scard pu"><div class="slbl">КПД %</div><div class="sval" id="stK">—</div><div class="sbar"><div class="sbf" id="stKB" style="width:0%;"></div></div></div>
         </div>
         <!-- Список задач -->
@@ -881,7 +902,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
         </div>
       </div>
       <div id="fStRow" style="display:none;"><label class="lbl" style="color:var(--am);">Статус</label>
-        <select id="fSt" class="inp"><option>Нова</option><option>В роботі</option><option>На перевірці</option><option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option></select>
+        <select id="fSt" class="inp"><option>Нова</option><option>В роботі</option><option>Очікує</option><option>На перевірці</option><option>На доопрацювання</option><option>Виконано</option><option>Скасовано</option></select>
       </div>
       <input type="hidden" id="fEId">
       <button id="fSBtn" class="btn bp bfl" onclick="submitTask()">Поставити задачу</button>
@@ -901,6 +922,29 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
       <button class="btn bgh" onclick="closeM('mRev')">Скасувати</button>
       <button class="btn bdn" onclick="submitRev()">Повернути ↩</button>
+    </div>
+  </div>
+</div>
+
+<!-- Очікування -->
+<div id="mWait" class="ovl" style="display:none;z-index:300;">
+  <div class="mdl su">
+    <div class="mhdr"><div class="mttl">Причина очікування</div><button class="mcl" onclick="closeM('mWait')">×</button></div>
+    <div style="background:var(--sf2);border-radius:9px;padding:9px 11px;margin-bottom:11px;">
+      <div style="font-size:8px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2);margin-bottom:2px;">Задача</div>
+      <div id="wtTN" style="font-size:11px;font-weight:700;color:var(--tx);font-family:'JetBrains Mono',monospace;"></div>
+    </div>
+    <div style="margin-bottom:4px;"><label class="lbl">Швидкий вибір</label></div>
+    <div class="wait-presets" id="wtPresets">
+      <button type="button" class="wait-preset" onclick="selectWaitPreset(this,'Очікує відповіді')">Очікує відповіді</button>
+      <button type="button" class="wait-preset" onclick="selectWaitPreset(this,'Очікує документ / оплату')">Документ / оплата</button>
+      <button type="button" class="wait-preset" onclick="selectWaitPreset(this,'Очікує іншу роботу')">Інша робота</button>
+      <button type="button" class="wait-preset" onclick="selectWaitPreset(this,'Інше')">Інше</button>
+    </div>
+    <div style="margin-bottom:12px;"><label class="lbl">Уточнення (від кого / що саме)</label><textarea id="wtCm" rows="3" class="inp" style="resize:none;" placeholder="Наприклад: чекаємо підписаний договір від постачальника..."></textarea></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+      <button class="btn bgh" onclick="closeM('mWait')">Скасувати</button>
+      <button class="btn bwait" onclick="submitWait()">Поставити на очікування</button>
     </div>
   </div>
 </div>
@@ -957,6 +1001,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
       <button class="mcl" onclick="closeM('mDet')" style="flex-shrink:0;margin-left:6px;">x</button>
     </div>
     <div id="dRvB" style="display:none;" class="rvb"><div class="rvbl"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.3-4.2A8 8 0 1121 12z"></path></svg> Коментар керівника</div><div id="dRvT" class="rvbt"></div></div>
+    <div id="dWtB" style="display:none;" class="wtb"><div class="wtbl"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><circle cx="12" cy="12" r="9"></circle><path d="M10 9v6M14 9v6"></path></svg>Причина очікування</div><div id="dWtT" class="wtbt"></div></div>
     <div id="dDe" style="display:none;font-size:11px;color:var(--tx2);background:var(--sf2);border-radius:9px;padding:9px 11px;margin-bottom:7px;white-space:pre-line;line-height:1.5;"></div>
     <!-- Таймлайн -->
     <div id="dTL" style="margin:6px 0;"></div>
@@ -1138,7 +1183,7 @@ function _demoAPI(fn, params, onSuccess) {
         onSuccess({ rows: rows }); break;
       case 'getAnalytics':
         onSuccess({ ok:true,
-          stats:{ total:DEMO.tasks.length, done:DEMO.tasks.filter(function(t){return t.status==='Виконано';}).length, overdue:1, revision:DEMO.tasks.filter(function(t){return t.status==='На доопрацювання';}).length, kpi:78 },
+          stats:{ total:DEMO.tasks.length, done:DEMO.tasks.filter(function(t){return t.status==='Виконано';}).length, overdue:1, revision:DEMO.tasks.filter(function(t){return t.status==='На доопрацювання';}).length, waiting:DEMO.tasks.filter(function(t){return t.status==='Очікує';}).length, kpi:78 },
           taskList: DEMO.tasks,
           byExec: { 'Іван Петренко':2, 'Марія Коваль':1, 'Олег Шевченко':2, 'Демо Користувач':1 },
           byDept: { 'Відділ маркетингу':{total:2,done:0,inWork:1,overdue:0}, 'Технологічний відділ':{total:2,done:0,inWork:0,overdue:0}, 'Відділ постачання':{total:2,done:1,inWork:0,overdue:0}, 'Відділ фінансового забезпечення та бухгалтерського обліку':{total:1,done:0,inWork:0,overdue:1} }
@@ -1171,7 +1216,7 @@ function _demoAPI(fn, params, onSuccess) {
           : (d.coExec ? String(d.coExec).split(',').map(function(x){return x.trim().toLowerCase();}).filter(Boolean) : []);
         coArr=coArr.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && exArr.indexOf(x)===-1; });
         var coNms=coArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
-        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
+        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
         DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id }); break;
       case 'editTask':
         var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
@@ -1199,7 +1244,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'deleteTask':
         DEMO.tasks = DEMO.tasks.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'updateTaskStatus':
-        var t2=DEMO.tasks.find(function(x){return x.id===p[0];}); if(t2){ t2.status=p[1]; if(p[3]) t2.revComment=p[3]; } onSuccess({ ok:true }); break;
+        var t2=DEMO.tasks.find(function(x){return x.id===p[0];}); if(t2){ t2.status=p[1]; if(p[3]) t2.revComment=p[3]; if(p[1]==='Очікує'&&p[4]) t2.waitReason='['+todayIsoLocal()+'] '+DEMO.me.name+': '+p[4]; else if(p[1]!=='Очікує') t2.waitReason=''; } onSuccess({ ok:true }); break;
       case 'saveInfoRecord':
         var rec=p[0]||{}; if(rec.id){ var ex=DEMO.info.find(function(x){return x.id===rec.id;}); if(ex) Object.assign(ex,rec); } else { rec.id='I-'+(DEMO.info.length+1); rec.author=DEMO.me.login; DEMO.info.push(rec); } onSuccess({ ok:true }); break;
       case 'deleteInfoRecord':
@@ -1304,7 +1349,7 @@ function _argsToParams(fn, args) {
     'getAppData':         { caller:a[0] },
     'getRawUsers':        {},
     'createTask':         { data:a[0], caller:a[1] },
-    'updateTaskStatus':   { taskId:a[0], status:a[1], caller:a[2], revComment:a[3]||'' },
+    'updateTaskStatus':   { taskId:a[0], status:a[1], caller:a[2], revComment:a[3]||'', waitReason:a[4]||'' },
     'editTask':           { taskId:a[0], data:a[1], caller:a[2] },
     'deleteTask':         { taskId:a[0], caller:a[1] },
     'addComment':         { taskId:a[0], text:a[1], caller:a[2] },
@@ -1382,11 +1427,11 @@ if (!isGAS()) {
 // ══════════════════════════════════════════
 var DEPTS = ['Керівництво','Юридичний відділ','Відділ фінансового забезпечення та бухгалтерського обліку','Відділ кадрів','Адміністративно-господарський','Технологічний відділ','Відділ контролю якості','Відділ постачання','Відділ інформаційних технологій','Відділ маркетингу','Відділ служби безпеки підприємства','Відділ з охорони праці','Складсько-логістичний'];
 var RMGR = ['Адмін','Дирекція','Керівник'];
-var SCH  = {'Нова':'ch cn','В роботі':'ch cw','На перевірці':'ch cr','На доопрацювання':'ch cf','Виконано':'ch cd','Скасовано':'ch cc'};
+var SCH  = {'Нова':'ch cn','В роботі':'ch cw','Очікує':'ch cwait','На перевірці':'ch cr','На доопрацювання':'ch cf','Виконано':'ch cd','Скасовано':'ch cc'};
 var PCL  = {'Критичний':'tc pc','Важливий':'tc pi','Середній':'tc pm','Низький':'tc pl'};
 var PCR  = {'Критичний':'var(--rd)','Важливий':'var(--am)','Середній':'var(--ac)','Низький':'var(--tx3)'};
 var WLCH = {'На роботі':'wlch wf','Вільний':'wlch wf','Зайнятий':'wlch wb','Відпустка':'wlch wv','Лікарняний':'wlch ws','Відрядження':'wlch wt'};
-var SLAB = {'Нова':'Нова','В роботі':'В роботі','На перевірці':'На перевірці','На доопрацювання':'Доопрацювання','Виконано':'Виконано','Скасовано':'Скасовано'};
+var SLAB = {'Нова':'Нова','В роботі':'В роботі','Очікує':'Очікує','На перевірці':'На перевірці','На доопрацювання':'Доопрацювання','Виконано':'Виконано','Скасовано':'Скасовано'};
 
 // ══════════════════════════════════════════
 //  СТАН
@@ -1948,7 +1993,7 @@ function updateBadges() {
 function setEF(s) {
   execF = s;
   document.querySelectorAll('.fch').forEach(function(c){ c.classList.remove('on'); });
-  var imap = {'':'fc-a','Нова':'fc-n','В роботі':'fc-w','На перевірці':'fc-r','На доопрацювання':'fc-f','Виконано':'fc-d'};
+  var imap = {'':'fc-a','Нова':'fc-n','В роботі':'fc-w','Очікує':'fc-p','На перевірці':'fc-r','На доопрацювання':'fc-f','Виконано':'fc-d'};
   var ci = document.getElementById(imap[s]||'fc-a'); if (ci) ci.classList.add('on');
   renderExec();
 }
@@ -2075,12 +2120,12 @@ function renderExec() {
     return true;
   }).sort(function(a,b) {
     // Активні задачі спочатку, потім архівні
-    var active=['На доопрацювання','Нова','В роботі','На перевірці'];
+    var active=['На доопрацювання','Нова','В роботі','Очікує','На перевірці'];
     var archived=['Виконано','Скасовано'];
     var aAct=active.indexOf(a.status)!==-1, bAct=active.indexOf(b.status)!==-1;
     if (aAct && !bAct) return -1;
     if (!aAct && bAct) return 1;
-    var ord={'На доопрацювання':0,'Нова':1,'В роботі':2,'На перевірці':3,'Виконано':4,'Скасовано':5};
+    var ord={'На доопрацювання':0,'Нова':1,'В роботі':2,'Очікує':3,'На перевірці':4,'Виконано':5,'Скасовано':6};
     var oa=ord[a.status]!==undefined?ord[a.status]:6;
     var ob=ord[b.status]!==undefined?ord[b.status]:6;
     if (oa!==ob) return oa-ob;
@@ -2173,6 +2218,13 @@ function renderArch() {
 // ══════════════════════════════════════════
 //  КАРТКИ
 // ══════════════════════════════════════════
+var _WAIT_ICON='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="9"></circle><path d="M10 9v6M14 9v6"></path></svg>';
+var _PLAY_ICON='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+function _waitReasonBlock(reason, maxLen) {
+  if (!reason) return '';
+  return '<div class="wtb"><div class="wtbl"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><circle cx="12" cy="12" r="9"></circle><path d="M10 9v6M14 9v6"></path></svg>Причина очікування</div><div class="wtbt">'+h(String(reason).substring(0, maxLen||160))+'</div></div>';
+}
+
 // Картка "Мої завдання" — з кнопками дій
 function mkCard(t, idx, mode) {
   var div=document.createElement('div');
@@ -2188,13 +2240,16 @@ function mkCard(t, idx, mode) {
   var act='';
   var isDoneOrCancelled = t.status==='Виконано' || t.status==='Скасовано';
   if (!isDoneOrCancelled) {
+    var waitBtn='<button onclick="openWaitM(\''+e(t.id)+'\',\''+e(t.title)+'\')" class="btn bwait bsm" title="Поставити на очікування" aria-label="Поставити на очікування">'+_WAIT_ICON+'</button>';
     if (isEx) {
       if (t.status==='Нова')
-        act='<button onclick="qs(\''+e(t.id)+'\',\'В роботі\')" class="btn bp bsm" style="flex:1;">Взяти в роботу</button>';
+        act='<button onclick="qs(\''+e(t.id)+'\',\'В роботі\')" class="btn bp bsm" style="flex:1;">Взяти в роботу</button>'+waitBtn;
       else if (t.status==='В роботі')
-        act='<button onclick="qs(\''+e(t.id)+'\',\'На перевірці\')" class="btn bsm" style="flex:1;background:var(--am);color:#000;font-weight:700;">На перевірку</button>';
+        act='<button onclick="qs(\''+e(t.id)+'\',\'На перевірці\')" class="btn bsm" style="flex:1;background:var(--am);color:#000;font-weight:700;">На перевірку</button>'+waitBtn;
       else if (t.status==='На доопрацювання')
-        act='<button onclick="qs(\''+e(t.id)+'\',\'На перевірці\')" class="btn bdn bsm" style="flex:1;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2 5"></path><path d="M20 5v6h-6"></path></svg> Після виправлення</button>';
+        act='<button onclick="qs(\''+e(t.id)+'\',\'На перевірці\')" class="btn bdn bsm" style="flex:1;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2 5"></path><path d="M20 5v6h-6"></path></svg> Після виправлення</button>'+waitBtn;
+      else if (t.status==='Очікує')
+        act='<button onclick="qs(\''+e(t.id)+'\',\'В роботі\')" class="btn bp bsm" style="flex:1;">'+_PLAY_ICON+' Продовжити роботу</button>';
     }
     // Прийняти/Повернути — ТІЛЬКИ автор задачі (або Адмін)
     if ((isAuth || me.role==='Адмін') && t.status==='На перевірці') {
@@ -2221,6 +2276,7 @@ function mkCard(t, idx, mode) {
       '<span class="'+(SCH[t.status]||'ch cc')+'">'+h(SLAB[t.status]||t.status)+'</span>' +
     '</div>' +
     (t.revComment?'<div class="rvb"><div class="rvbl">Коментар керівника</div><div class="rvbt">'+h(t.revComment.substring(0,160))+'</div></div>':'') +
+    _waitReasonBlock(t.waitReason, 160) +
     '<div class="tcm">' +
       '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
@@ -2263,6 +2319,7 @@ function mkMineCard(t, idx) {
       '<span class="'+(SCH[t.status]||'ch cc')+'">'+h(SLAB[t.status]||t.status)+'</span>' +
     '</div>' +
     (t.revComment?'<div class="rvb"><div class="rvbl">Попередній коментар</div><div class="rvbt">'+h(t.revComment.substring(0,120))+'</div></div>':'') +
+    _waitReasonBlock(t.waitReason, 120) +
     '<div class="tcm">' +
       _taskExecHtml(t) +
       '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
@@ -2297,6 +2354,7 @@ function mkAllCard(t, idx) {
           '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
           (t.closedAt?'<span style="color:var(--gr);">'+h(fmtDate(t.closedAt))+'</span>':'') +
         '</div>' +
+        _waitReasonBlock(t.waitReason, 120) +
       '</div>' +
       '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">' +
         '<span class="'+(SCH[t.status]||'ch cc')+'">'+h(SLAB[t.status]||t.status)+'</span>' +
@@ -2343,6 +2401,8 @@ function openDet(tid, fromUrl) {
   if (t.desc&&t.desc!=='undefined') { de.textContent=t.desc; de.style.display=''; } else de.style.display='none';
   var rv=document.getElementById('dRvB');
   if (t.revComment) { document.getElementById('dRvT').textContent=t.revComment; rv.style.display=''; } else rv.style.display='none';
+  var wt=document.getElementById('dWtB');
+  if (wt) { if (t.waitReason) { document.getElementById('dWtT').textContent=t.waitReason; wt.style.display=''; } else wt.style.display='none'; }
   var mt=document.getElementById('dMt');
   if (t.meetLink&&t.meetLink.indexOf('http')===0) { document.getElementById('dML').href=t.meetLink; mt.style.display='flex'; } else mt.style.display='none';
 
@@ -2363,8 +2423,18 @@ function openDet(tid, fromUrl) {
     if (t.status==='Нова')               { btn.textContent='Взяти в роботу'; btn.onclick=function(){ qs(t.id,'В роботі'); closeM('mDet'); }; }
     else if (t.status==='В роботі')      { btn.textContent='Надіслати на перевірку'; btn.style.cssText='background:var(--am);color:#000;width:100%;'; btn.onclick=function(){ qs(t.id,'На перевірці'); closeM('mDet'); }; }
     else if (t.status==='На доопрацювання') { btn.textContent='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2 5"></path><path d="M20 5v6h-6"></path></svg> Після виправлення'; btn.style.cssText='background:#f0620f;color:#fff;width:100%;'; btn.onclick=function(){ qs(t.id,'На перевірці'); closeM('mDet'); }; }
+    else if (t.status==='Очікує')        { btn.innerHTML=_PLAY_ICON+' Продовжити роботу'; btn.onclick=function(){ qs(t.id,'В роботі'); closeM('mDet'); }; }
     else btn=null;
     if (btn) ad.appendChild(btn);
+  } else if (t.status==='Очікує' && (isAuth || isMgr)) {
+    var rsm=document.createElement('button'); rsm.className='btn bp bfl'; rsm.innerHTML=_PLAY_ICON+' Продовжити роботу';
+    rsm.onclick=function(){ qs(t.id,'В роботі'); closeM('mDet'); };
+    ad.appendChild(rsm);
+  }
+  if ((isEx || isAuth || isMgr) && ['Нова','В роботі','На доопрацювання'].includes(t.status)) {
+    var wb=document.createElement('button'); wb.className='btn bwait bfl'; wb.innerHTML=_WAIT_ICON+' Поставити на очікування';
+    wb.onclick=function(){ closeM('mDet'); openWaitM(t.id,t.title); };
+    ad.appendChild(wb);
   }
   // Прийняти/Повернути в деталях — тільки автор або Адмін
   if ((isAuth || me.role==='Адмін') && t.status==='На перевірці') {
@@ -2470,7 +2540,7 @@ function qs(tid, ns) {
   if (_statusBusy[tid]) return;  // захист від подвійного кліку
   _statusBusy[tid]=true;
   barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid) allTasks[i].status=ns; }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){ allTasks[i].status=ns; if (ns!=='Очікує') allTasks[i].waitReason=''; } }
   buildViews(); updateBadges();
   google.script.run
     .withSuccessHandler(function(r){
@@ -2479,7 +2549,7 @@ function qs(tid, ns) {
       else { toast(h(SLAB[ns]||ns),'ok'); refresh(); }
     })
     .withFailureHandler(function(){ barOff(); delete _statusBusy[tid]; toast("Помилка з'єднання",'err'); refresh(); })
-    .updateTaskStatus(tid, ns, me.login, '');
+    .updateTaskStatus(tid, ns, me.login, '', '');
 }
 
 // Видалення задачі (тільки для постановника або адміна)
@@ -2509,12 +2579,42 @@ function submitRev() {
   if (!cm) { toast('Введіть коментар','err'); return; }
   _revBusy=true;
   closeM('mRev'); barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===rvId2){allTasks[i].status='На доопрацювання';allTasks[i].revComment=cm;} }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===rvId2){allTasks[i].status='На доопрацювання';allTasks[i].revComment=cm;allTasks[i].waitReason='';} }
   buildViews(); updateBadges();
   google.script.run
     .withSuccessHandler(function(r){ _revBusy=false; barOff(); if(!r.ok){toast(r.err||'Помилка','err');refresh();}else toast('Повернуто на доопрацювання','ok'); })
     .withFailureHandler(function(){ _revBusy=false; barOff(); refresh(); })
-    .updateTaskStatus(rvId2,'На доопрацювання',me.login,cm);
+    .updateTaskStatus(rvId2,'На доопрацювання',me.login,cm,'');
+}
+var wtId='',wtPreset='';
+function openWaitM(id,name){
+  wtId=id; wtPreset='';
+  document.getElementById('wtTN').textContent='['+id+'] '+name;
+  document.getElementById('wtCm').value='';
+  document.querySelectorAll('#wtPresets .wait-preset').forEach(function(b){ b.classList.remove('on'); });
+  openM('mWait');
+  setTimeout(function(){document.getElementById('wtCm').focus();},140);
+}
+function selectWaitPreset(btn,val){
+  var wasOn=btn.classList.contains('on');
+  document.querySelectorAll('#wtPresets .wait-preset').forEach(function(b){ b.classList.remove('on'); });
+  if (wasOn) { wtPreset=''; } else { btn.classList.add('on'); wtPreset=val; }
+}
+function submitWait() {
+  var tid=wtId;
+  if (_statusBusy[tid]) return;
+  var cm=document.getElementById('wtCm').value.trim();
+  if (!wtPreset && !cm) { toast('Оберіть або вкажіть причину очікування','err'); return; }
+  if (wtPreset==='Інше' && !cm) { toast('Опишіть причину очікування','err'); document.getElementById('wtCm').focus(); return; }
+  var reason=(wtPreset && wtPreset!=='Інше') ? (cm ? wtPreset+': '+cm : wtPreset) : cm;
+  _statusBusy[tid]=true;
+  closeM('mWait'); barOn();
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){allTasks[i].status='Очікує';allTasks[i].waitReason=reason;} }
+  buildViews(); updateBadges();
+  google.script.run
+    .withSuccessHandler(function(r){ delete _statusBusy[tid]; barOff(); if(!r.ok){toast(r.err||'Помилка','err');refresh();}else{toast('Переведено в очікування','ok');refresh();} })
+    .withFailureHandler(function(){ delete _statusBusy[tid]; barOff(); toast("Помилка з'єднання",'err'); refresh(); })
+    .updateTaskStatus(tid,'Очікує',me.login,'',reason);
 }
 
 // ══════════════════════════════════════════
@@ -3536,6 +3636,7 @@ function loadStats() {
       document.getElementById('stD').textContent=s.done;
       document.getElementById('stO').textContent=s.overdue;
       document.getElementById('stR').textContent=s.revision;
+      var stW=document.getElementById('stW'); if (stW) stW.textContent=s.waiting||0;
       document.getElementById('stK').textContent=s.kpi+'%';
       document.getElementById('stKB').style.width=s.kpi+'%';
 
@@ -3585,7 +3686,7 @@ function loadStats() {
     .getAnalytics(me.login, document.getElementById('stDep')?document.getElementById('stDep').value:'', document.getElementById('stPer')?document.getElementById('stPer').value:'month');
 }
 
-var STAT_ORDER = ['Нова','В роботі','На перевірці','На доопрацювання','Виконано','Скасовано'];
+var STAT_ORDER = ['Нова','В роботі','Очікує','На перевірці','На доопрацювання','Виконано','Скасовано'];
 var statOpen = {};          // id → true, які рядки розгорнуті
 var statShown = [];         // поточний відфільтрований список
 
@@ -3621,6 +3722,7 @@ function filterStatTasks() {
     return String(t.title||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.executor||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.coExecNames||t.coExec||'').toLowerCase().indexOf(q)!==-1 ||
+           String(t.waitReason||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.authorName||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.desc||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.id||'').toLowerCase().indexOf(q)!==-1;
@@ -3648,6 +3750,7 @@ function statDetailHtml(t) {
     '<div class="st-grid">'+g+'</div>';
   if (t.desc && t.desc!=='undefined') html+='<div class="st-k" style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:4px;">Опис</div><div class="st-ds">'+h(t.desc)+'</div>';
   if (t.revComment) html+='<div class="st-rv"><b>Коментар керівника:</b> '+h(t.revComment)+'</div>';
+  if (t.waitReason) html+='<div class="st-wt"><b>Причина очікування:</b> '+h(t.waitReason)+'</div>';
   var acts='';
   if (t.meetLink && String(t.meetLink).indexOf('http')===0) acts+='<a href="'+h(t.meetLink)+'" target="_blank" rel="noopener" style="font-size:11px;margin-right:12px;">Посилання на зустріч</a>';
   var inMine=false; for (var i=0;i<allTasks.length;i++){ if(allTasks[i].id===t.id){inMine=true;break;} }
@@ -3677,7 +3780,7 @@ function renderStatTasks(list) {
       '<td><div class="st-ttl"><span class="st-chev">▶</span><span class="st-tt">'+h(t.title)+'</span></div></td>' +
       '<td>'+h(t.executor||'—')+'</td>' +
       '<td>'+h(t.authorName||'—')+'</td>' +
-      '<td><span class="'+(SCH[t.status]||'ch cc')+'">'+h(SLAB[t.status]||t.status)+'</span></td>' +
+      '<td><span class="'+(SCH[t.status]||'ch cc')+'"'+(t.waitReason?' title="'+h(t.waitReason)+'"':'')+'>'+h(SLAB[t.status]||t.status)+'</span></td>' +
       '<td style="white-space:nowrap;font-family:monospace;font-size:10px;'+(isStatOverdue(t)?'color:var(--rd);':'')+'">'+h(fmtDeadline(t.deadline))+'</td>' +
       '<td style="white-space:nowrap;font-family:monospace;font-size:10px;color:var(--gr);">'+h(t.closedAt&&t.closedAt!=='—'?fmtDate(t.closedAt):'—')+'</td>' +
     '</tr>';

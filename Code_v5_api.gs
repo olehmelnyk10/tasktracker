@@ -49,7 +49,7 @@ function _route(fn, p) {
     case "getAppData":         return _ok(getAppData(p.caller));
     case "getRawUsers":        return _ok({ ok: true, rows: getRawUsers() });
     case "createTask":         return _ok(createTask(p.data, p.caller));
-    case "updateTaskStatus":   return _ok(updateTaskStatus(p.taskId, p.status, p.caller, p.revComment||""));
+    case "updateTaskStatus":   return _ok(updateTaskStatus(p.taskId, p.status, p.caller, p.revComment||"", p.waitReason||""));
     case "editTask":           return _ok(editTask(p.taskId, p.data, p.caller));
     case "deleteTask":         return _ok(deleteTask(p.taskId, p.caller));
     case "addComment":         return _ok(addComment(p.taskId, p.text, p.caller));
@@ -361,6 +361,7 @@ function getAppData(callerLogin) {
         meetLink:    String(r[12]||""),
         priority:    String(r[13]||"Середній"),
         revComment:  String(r[14]||""),
+        waitReason:  String(r[15]||""),
         isExec:      isExec,
         isAuthor:    isAuth
       });
@@ -434,7 +435,8 @@ function createTask(data, authorLogin) {
       "", // closedAt
       meetLink,
       String(data.priority||"Середній"),
-      ""  // revComment
+      "", // revComment
+      ""  // waitReason
     ]);
     if (deadlineIso) {
       const lr = tasksSheet.getLastRow();
@@ -458,10 +460,14 @@ function createTask(data, authorLogin) {
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
-function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
+function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason) {
   try {
-    const VALID = ["Нова","В роботі","На перевірці","На доопрацювання","Виконано","Скасовано"];
+    const VALID = ["Нова","В роботі","На перевірці","На доопрацювання","Очікує","Виконано","Скасовано"];
     if (!VALID.includes(newStatus)) return { ok: false, err: "Невірний статус" };
+    const waitReasonText = String(waitReason || "").trim();
+    if (newStatus === "Очікує" && !waitReasonText) {
+      return { ok: false, err: "Вкажіть причину очікування" };
+    }
 
     const caller = getUser(callerLogin);
     if (!caller) return { ok: false, err: "Не авторизовано" };
@@ -495,18 +501,27 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
       if (["Виконано","Скасовано"].includes(newStatus)) sheet.getRange(i+1, 12).setValue(now);
       if (newStatus === "На доопрацювання" && revComment)
         sheet.getRange(i+1, 15).setValue("["+now+"] "+caller.name+": "+revComment);
+      if (newStatus === "Очікує") {
+        sheet.getRange(i+1, 16).setValue("["+now.substring(0, 16)+"] "+caller.name+": "+waitReasonText);
+      } else if (rows[i][15]) {
+        sheet.getRange(i+1, 16).setValue("");
+      }
 
       audit(callerLogin, "STATUS", taskId, "→"+newStatus);
 
       // Сповіщення
-      const SI = {"В роботі":"▶️","На перевірці":"📋","Виконано":"✅","На доопрацювання":"🔄","Скасовано":"🚫"};
+      const SI = {"В роботі":"▶️","На перевірці":"📋","Виконано":"✅","На доопрацювання":"🔄","Очікує":"⏸️","Скасовано":"🚫"};
       const emoji = SI[newStatus] || "•";
-      const baseMsg = [
+      const baseLines = [
         "Задача: " + title,
-        "Статус: " + newStatus,
-        "Хто змінив: " + caller.name,
-        "Дата: " + now.substring(0,16)
-      ].join("\n");
+        "Статус: " + newStatus
+      ];
+      if (newStatus === "Очікує" && waitReasonText) {
+        baseLines.push("Причина очікування: " + waitReasonText);
+      }
+      baseLines.push("Хто змінив: " + caller.name);
+      baseLines.push("Дата: " + now.substring(0,16));
+      const baseMsg = baseLines.join("\n");
 
       // Виконавцям
       const execList = [...new Set([...execs, ...coExecs])].filter(l => l !== me);
@@ -514,12 +529,16 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
 
       // Автору
       if (author && author !== me) {
-        _notifyOne(author, emoji + " Оновлення: " + title, [
+        const authorLines = [
           "Задача яку ви поставили: " + title,
-          "Статус: " + newStatus,
-          "Виконавець: " + caller.name,
-          "Дата: " + now.substring(0,16)
-        ].join("\n"));
+          "Статус: " + newStatus
+        ];
+        if (newStatus === "Очікує" && waitReasonText) {
+          authorLines.push("Причина очікування: " + waitReasonText);
+        }
+        authorLines.push("Виконавець: " + caller.name);
+        authorLines.push("Дата: " + now.substring(0,16));
+        _notifyOne(author, emoji + " Оновлення: " + title, authorLines.join("\n"));
       }
 
       // На доопрацювання — окремий коментар
@@ -571,10 +590,16 @@ function editTask(taskId, data, callerLogin) {
         }
       }
 
+      const oldStatus = String(rows[i][4] || "").trim();
+      const newStatus = String(data.status || rows[i][4] || "").trim();
+
       sheet.getRange(i+1,  2).setValue(data.title    || rows[i][1]);
       sheet.getRange(i+1,  3).setValue(data.desc     !== undefined ? data.desc : rows[i][2]);
       sheet.getRange(i+1,  4).setValue(data.type     || rows[i][3]);
       sheet.getRange(i+1,  5).setValue(data.status   || rows[i][4]);
+      if (newStatus !== oldStatus && newStatus !== "Очікує" && rows[i][15]) {
+        sheet.getRange(i+1, 16).setValue("");
+      }
       sheet.getRange(i+1,  6).setValue(data.dept     !== undefined ? String(data.dept||"").trim() : rows[i][5]);
       sheet.getRange(i+1,  7).setValue(execs);
       sheet.getRange(i+1,  8).setValue(coExecVal);
@@ -853,7 +878,7 @@ function getAnalytics(callerLogin, deptFilter, period) {
     if (period === "month")   fromIso = Utilities.formatDate(new Date(now.getTime() - 30*86400000), TZ, "yyyy-MM-dd");
     if (period === "quarter") fromIso = Utilities.formatDate(new Date(now.getTime() - 90*86400000), TZ, "yyyy-MM-dd");
 
-    let total=0, done=0, inWork=0, overdue=0, revision=0, onTime=0;
+    let total=0, done=0, inWork=0, overdue=0, revision=0, waiting=0, onTime=0;
     const byExec = {}, byDept = {}, taskList = [];
 
     for (let i = 1; i < rows.length; i++) {
@@ -876,12 +901,13 @@ function getAnalytics(callerLogin, deptFilter, period) {
       const refDay = closedDay || dlIso;
       if (fromIso && refDay && refDay < fromIso) continue;
 
-      const isOv = !!(dlIso && dlIso < todayKyiv && !["Виконано","Скасовано"].includes(status));
+      const isOv = !!(dlIso && dlIso < todayKyiv && !["Виконано","Скасовано","Очікує"].includes(status));
 
       total++;
       if (status === "Виконано")         done++;
       if (status === "В роботі")         inWork++;
       if (status === "На доопрацювання") revision++;
+      if (status === "Очікує")           waiting++;
       if (isOv)                          overdue++;
       if (status === "Виконано" && dlIso && closedDay && closedDay <= dlIso) onTime++;
 
@@ -911,12 +937,13 @@ function getAnalytics(callerLogin, deptFilter, period) {
         authorName:  uMap[author] || author,
         deadline:    dlIso     ? _fmtDateUA(dlIso)         : "—",
         closedAt:    closedIso ? _fmtDateTimeUA(closedIso) : "—",
+        waitReason:  String(r[15]||""),
         overdue:     isOv
       });
     }
 
     const kpi = done > 0 ? Math.round((onTime/done)*100) : 0;
-    return { ok: true, stats: { total, done, inWork, overdue, revision, kpi }, byExec, byDept, taskList };
+    return { ok: true, stats: { total, done, inWork, overdue, revision, waiting, kpi }, byExec, byDept, taskList };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
@@ -1777,18 +1804,21 @@ function _tgMyTasks(token, chatId, u) {
     const coExecs = parseCoExecs(rows[i][7]);
     if (!execs.includes(u.login) && !coExecs.includes(u.login)) continue;
     tasks.push({
-      id:     String(rows[i][0]),
-      title:  String(rows[i][1]),
-      status: String(rows[i][4]),
-      dl:     _fmtDateUA(rows[i][9])
+      id:         String(rows[i][0]),
+      title:      String(rows[i][1]),
+      status:     String(rows[i][4]),
+      dl:         _fmtDateUA(rows[i][9]),
+      waitReason: String(rows[i][15]||"")
     });
   }
   if (!tasks.length) { _tgSend(token, chatId, "✅ Активних задач немає!"); return; }
 
-  const SI = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴"};
+  const SI = {"Нова":"🆕","В роботі":"▶","Очікує":"⏸️","На перевірці":"📁","На доопрацювання":"🔴"};
   let text  = "📋 <b>Ваші задачі (" + tasks.length + "):</b>\n\n";
   tasks.slice(0,10).forEach(t => {
-    text += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + " · " + _tgEsc(t.id) + "\n\n";
+    text += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + " · " + _tgEsc(t.id);
+    if (t.status === "Очікує" && t.waitReason) text += "\n  ⏸️ " + _tgEsc(t.waitReason);
+    text += "\n\n";
   });
   const btns = tasks.slice(0,5).map(t => [{
     text: t.title.substring(0,35),
@@ -1806,11 +1836,12 @@ function _tgTaskDetail(token, chatId, u, taskId) {
     const execs   = parseExecs(String(r[6]||""));
     const coExecs = parseCoExecs(r[7]);
     const isExec  = execs.includes(u.login) || coExecs.includes(u.login);
-    const SI     = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
+    const SI     = {"Нова":"🆕","В роботі":"▶","Очікує":"⏸️","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
     let text     = (SI[status]||"•") + " <b>" + _tgEsc(r[1]) + "</b>\n" +
                    "<code>" + _tgEsc(r[0]) + "</code>\n" +
                    "📅 " + _tgEsc(_fmtDateUA(r[9])) + " · " + _tgEsc(r[13]);
     if (r[14]) text += "\n💬 " + _tgEsc(r[14]);
+    if (status === "Очікує" && r[15]) text += "\n⏸️ " + _tgEsc(r[15]);
     const btns = [];
     if (isExec) {
       if (status === "Нова")
@@ -1819,6 +1850,8 @@ function _tgTaskDetail(token, chatId, u, taskId) {
         btns.push([{ text:"📁 На перевірку", callback_data:"status_"+taskId+"|На перевірці" }]);
       if (status === "На доопрацювання")
         btns.push([{ text:"🔄 Після виправлення", callback_data:"status_"+taskId+"|На перевірці" }]);
+      if (status === "Очікує")
+        btns.push([{ text:"▶ Продовжити роботу", callback_data:"status_"+taskId+"|В роботі" }]);
     }
     btns.push([{ text:"◀ Назад", callback_data:"my_tasks" }]);
     _tgSend(token, chatId, text, { inline_keyboard: btns });
@@ -2002,10 +2035,11 @@ function morningDigest() {
       recips.forEach(l => {
         if (!byUser[l]) byUser[l] = [];
         byUser[l].push({
-          id:     tasks[i][0],
-          title:  String(tasks[i][1]),
-          status: String(tasks[i][4]),
-          dl:     _fmtDateUA(tasks[i][9])
+          id:         tasks[i][0],
+          title:      String(tasks[i][1]),
+          status:     String(tasks[i][4]),
+          dl:         _fmtDateUA(tasks[i][9]),
+          waitReason: String(tasks[i][15]||"")
         });
       });
     }
@@ -2017,9 +2051,13 @@ function morningDigest() {
       const items = byUser[l];
       if (!items || !items.length) continue;
 
-      const SI  = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴"};
+      const SI  = {"Нова":"🆕","В роботі":"▶","Очікує":"⏸️","На перевірці":"📁","На доопрацювання":"🔴"};
       let msg   = "☀️ Доброго ранку, " + _tgEsc(users[i][1]) + "!\n\nВаші задачі:\n\n";
-      items.forEach(t => { msg += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl) + "\n\n"; });
+      items.forEach(t => {
+        msg += (SI[t.status]||"•") + " " + _tgEsc(t.title) + "\n  📅 " + _tgEsc(t.dl);
+        if (t.status === "Очікує" && t.waitReason) msg += "\n  ⏸️ " + _tgEsc(t.waitReason);
+        msg += "\n\n";
+      });
 
       if (tgId && token) _tgSendWithLog(token, tgId, msg);
 
@@ -2031,7 +2069,7 @@ function morningDigest() {
             subject: "☀️ Ваші задачі на сьогодні — TaskTracker",
             htmlBody: _emailHtml(
               "Ваші задачі на сьогодні",
-              items.map(t => t.title + " | " + t.status + " | до " + t.dl).join("\n"),
+              items.map(t => t.title + " | " + t.status + (t.status === "Очікує" && t.waitReason ? " (" + t.waitReason + ")" : "") + " | до " + t.dl).join("\n"),
               users[i][1]
             )
           });
@@ -2057,9 +2095,10 @@ function deadlineReminders() {
       const author  = String(tasks[i][8]||"").toLowerCase().trim();
       const dlStr   = _fmtDateUA(dlIso);
       const all     = [...new Set([...execs, ...coExecs, author].filter(Boolean))];
+      const waitNote = (tasks[i][4] === "Очікує" && tasks[i][15]) ? ("\nПричина очікування: " + tasks[i][15]) : "";
       _notifyMany(all,
         "⚠️ Дедлайн завтра: " + tasks[i][1],
-        "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4]
+        "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4] + waitNote
       );
     }
   } catch(e) { Logger.log("deadlineReminders: " + e.message); }
@@ -2228,7 +2267,7 @@ function _notifyAllUsers(subject, body, fromLogin) {
 function initSheets() {
   // Users — додано поле email (col 8)
   getOrCreate("Users",        ["login","name","dept","role","password","tgId","note","email"]);
-  getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment"]);
+  getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);
   getOrCreate("InfoRecords",  ["id","dept","heading","category","content","author","createdAt","updatedAt"]);

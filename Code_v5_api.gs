@@ -74,6 +74,8 @@ function _route(fn, p) {
     case "deleteUser":         return _ok(deleteUser(p.login, p.caller));
     case "generateTgCode":     return _ok(generateTgCode(p.caller));
     case "getTgBotName":       return _ok(getTgBotName());
+    case "getNotifPrefs":      return _ok({ ok: true, prefs: getNotifPrefs(p.caller) });
+    case "saveNotifPrefs":     return _ok(saveNotifPrefs(p.prefs, p.caller));
     case "registerWebhookUI":  return _ok(registerWebhookUI(p.caller, p.url));
     case "disconnectTg":       return _ok(disconnectTg(p.caller));
     case "getAnnouncements":   return _ok(getAnnouncements());
@@ -98,6 +100,50 @@ function getOrCreate(name, headers) {
     if (headers && headers.length) s.appendRow(headers);
   }
   return s;
+}
+
+const NOTIF_KEYS = ["newTask", "comments", "status", "deadline", "executors", "reminders"];
+
+function getNotifPrefs(login) {
+  const prefs = {};
+  NOTIF_KEYS.forEach(k => { prefs[k] = true; });
+  const cl = String(login || "").toLowerCase().trim();
+  if (!cl) return prefs;
+  try {
+    const raw = cfg("NOTIF_PREFS:" + cl);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      NOTIF_KEYS.forEach(k => {
+        if (parsed[k] !== undefined) prefs[k] = Boolean(parsed[k]);
+      });
+    }
+  } catch(_) {}
+  return prefs;
+}
+
+function saveNotifPrefs(prefs, callerLogin) {
+  try {
+    const u = getUser(callerLogin);
+    if (!u) return { ok: false, err: "Не авторизовано" };
+    const cl = u.login;
+    const clean = {};
+    NOTIF_KEYS.forEach(k => {
+      clean[k] = prefs && prefs[k] !== undefined ? Boolean(prefs[k]) : true;
+    });
+    const key = "NOTIF_PREFS:" + cl;
+    const sheet = getOrCreate("Settings", ["key", "value"]);
+    const rows = sheet.getDataRange().getValues();
+    let updated = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).trim() === key) {
+        sheet.getRange(i + 1, 2).setValue(JSON.stringify(clean));
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) sheet.appendRow([key, JSON.stringify(clean)]);
+    return { ok: true, prefs: clean };
+  } catch(e) { return { ok: false, err: e.message }; }
 }
 
 function cfg(key) {
@@ -284,7 +330,8 @@ function loginUser(login, password) {
           name:  String(rows[i][1]||""),
           dept:  String(rows[i][2]||""),
           role:  String(rows[i][3]||""),
-          tg:    !!_normTgId(rows[i][5])
+          tg:    !!_normTgId(rows[i][5]),
+          notifPrefs: getNotifPrefs(cl)
         }
       };
     }
@@ -368,7 +415,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId) };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), notifPrefs: getNotifPrefs(myLogin) };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -453,7 +500,8 @@ function createTask(data, authorLogin) {
       "Постановник: " + callerName +
       "\nПріоритет: " + (data.priority||"Середній") +
       "\nДедлайн: " + _fmtDateUA(deadlineIso) +
-      "\nВідділ: " + (data.dept||"—")
+      "\nВідділ: " + (data.dept||"—"),
+      "newTask"
     );
 
     return { ok: true, taskId };
@@ -525,7 +573,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
 
       // Виконавцям
       const execList = [...new Set([...execs, ...coExecs])].filter(l => l !== me);
-      if (execList.length) _notifyMany(execList, emoji + " " + title, baseMsg);
+      if (execList.length) _notifyMany(execList, emoji + " " + title, baseMsg, "status");
 
       // Автору
       if (author && author !== me) {
@@ -538,14 +586,15 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
         }
         authorLines.push("Виконавець: " + caller.name);
         authorLines.push("Дата: " + now.substring(0,16));
-        _notifyOne(author, emoji + " Оновлення: " + title, authorLines.join("\n"));
+        _notifyOne(author, emoji + " Оновлення: " + title, authorLines.join("\n"), "status");
       }
 
       // На доопрацювання — окремий коментар
       if (newStatus === "На доопрацювання" && revComment) {
         _notifyMany([...new Set([...execs, ...coExecs])],
           "🔄 Потрібне доопрацювання: " + title,
-          ["Задача: " + title, "Коментар:\n" + revComment, "Від: " + caller.name, "Дата: " + now.substring(0,16)].join("\n")
+          ["Задача: " + title, "Коментар:\n" + revComment, "Від: " + caller.name, "Дата: " + now.substring(0,16)].join("\n"),
+          "status"
         );
       }
 
@@ -553,7 +602,8 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
       if (newStatus === "Виконано") {
         _notifyMany([...new Set([...execs, ...coExecs])],
           "✅ Задачу прийнято: " + title,
-          ["Задача прийнята: " + title, "Прийняв: " + caller.name, "Дата: " + now.substring(0,16)].join("\n")
+          ["Задача прийнята: " + title, "Прийняв: " + caller.name, "Дата: " + now.substring(0,16)].join("\n"),
+          "status"
         );
       }
 
@@ -590,8 +640,16 @@ function editTask(taskId, data, callerLogin) {
         }
       }
 
-      const oldStatus = String(rows[i][4] || "").trim();
-      const newStatus = String(data.status || rows[i][4] || "").trim();
+      const oldTitle   = String(rows[i][1] || "").trim();
+      const newTitle   = data.title ? String(data.title).trim() : oldTitle;
+      const oldStatus  = String(rows[i][4] || "").trim();
+      const newStatus  = String(data.status || rows[i][4] || "").trim();
+      const oldExecs   = parseExecs(String(rows[i][6] || ""));
+      const oldCoExecs = parseCoExecs(rows[i][7]);
+      const newCoExecs = parseCoExecs(coExecVal);
+      const oldDlIso   = _cellIso(rows[i][9], true);
+      const newDlIso   = data.deadline !== undefined ? _cellIso(data.deadline, true) : oldDlIso;
+      const newPrio    = String(data.priority || rows[i][13] || "").trim();
 
       sheet.getRange(i+1,  2).setValue(data.title    || rows[i][1]);
       sheet.getRange(i+1,  3).setValue(data.desc     !== undefined ? data.desc : rows[i][2]);
@@ -604,12 +662,55 @@ function editTask(taskId, data, callerLogin) {
       sheet.getRange(i+1,  7).setValue(execs);
       sheet.getRange(i+1,  8).setValue(coExecVal);
       if (data.deadline !== undefined) {
-        const dlIso = _cellIso(data.deadline, true);
-        sheet.getRange(i+1, 10).setNumberFormat("@").setValue(dlIso);
+        sheet.getRange(i+1, 10).setNumberFormat("@").setValue(newDlIso);
       }
       sheet.getRange(i+1, 14).setValue(data.priority || rows[i][13]);
 
       audit(callerLogin, "EDIT", taskId, String(data.title||"").substring(0,80));
+
+      // Сповіщення про зміни при редагуванні задачі
+      const me = String(callerLogin || "").toLowerCase().trim();
+      const author = String(rows[i][8] || "").toLowerCase().trim();
+      const participants = [...new Set([...effectiveExecs, ...newCoExecs, author])].filter(l => l && l !== me);
+
+      if (newStatus !== oldStatus && participants.length) {
+        _notifyMany(participants,
+          "🔄 Зміна статусу: " + newTitle,
+          "Статус: " + (oldStatus || "—") + " → " + newStatus + "\nХто змінив: " + caller.name,
+          "status"
+        );
+      }
+
+      if (data.deadline !== undefined && newDlIso !== oldDlIso && participants.length) {
+        _notifyMany(participants,
+          "📅 Змінено дедлайн: " + newTitle,
+          "Було: " + _fmtDateUA(oldDlIso) + "\nСтало: " + _fmtDateUA(newDlIso) + "\nХто змінив: " + caller.name,
+          "deadline"
+        );
+      }
+
+      const addedExecs   = effectiveExecs.filter(x => !oldExecs.includes(x));
+      const removedExecs = oldExecs.filter(x => !effectiveExecs.includes(x));
+      const coAdded      = newCoExecs.filter(x => !oldCoExecs.includes(x));
+      const coRemoved    = oldCoExecs.filter(x => !newCoExecs.includes(x));
+      const newlyAssigned = [...new Set([...addedExecs, ...coAdded])].filter(l => l && l !== me);
+      if (newlyAssigned.length) {
+        _notifyMany(newlyAssigned,
+          "🎯 Вас призначено до задачі: " + newTitle,
+          "Хто призначив: " + caller.name + "\nДедлайн: " + _fmtDateUA(newDlIso) + "\nПріоритет: " + newPrio,
+          "executors"
+        );
+      }
+      if ((addedExecs.length || removedExecs.length || coAdded.length || coRemoved.length) && author && author !== me && !newlyAssigned.includes(author)) {
+        const execNames = effectiveExecs.map(l => { const u = getUser(l); return u ? u.name : l; }).join(", ");
+        const coNames   = newCoExecs.map(l => { const u = getUser(l); return u ? u.name : l; }).join(", ");
+        _notifyOne(author,
+          "👥 Зміна виконавців: " + newTitle,
+          "Хто змінив: " + caller.name + "\nВиконавці: " + execNames + (newCoExecs.length ? "\nСуміжні: " + coNames : ""),
+          "executors"
+        );
+      }
+
       return { ok: true };
     }
     return { ok: false, err: "Не знайдено" };
@@ -664,7 +765,7 @@ function addComment(taskId, text, callerLogin) {
           ...parseCoExecs(r[7]),
           String(r[8]||"").toLowerCase().trim()
         ].filter(Boolean))].filter(l => l !== callerLogin.toLowerCase().trim());
-        _notifyMany(all, "💬 Коментар до ["+taskId+"]", u.name + ": " + String(text).substring(0,200));
+        _notifyMany(all, "💬 Коментар до ["+taskId+"]", u.name + ": " + String(text).substring(0,200), "comments");
         break;
       }
     } catch(_) {}
@@ -1465,6 +1566,35 @@ function _renameUserReferences(oldLogin, newLogin) {
       }
     }
   }
+
+  // 8. Settings: NOTIF_PREFS:<ol> -> NOTIF_PREFS:<nl>
+  const sSh = sh("Settings");
+  if (sSh) {
+    const sRows = sSh.getDataRange().getValues();
+    const oldPrefKey = "NOTIF_PREFS:" + ol;
+    const newPrefKey = "NOTIF_PREFS:" + nl;
+    let newRowIdx = -1;
+    const oldRowIdxs = [];
+    for (let i = 1; i < sRows.length; i++) {
+      const k = String(sRows[i][0] || "").trim();
+      if (k === newPrefKey && newRowIdx === -1) newRowIdx = i;
+      else if (k === oldPrefKey) oldRowIdxs.push(i);
+    }
+    if (oldRowIdxs.length) {
+      const oldVal = sRows[oldRowIdxs[0]][1];
+      if (newRowIdx !== -1) {
+        sSh.getRange(newRowIdx + 1, 2).setValue(oldVal);
+        for (let j = oldRowIdxs.length - 1; j >= 0; j--) {
+          sSh.deleteRow(oldRowIdxs[j] + 1);
+        }
+      } else {
+        sSh.getRange(oldRowIdxs[0] + 1, 1).setValue(newPrefKey);
+        for (let j = oldRowIdxs.length - 1; j >= 1; j--) {
+          sSh.deleteRow(oldRowIdxs[j] + 1);
+        }
+      }
+    }
+  }
 }
 
 function deleteUser(login, callerLogin) {
@@ -2004,9 +2134,14 @@ function _tgAnswerCb(id) {
 }
 
 // ─── СПОВІЩЕННЯ ──────────────────────────────────
-function _notifyOne(login, subject, body) {
+function _notifyOne(login, subject, body, type) {
   if (!login) return;
-  const u = getUser(String(login).toLowerCase().trim());
+  const cl = String(login).toLowerCase().trim();
+  if (type) {
+    const prefs = getNotifPrefs(cl);
+    if (prefs[type] === false) return;
+  }
+  const u = getUser(cl);
   if (!u) return;
 
   // Email — беремо з окремого поля email (col 8) якщо є, інакше з login
@@ -2051,9 +2186,14 @@ function _getUserEmail(u) {
   return null;
 }
 
-function _notifyMany(logins, subject, body) {
+function _notifyMany(logins, subject, body, type) {
   if (!Array.isArray(logins)) logins = [logins];
-  [...new Set(logins.filter(Boolean))].forEach(l => _notifyOne(l, subject, body));
+  let recipients = [...new Set(logins.map(l => String(l || "").toLowerCase().trim()).filter(Boolean))];
+  if (type) {
+    recipients = recipients.filter(l => getNotifPrefs(l)[type] !== false);
+  }
+  if (!recipients.length) return;
+  recipients.forEach(l => _notifyOne(l, subject, body, type));
 }
 
 function _emailHtml(subject, body, recipientName) {
@@ -2152,7 +2292,8 @@ function deadlineReminders() {
       const waitNote = (tasks[i][4] === "Очікує" && tasks[i][15]) ? ("\nПричина очікування: " + tasks[i][15]) : "";
       _notifyMany(all,
         "⚠️ Дедлайн завтра: " + tasks[i][1],
-        "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4] + waitNote
+        "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4] + waitNote,
+        "reminders"
       );
     }
   } catch(e) { Logger.log("deadlineReminders: " + e.message); }

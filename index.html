@@ -816,6 +816,22 @@ body.light .st-det .st-wt{color:#5b21b6;}
             <button class="btn bgh bsm" onclick="disconnectTg()">Відключити</button>
           </div>
         </div>
+        <!-- Типи сповіщень -->
+        <div class="card" style="margin-top:12px;display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <div style="font-size:13px;font-weight:700;color:var(--tx);">Які сповіщення отримувати</div>
+            <div style="font-size:11px;color:var(--tx2);margin-top:2px;">Налаштування діють для Telegram та Email</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--tx);">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="np_newTask" checked onchange="_notifPrefsDirty=true;" style="accent-color:var(--ac);width:14px;height:14px;"> Нові задачі (призначення виконавцем / суміжним)</label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="np_comments" checked onchange="_notifPrefsDirty=true;" style="accent-color:var(--ac);width:14px;height:14px;"> Нові коментарі до задач</label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="np_status" checked onchange="_notifPrefsDirty=true;" style="accent-color:var(--ac);width:14px;height:14px;"> Зміна статусу, доопрацювання та прийняття</label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="np_deadline" checked onchange="_notifPrefsDirty=true;" style="accent-color:var(--ac);width:14px;height:14px;"> Зміна дедлайну</label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="np_executors" checked onchange="_notifPrefsDirty=true;" style="accent-color:var(--ac);width:14px;height:14px;"> Зміна виконавців / суміжних</label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="np_reminders" checked onchange="_notifPrefsDirty=true;" style="accent-color:var(--ac);width:14px;height:14px;"> Нагадування за 24 год до дедлайну</label>
+          </div>
+          <button id="npSaveBtn" class="btn bp bsm" onclick="saveNotifPrefsUI()" style="align-self:flex-start;">Зберегти налаштування</button>
+        </div>
         <!-- API URL — тільки для GitHub Pages режиму -->
         <div class="card" id="apiUrlCard" style="margin-top:12px;display:none;">
           <div style="display:flex;align-items:center;gap:11px;margin-bottom:12px;">
@@ -1170,7 +1186,7 @@ function saveApiUrlFromModal() {
 //  Жодні дані нікуди не відправляються, все зберігається лише в пам'яті вкладки.
 // ══════════════════════════════════════════
 var DEMO = {
-  me: { login:'demo', name:'Демо Користувач', dept:'Відділ маркетингу', role:'Адмін', tg:'' },
+  me: { login:'demo', name:'Демо Користувач', dept:'Відділ маркетингу', role:'Адмін', tg:'', notifPrefs:{ newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } },
   users: [
     { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com' },
     { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com' },
@@ -1207,7 +1223,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'loginUser':
         onSuccess({ ok:true, user: DEMO.me }); break;
       case 'getAppData':
-        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg }); break;
+        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
       case 'getRawUsers':
         var rows=[['h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email];}));
         onSuccess({ rows: rows }); break;
@@ -1249,6 +1265,14 @@ function _demoAPI(fn, params, onSuccess) {
         onSuccess({ ok:true }); break;
       case 'generateTgCode':
         onSuccess({ ok:true, code:'123456' }); break;
+      case 'getNotifPrefs':
+        onSuccess({ ok:true, prefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
+      case 'saveNotifPrefs':
+        var np = p[0] || {};
+        var cleanNp = {};
+        NOTIF_PREF_KEYS.forEach(function(k){ cleanNp[k] = np[k] !== undefined ? Boolean(np[k]) : true; });
+        DEMO.me.notifPrefs = cleanNp;
+        onSuccess({ ok:true, prefs: cleanNp }); break;
       case 'createTask':
         var d=p[0]||{};
         var exArr=(d.executors||[]).map(function(x){return String(x||'').toLowerCase().trim();}).filter(Boolean);
@@ -1416,6 +1440,8 @@ function _argsToParams(fn, args) {
     'deleteUser':         { login:a[0], caller:a[1] },
     'generateTgCode':     { caller:a[0] },
     'getTgBotName':       {},
+    'getNotifPrefs':      { caller:a[0] },
+    'saveNotifPrefs':     { prefs:a[0], caller:a[1] },
     'registerWebhookUI':  { caller:a[0], url:a[1]||'' },
     'disconnectTg':       { caller:a[0] },
     'getAnnouncements':   {},
@@ -1666,6 +1692,8 @@ function logout() {
   selExecs=[]; selCoExecs=[]; filesId=''; selInfoFile=null; selectedTaskFiles=[]; uploadingTaskFiles=false;
   if (autoT) clearInterval(autoT);
   _syncTgUI(false);
+  _notifPrefsDirty=false;
+  renderNotifPrefs(null);
   var cb = document.getElementById('tgCB'); if (cb) cb.style.display='none';
   var cv = document.getElementById('tgCV'); if (cv) cv.textContent='';
   var ci = document.getElementById('tgCI'); if (ci) ci.textContent='';
@@ -1699,6 +1727,8 @@ function activateApp() {
   document.getElementById('wMsg').textContent = me.name + ' · ' + me.role;
 
   _syncTgUI(!!me.tg);
+  _notifPrefsDirty=false;
+  renderNotifPrefs(me.notifPrefs);
 
   // ── Адмін: все ──
   if (isAdm) {
@@ -1896,6 +1926,7 @@ function startAutoRefresh() {
         allTasks = r.tasks||[];
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
+        if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
         if (r.users && r.users.length) {
           rawUsers = [['h','h','h','h','h','h']].concat(r.users.map(function(u){
             return [u.login,u.name,u.dept,u.role,'',u.email||''];
@@ -1930,6 +1961,7 @@ function refresh() {
       allTasks = r.tasks||[];
       tasksLoadState='loaded';
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
+      if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
       if (r.users && r.users.length) {
         rawUsers = [['h','h','h','h','h','h']].concat(r.users.map(function(u){
           return [u.login,u.name,u.dept,u.role,'',u.email||''];
@@ -4276,6 +4308,43 @@ function disconnectTg() {
     })
     .withFailureHandler(function(){ barOff(); toast('Помилка', 'err'); })
     .disconnectTg(me.login);
+}
+var NOTIF_PREF_KEYS=['newTask','comments','status','deadline','executors','reminders'];
+var _notifPrefsDirty=false;
+function renderNotifPrefs(prefs) {
+  var p=prefs||{};
+  NOTIF_PREF_KEYS.forEach(function(k){
+    var el=document.getElementById('np_'+k);
+    if (el) el.checked = p[k]!==false;
+  });
+}
+function saveNotifPrefsUI() {
+  if (!me) return;
+  var prefs={};
+  NOTIF_PREF_KEYS.forEach(function(k){
+    var el=document.getElementById('np_'+k);
+    prefs[k]=el?el.checked:true;
+  });
+  var btn=document.getElementById('npSaveBtn');
+  if (btn) btn.disabled=true;
+  google.script.run
+    .withSuccessHandler(function(r){
+      if (btn) btn.disabled=false;
+      if (r&&r.ok) {
+        _notifPrefsDirty=false;
+        me.notifPrefs=r.prefs||prefs;
+        try { _updateSession(me); } catch(_) {}
+        renderNotifPrefs(me.notifPrefs);
+        toast('Налаштування сповіщень збережено','ok');
+      } else {
+        toast((r&&r.err)||'Помилка збереження','err');
+      }
+    })
+    .withFailureHandler(function(){
+      if (btn) btn.disabled=false;
+      toast("Помилка з'єднання",'err');
+    })
+    .saveNotifPrefs(prefs, me.login);
 }
 
 // ══════════════════════════════════════════

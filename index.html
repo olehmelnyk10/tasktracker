@@ -114,6 +114,18 @@ html,body{height:100%;font-family:'Inter',sans-serif;background:var(--bg);color:
 .ct{flex:1;padding:22px;max-width:910px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:18px;}
 .ph{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 .pt{font-size:20px;font-weight:900;color:var(--tx);letter-spacing:-.3px;}
+#tab-stats .stats-header{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 10px;}
+.stats-header>.pt{grid-column:1;grid-row:1;white-space:nowrap;}
+.stats-filters{grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;gap:7px;min-width:0;}
+.stats-filters .inp{flex:0 1 auto;min-width:0;}
+.stats-filters .btn{flex-shrink:0;}
+.stats-filters #stPer{width:115px;flex:0 0 115px;}
+.stats-filters #stDep{width:280px;max-width:420px;min-width:160px;flex:1 1 240px;}
+.stats-filters #stExec{width:190px;flex:0 1 190px;}
+#stCustomRange{grid-column:1/-1;grid-row:2;}
+.stats-results{position:relative;display:flex;flex-direction:column;gap:16px;}
+.stats-loading-overlay{position:absolute;inset:-8px 0 0;z-index:10;display:flex;flex-direction:column;gap:10px;background:rgba(21,18,11,.78);backdrop-filter:blur(3px);border-radius:var(--rl);color:var(--tx);font-weight:600;}
+body.light .stats-loading-overlay{background:rgba(247,242,234,.84);}
 .ps{font-size:11px;color:var(--tx2);margin-top:1px;}
 /* ════════════════ CARDS ════════════════ */
 .card{background:var(--sf);border:1px solid var(--bd);border-radius:var(--rl);padding:15px;box-shadow:var(--sh);}
@@ -377,6 +389,11 @@ body.light .st-det .st-wt{color:#5b21b6;}
 .ann-meta{display:flex;align-items:center;gap:10px;margin-top:10px;padding-top:9px;border-top:1px solid var(--bd);font-size:9px;color:var(--tx3);}
 .ann-pin{background:rgba(211,218,224,.15);color:var(--pu);padding:2px 7px;border-radius:99px;font-size:8px;font-weight:800;}
 /* ════════════════ RESPONSIVE ════════════════ */
+@media(max-width:1120px){
+  #tab-stats .stats-header{grid-template-columns:minmax(0,1fr);}
+  .stats-filters{grid-column:1;grid-row:2;justify-content:flex-start;flex-wrap:wrap;}
+  #stCustomRange{grid-row:3;}
+}
 @media(max-width:768px){
   .sb{display:none;}.mhd{display:flex;}#mnav{display:block;}
   /* На мобільній ширині вертикальна смуга скролу .ma малюється біля кнопки «Ще»;
@@ -387,6 +404,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
   .acard{padding:22px 18px;}.mdl{padding:15px 15px 26px;}
   #toasts{top:7px;right:7px;left:7px;min-width:0;}
   .sgrid{grid-template-columns:1fr 1fr;}
+  #tab-stats .stats-filters select.inp{max-width:100%!important;width:100%!important;flex:1 1 100%;}
 }
 
 .ct>section{display:flex;flex-direction:column;gap:16px;}
@@ -675,21 +693,32 @@ body.light .st-det .st-wt{color:#5b21b6;}
 
       <!-- ╔══ АНАЛІТИКА ══╗ -->
       <section id="tab-stats" style="display:none;" class="fi">
-        <div class="ph">
+        <div class="ph stats-header">
           <div class="pt">Аналітика</div>
-          <div style="display:flex;gap:7px;flex-wrap:wrap;">
-            <select id="stPer" class="inp" style="width:auto;font-size:11px;padding:5px 10px;"><option value="week">Тиждень</option><option value="month" selected>Місяць</option><option value="quarter">Квартал</option></select>
-            <select id="stDep" class="inp" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі відділи</option></select>
-            <button class="btn bp bsm" onclick="loadStats()">Застосувати</button>
+          <div class="stats-filters">
+            <select id="stPer" class="inp" onchange="toggleStatsDateRange()" title="Оберіть «Свій період», щоб задати власні дати" style="font-size:11px;padding:5px 10px;"><option value="week">Тиждень</option><option value="month" selected>Місяць</option><option value="quarter">Квартал</option><option value="custom">Свій період</option></select>
+            <select id="stDep" class="inp" onchange="onStatsDeptChange()" style="font-size:11px;padding:5px 10px;"><option value="">Всі відділи</option></select>
+            <select id="stExec" class="inp" aria-label="Працівник" title="Фільтр задач за працівником" style="font-size:11px;padding:5px 10px;"><option value="">Всі працівники</option></select>
+            <button class="btn bp bsm" id="stApply" aria-controls="stLoading" onclick="loadStats()">Застосувати</button>
+          </div>
+          <div id="stCustomRange" style="display:none;gap:7px;align-items:center;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:5px;font-size:10px;color:var(--tx2);">Від
+              <input type="date" id="stFrom" class="inp" aria-label="Дата початку діапазону" style="width:auto;font-size:11px;padding:5px 8px;" onclick="if(this.showPicker)try{this.showPicker();}catch(_){}">
+            </label>
+            <label style="display:flex;align-items:center;gap:5px;font-size:10px;color:var(--tx2);">До
+              <input type="date" id="stTo" class="inp" aria-label="Дата завершення діапазону" style="width:auto;font-size:11px;padding:5px 8px;" onclick="if(this.showPicker)try{this.showPicker();}catch(_){}">
+            </label>
           </div>
         </div>
+        <div class="stats-results">
+        <div id="stLoading" class="task-loading stats-loading-overlay" style="display:none;" role="status" aria-live="polite"><span class="task-spinner" aria-hidden="true"></span>Завантажуємо аналітику...</div>
         <div class="sgrid">
-          <div class="scard bl"><div class="slbl">Всього</div><div class="sval" id="stT">—</div></div>
-          <div class="scard gr"><div class="slbl">Виконано</div><div class="sval" id="stD">—</div></div>
-          <div class="scard rd"><div class="slbl">Прострочено</div><div class="sval" id="stO">—</div></div>
-          <div class="scard am"><div class="slbl">Доопрацювання</div><div class="sval" id="stR">—</div></div>
-          <div class="scard wait"><div class="slbl">Очікує</div><div class="sval" id="stW">—</div></div>
-          <div class="scard pu"><div class="slbl">КПД %</div><div class="sval" id="stK">—</div><div class="sbar"><div class="sbf" id="stKB" style="width:0%;"></div></div></div>
+          <div class="scard bl"><div class="slbl" title="Кількість задач у вибраному періоді та за обраними фільтрами">Всього</div><div class="sval" id="stT">—</div></div>
+          <div class="scard gr"><div class="slbl" title="Задачі зі статусом «Виконано»">Виконано</div><div class="sval" id="stD">—</div></div>
+          <div class="scard rd"><div class="slbl" title="Незавершені задачі, дедлайн яких минув">Прострочено</div><div class="sval" id="stO">—</div></div>
+          <div class="scard am"><div class="slbl" title="Задачі зі статусом «На доопрацювання»">Доопрацювання</div><div class="sval" id="stR">—</div></div>
+          <div class="scard wait"><div class="slbl" title="Задачі зі статусом «Очікує»">Очікує</div><div class="sval" id="stW">—</div></div>
+          <div class="scard pu"><div class="slbl" title="Частка виконаних задач, закритих до дедлайну, серед усіх виконаних задач">КПД %</div><div class="sval" id="stK" title="Вчасно виконані ÷ усі виконані задачі × 100%">—</div><div class="sbar"><div class="sbf" id="stKB" style="width:0%;"></div></div></div>
         </div>
         <!-- Список задач -->
         <div class="card">
@@ -706,12 +735,13 @@ body.light .st-det .st-wt{color:#5b21b6;}
           </div>
         </div>
         <div class="card">
-          <div class="lbl" style="margin-bottom:12px;">Завантаженість виконавців</div>
+          <div class="lbl" title="Кількість задач, у яких працівник є основним або суміжним виконавцем" style="margin-bottom:12px;">Завантаженість виконавців</div>
           <div id="stEB"></div>
         </div>
         <div class="card">
-          <div class="lbl" style="margin-bottom:12px;">По відділах</div>
+          <div class="lbl" title="Числа: виконано, у роботі, прострочено та частка виконаних задач" style="margin-bottom:12px;">По відділах</div>
           <div id="stDB"></div>
+        </div>
         </div>
       </section>
 
@@ -1182,9 +1212,21 @@ function _demoAPI(fn, params, onSuccess) {
         var rows=[['h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email];}));
         onSuccess({ rows: rows }); break;
       case 'getAnalytics':
+        var dDept=p[1]||'', dEmp=(p[3]||'').toLowerCase().trim(), dFrom=p[4]||'', dTo=p[5]||'';
+        var dTasks=DEMO.tasks.filter(function(t){
+          if (dDept && t.dept!==dDept) return false;
+          if (dEmp && (t.executors||[]).indexOf(dEmp)===-1 && _taskCoExecs(t).indexOf(dEmp)===-1) return false;
+          var rd=(t.closedAt||t.deadline||'').substring(0,10);
+          if ((dFrom||dTo) && (!rd || (dFrom && rd<dFrom) || (dTo && rd>dTo))) return false;
+          return true;
+        });
+        var dDone=dTasks.filter(function(t){return t.status==='Виконано';});
+        var dOnTime=dDone.filter(function(t){return t.deadline&&t.closedAt&&t.closedAt.substring(0,10)<=t.deadline.substring(0,10);}).length;
+        var dKpi=dDone.length?Math.round((dOnTime/dDone.length)*100):0;
         onSuccess({ ok:true,
-          stats:{ total:DEMO.tasks.length, done:DEMO.tasks.filter(function(t){return t.status==='Виконано';}).length, overdue:1, revision:DEMO.tasks.filter(function(t){return t.status==='На доопрацювання';}).length, waiting:DEMO.tasks.filter(function(t){return t.status==='Очікує';}).length, kpi:78 },
-          taskList: DEMO.tasks,
+          employees: DEMO.users.map(function(u){ return { login:u.login, name:u.name, dept:u.dept, active:true }; }),
+          stats:{ total:dTasks.length, done:dDone.length, overdue:dTasks.filter(function(t){return isDeadlineOverdue(t.deadline,t.status)&&t.status!=='Очікує';}).length, revision:dTasks.filter(function(t){return t.status==='На доопрацювання';}).length, waiting:dTasks.filter(function(t){return t.status==='Очікує';}).length, kpi:dKpi },
+          taskList: dTasks,
           byExec: { 'Іван Петренко':2, 'Марія Коваль':1, 'Олег Шевченко':2, 'Демо Користувач':1 },
           byDept: { 'Відділ маркетингу':{total:2,done:0,inWork:1,overdue:0}, 'Технологічний відділ':{total:2,done:0,inWork:0,overdue:0}, 'Відділ постачання':{total:2,done:1,inWork:0,overdue:0}, 'Відділ фінансового забезпечення та бухгалтерського обліку':{total:1,done:0,inWork:0,overdue:1} }
         }); break;
@@ -1358,7 +1400,7 @@ function _argsToParams(fn, args) {
     'addDriveLinkToTask': { taskId:a[0], url:a[1], name:a[2], caller:a[3] },
     'getTaskFiles':       { taskId:a[0] },
     'deleteTaskFile':     { fileId:a[0], caller:a[1] },
-    'getAnalytics':       { caller:a[0], dept:a[1]||'', period:a[2]||'month' },
+    'getAnalytics':       { caller:a[0], dept:a[1]||'', period:a[2]||'month', employee:a[3]||'', dateFrom:a[4]||'', dateTo:a[5]||'' },
     'setWorkload':        { login:a[0], date:a[1], startTime:a[2], endTime:a[3], status:a[4], note:a[5], caller:a[6] },
     'getWorkloadForDate': { date:a[0], caller:a[1] },
     'getUserDayPlan':     { login:a[0], date:a[1], caller:a[2] },
@@ -1616,7 +1658,7 @@ function logout() {
   sessionStorage.removeItem('ttv5');
   try { localStorage.removeItem('ttv5'); } catch(_) {}
   try { sessionStorage.removeItem('tt_users'); } catch(_) {}
-  me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; statOpen={}; statShown=[]; taskDataReady=false;
+  me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; _statsEmployees=[]; statOpen={}; statShown=[]; taskDataReady=false;
   tasksLoadState='loading';
   _statusBusy={}; _taskSavePending=0; _taskSaveSeq++; _revBusy=false;
   barOff();
@@ -1941,7 +1983,7 @@ function _taskCoExecLabel(t) {
 }
 
 function _taskExecSummary(t) {
-  var exStr = t.execNames || (t.executors && t.executors[0]) || '—';
+  var exStr = t.execNames || t.executor || (t.executors && t.executors[0]) || '—';
   var coNames = _taskCoExecNames(t);
   if (coNames) exStr += ' + ' + coNames + ' (' + _taskCoExecLabel(t) + ')';
   return exStr;
@@ -1949,7 +1991,7 @@ function _taskExecSummary(t) {
 
 function _taskExecHtml(t, asDet) {
   var suffix = asDet && t.execDepts ? ' (🏢 ' + t.execDepts + ')' : '';
-  var main = '<span class="tc-main">' + h((t.execNames || (t.executors && t.executors[0]) || '—') + suffix) + '</span>';
+  var main = '<span class="tc-main">' + h((t.execNames || t.executor || (t.executors && t.executors[0]) || '—') + suffix) + '</span>';
   var coNames = _taskCoExecNames(t);
   if (!coNames) return asDet ? main : '<span class="tc-ex">' + main + '</span>';
   var lbl = _taskCoExecLabel(t);
@@ -3626,22 +3668,95 @@ function renderPlanSlots() {
 // ══════════════════════════════════════════
 //  АНАЛІТИКА
 // ══════════════════════════════════════════
+var _statsSeq = 0;
+var _statsEmployees = [];
+
+function updateStatsEmployeeOptions(employees) {
+  if (Array.isArray(employees)) _statsEmployees = employees.slice();
+  var sel=document.getElementById('stExec'); if(!sel) return;
+  var dept=document.getElementById('stDep')?String(document.getElementById('stDep').value||'').trim():'';
+  var current=sel.value;
+  sel.innerHTML='<option value="">Всі працівники</option>';
+  _statsEmployees
+    .filter(function(user){ return !dept || String(user.dept||'').trim()===dept; })
+    .slice()
+    .sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'uk');})
+    .forEach(function(user) {
+      var option=document.createElement('option');
+      option.value=user.login;
+      option.textContent=user.name||user.login;
+      option.title=user.dept||'';
+      sel.appendChild(option);
+    });
+  sel.value=current;
+  if (sel.value!==current) sel.value='';
+}
+
+function onStatsDeptChange() {
+  updateStatsEmployeeOptions();
+}
+
+function toggleStatsDateRange() {
+  var period=document.getElementById('stPer');
+  var range=document.getElementById('stCustomRange');
+  var isCustom=period && period.value==='custom';
+  if (range) range.style.display=isCustom?'flex':'none';
+  if (!isCustom) {
+    var from=document.getElementById('stFrom');
+    var to=document.getElementById('stTo');
+    if (from) from.value='';
+    if (to) to.value='';
+  }
+}
+
 function loadStats() {
+  var period=document.getElementById('stPer')?document.getElementById('stPer').value:'month';
+  var isCustom=(period==='custom');
+  var from=isCustom && document.getElementById('stFrom') ? String(document.getElementById('stFrom').value||'').trim() : '';
+  var to=isCustom && document.getElementById('stTo') ? String(document.getElementById('stTo').value||'').trim() : '';
+  if (isCustom && (!from || !to)) { toast('Оберіть обидві дати для довільного діапазону','err'); return; }
+  if (from && to && from>to) { toast('Дата початку не може бути пізніше дати завершення','err'); return; }
+
+  var reqSeq=++_statsSeq, sess=sessionSeq;
+  var loading=document.getElementById('stLoading');
+  var applyButton=document.getElementById('stApply');
+  if (loading) loading.style.display='flex';
+  if (applyButton) { applyButton.disabled=true; applyButton.setAttribute('aria-busy','true'); }
   barOn();
   google.script.run
     .withSuccessHandler(function(r) {
-      barOff(); if(!r.ok){toast(r.err||'Помилка','err');return;}
+      if (sess!==sessionSeq || reqSeq!==_statsSeq) return;
+      barOff();
+      if (loading) loading.style.display='none';
+      if (applyButton) { applyButton.disabled=false; applyButton.setAttribute('aria-busy','false'); }
+      if(!r.ok){toast(r.err||'Помилка','err');return;}
+      updateStatsEmployeeOptions(r.employees);
       var s=r.stats;
-      document.getElementById('stT').textContent=s.total;
-      document.getElementById('stD').textContent=s.done;
-      document.getElementById('stO').textContent=s.overdue;
-      document.getElementById('stR').textContent=s.revision;
-      var stW=document.getElementById('stW'); if (stW) stW.textContent=s.waiting||0;
-      document.getElementById('stK').textContent=s.kpi+'%';
+      var stT=document.getElementById('stT'), stD=document.getElementById('stD'), stO=document.getElementById('stO'), stR=document.getElementById('stR'), stW=document.getElementById('stW'), stK=document.getElementById('stK');
+      stT.textContent=s.total; stT.title='Всього задач у вибірці: '+s.total;
+      stD.textContent=s.done; stD.title='Виконано: '+s.done+' із '+s.total;
+      stO.textContent=s.overdue; stO.title='Прострочено: '+s.overdue+' із '+s.total;
+      stR.textContent=s.revision; stR.title='На доопрацювання: '+s.revision+' із '+s.total;
+      if (stW) { stW.textContent=s.waiting||0; stW.title='Очікує: '+(s.waiting||0)+' із '+s.total; }
+      stK.textContent=s.kpi+'%'; stK.title='КПД '+s.kpi+'% (вчасно виконані ÷ усі виконані задачі × 100%)';
       document.getElementById('stKB').style.width=s.kpi+'%';
 
-      // Список задач — з ПІБ
-      statTasksAll = (r.taskList||[]).filter(function(t){ return t.title && t.title!=='title' && t.executor!=='executors'; });
+      // Список задач — з ПІБ та повною деталізацією
+      statTasksAll = (r.taskList||[]).filter(function(t){ return t.title && t.title!=='title' && t.executor!=='executors'; }).map(function(t){
+        var full = allTasks && allTasks.find(function(x){ return x.id === t.id; });
+        if (full) {
+          if (t.desc === undefined && full.desc !== undefined) t.desc = full.desc;
+          if (t.type === undefined && full.type !== undefined) t.type = full.type;
+          if (t.coExecNames === undefined && (full.coExecNames !== undefined || full.coExecName !== undefined)) t.coExecNames = full.coExecNames !== undefined ? full.coExecNames : full.coExecName;
+          if (t.coExec === undefined && (t.coExecNames !== undefined || full.coExec !== undefined)) t.coExec = t.coExecNames !== undefined ? t.coExecNames : full.coExec;
+          if (t.coExecs === undefined && Array.isArray(full.coExecs)) t.coExecs = full.coExecs.slice();
+          if (t.startedAt === undefined && full.startedAt !== undefined) t.startedAt = full.startedAt;
+          if (t.meetLink === undefined && full.meetLink !== undefined) t.meetLink = full.meetLink;
+          if (t.revComment === undefined && full.revComment !== undefined) t.revComment = full.revComment;
+          if (t.waitReason === undefined && full.waitReason !== undefined) t.waitReason = full.waitReason;
+        }
+        return t;
+      });
       updateStatusFilter();
       filterStatTasks();
 
@@ -3655,7 +3770,7 @@ function loadStats() {
           var dv=document.createElement('div'); dv.style.cssText='display:flex;align-items:center;gap:8px;margin-bottom:7px;';
           dv.innerHTML='<span style="font-size:11px;color:var(--tx2);width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;">'+h(e2[0])+'</span>' +
             '<div style="flex:1;background:var(--sf2);border-radius:99px;height:6px;"><div style="height:6px;border-radius:99px;background:linear-gradient(90deg,var(--ac),var(--gr));width:'+pc+'%;transition:width .7s;"></div></div>' +
-            '<span style="font-size:11px;font-weight:700;color:var(--tx);width:16px;text-align:right;flex-shrink:0;">'+e2[1]+'</span>';
+            '<span title="Задач у працівника: '+e2[1]+'" style="font-size:11px;font-weight:700;color:var(--tx);width:16px;text-align:right;flex-shrink:0;">'+e2[1]+'</span>';
           frag.appendChild(dv);
         });
         eb.appendChild(frag);
@@ -3672,18 +3787,31 @@ function loadStats() {
         dv.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">' +
           '<span style="font-size:11px;font-weight:600;color:var(--tx);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+h(en2[0])+'</span>' +
           '<div style="display:flex;gap:7px;font-size:10px;">' +
-            '<span style="color:var(--gr);">'+dd.done+'</span>' +
-            '<span style="color:var(--ac);">'+dd.inWork+'</span>' +
-            (dd.overdue>0?'<span style="color:var(--rd);">⚠ '+dd.overdue+'</span>':'')+
-            '<span style="color:var(--tx3);">'+pt+'%</span>' +
+            '<span title="Виконано задач: '+dd.done+'" style="color:var(--gr);">'+dd.done+'</span>' +
+            '<span title="Задач у роботі: '+dd.inWork+'" style="color:var(--ac);">'+dd.inWork+'</span>' +
+            (dd.overdue>0?'<span title="Прострочених незавершених задач: '+dd.overdue+'" style="color:var(--rd);">⚠ '+dd.overdue+'</span>':'')+
+            '<span title="Виконано '+dd.done+' із '+dd.total+' ('+pt+'%)" style="color:var(--tx3);">'+pt+'%</span>' +
           '</div></div>' +
           '<div style="background:var(--sf2);border-radius:99px;height:4px;"><div style="height:4px;border-radius:99px;background:var(--gr);width:'+pt+'%;transition:width .7s;"></div></div>';
         dfrag.appendChild(dv);
       });
       db.appendChild(dfrag);
     })
-    .withFailureHandler(function(){barOff();toast('Помилка','err');})
-    .getAnalytics(me.login, document.getElementById('stDep')?document.getElementById('stDep').value:'', document.getElementById('stPer')?document.getElementById('stPer').value:'month');
+    .withFailureHandler(function(){
+      if (sess!==sessionSeq || reqSeq!==_statsSeq) return;
+      barOff();
+      if (loading) loading.style.display='none';
+      if (applyButton) { applyButton.disabled=false; applyButton.setAttribute('aria-busy','false'); }
+      toast('Помилка','err');
+    })
+    .getAnalytics(
+      me.login,
+      document.getElementById('stDep')?document.getElementById('stDep').value:'',
+      period,
+      document.getElementById('stExec')?document.getElementById('stExec').value:'',
+      from,
+      to
+    );
 }
 
 var STAT_ORDER = ['Нова','В роботі','Очікує','На перевірці','На доопрацювання','Виконано','Скасовано'];
@@ -3778,7 +3906,7 @@ function renderStatTasks(list) {
     var open=!!statOpen[t.id];
     html+='<tr class="st-row'+(open?' open':'')+'" data-id="'+h(t.id)+'" tabindex="0" title="Натисніть, щоб '+(open?'згорнути':'розгорнути')+'">' +
       '<td><div class="st-ttl"><span class="st-chev">▶</span><span class="st-tt">'+h(t.title)+'</span></div></td>' +
-      '<td>'+h(t.executor||'—')+'</td>' +
+      '<td>'+_taskExecHtml(t)+'</td>' +
       '<td>'+h(t.authorName||'—')+'</td>' +
       '<td><span class="'+(SCH[t.status]||'ch cc')+'"'+(t.waitReason?' title="'+h(t.waitReason)+'"':'')+'>'+h(SLAB[t.status]||t.status)+'</span></td>' +
       '<td style="white-space:nowrap;font-family:monospace;font-size:10px;'+(isStatOverdue(t)?'color:var(--rd);':'')+'">'+h(fmtDeadline(t.deadline))+'</td>' +

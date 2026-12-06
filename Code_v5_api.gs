@@ -58,7 +58,7 @@ function _route(fn, p) {
     case "addDriveLinkToTask": return _ok(addDriveLinkToTask(p.taskId, p.url, p.name, p.caller));
     case "getTaskFiles":       return _ok(getTaskFiles(p.taskId));
     case "deleteTaskFile":     return _ok(deleteTaskFile(p.fileId, p.caller));
-    case "getAnalytics":       return _ok(getAnalytics(p.caller, p.dept||"", p.period||"month"));
+    case "getAnalytics":       return _ok(getAnalytics(p.caller, p.dept||"", p.period||"month", p.employee||"", p.dateFrom||"", p.dateTo||""));
     case "setWorkload":        return _ok(setWorkload(p.login, p.date, p.startTime, p.endTime, p.status, p.note, p.caller));
     case "getWorkloadForDate": return _ok(getWorkloadForDate(p.date, p.caller));
     case "getUserDayPlan":     return _ok(getUserDayPlan(p.login, p.date, p.caller));
@@ -858,25 +858,61 @@ function _getTaskRow(taskId) {
   } catch(_) { return null; }
 }
 
-// ─── АНАЛІТИКА ───────────────────────────────────
-function getAnalytics(callerLogin, deptFilter, period) {
-  try {
-    const caller   = checkRole(callerLogin, ROLE_MGR);
-    const rows     = sh("Tasks").getDataRange().getValues();
-    const userRows = sh("Users").getDataRange().getValues();
-    const now       = new Date();
-    const todayKyiv = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
+function _isValidIsoDate(str) {
+  const m = String(str || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return y >= 1000 && dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
 
-    const uMap = {};
+// ─── АНАЛІТИКА ───────────────────────────────────
+function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromFilter, dateToFilter) {
+  try {
+    const caller     = checkRole(callerLogin, ROLE_MGR);
+    const callerDept = String(caller.dept||"").trim();
+    const rows       = sh("Tasks").getDataRange().getValues();
+    const userRows   = sh("Users").getDataRange().getValues();
+    const now        = new Date();
+    const todayKyiv  = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
+
+    const uMap = {}, userDept = {}, employees = [];
     for (let i = 1; i < userRows.length; i++) {
       if (_isSkipUserRow(userRows[i])) continue;
-      uMap[String(userRows[i][0]).toLowerCase().trim()] = String(userRows[i][1]||"").trim();
+      const login  = String(userRows[i][0]).toLowerCase().trim();
+      const name   = String(userRows[i][1]||"").trim();
+      const dept   = String(userRows[i][2]||"").trim();
+      const active = String(userRows[i][8]||"").toLowerCase().trim() !== "деактивований";
+      uMap[login] = name;
+      userDept[login] = dept;
+      if (caller.role !== "Керівник" || dept === callerDept) {
+        employees.push({ login, name, dept, active });
+      }
     }
 
     let fromIso = "";
-    if (period === "week")    fromIso = Utilities.formatDate(new Date(now.getTime() - 7*86400000),  TZ, "yyyy-MM-dd");
-    if (period === "month")   fromIso = Utilities.formatDate(new Date(now.getTime() - 30*86400000), TZ, "yyyy-MM-dd");
-    if (period === "quarter") fromIso = Utilities.formatDate(new Date(now.getTime() - 90*86400000), TZ, "yyyy-MM-dd");
+    const hasDateRange = Boolean(dateFromFilter || dateToFilter);
+    let fromDate = "", toDate = "";
+    if (hasDateRange) {
+      fromDate = String(dateFromFilter||"").trim();
+      toDate   = String(dateToFilter||"").trim();
+      if ((fromDate && !_isValidIsoDate(fromDate)) || (toDate && !_isValidIsoDate(toDate))) {
+        throw new Error("Некоректний діапазон дат");
+      }
+      if (fromDate && toDate && fromDate > toDate) {
+        throw new Error("Дата початку не може бути пізніше дати завершення");
+      }
+    } else {
+      if (period === "week")    fromIso = Utilities.formatDate(new Date(now.getTime() - 7*86400000),  TZ, "yyyy-MM-dd");
+      if (period === "month")   fromIso = Utilities.formatDate(new Date(now.getTime() - 30*86400000), TZ, "yyyy-MM-dd");
+      if (period === "quarter") fromIso = Utilities.formatDate(new Date(now.getTime() - 90*86400000), TZ, "yyyy-MM-dd");
+    }
+
+    const selectedEmployee = String(employeeFilter||"").toLowerCase().trim();
+    if (selectedEmployee && (!Object.prototype.hasOwnProperty.call(userDept, selectedEmployee) ||
+        (caller.role === "Керівник" && userDept[selectedEmployee] !== callerDept))) {
+      throw new Error("Працівника не знайдено або він недоступний");
+    }
 
     let total=0, done=0, inWork=0, overdue=0, revision=0, waiting=0, onTime=0;
     const byExec = {}, byDept = {}, taskList = [];
@@ -886,20 +922,26 @@ function getAnalytics(callerLogin, deptFilter, period) {
       if (!r[0]) continue;
       if (String(r[0]) === "id" || String(r[1]) === "title") continue;
 
-      const dept      = String(r[5]||"").trim();
-      const status    = String(r[4]||"");
-      const dlIso     = _cellIso(r[9], true);
-      const closedIso = _cellIso(r[11], false);
-      const closedDay = closedIso ? closedIso.substring(0, 10) : "";
-      const execs     = parseExecs(String(r[6]||""));
-      const coExecs   = parseCoExecs(r[7]);
-      const author    = String(r[8]||"").toLowerCase().trim();
+      const dept       = String(r[5]||"").trim();
+      const status     = String(r[4]||"");
+      const dlIso      = _cellIso(r[9], true);
+      const startedIso = _cellIso(r[10], false);
+      const closedIso  = _cellIso(r[11], false);
+      const closedDay  = closedIso ? closedIso.substring(0, 10) : "";
+      const execs      = parseExecs(String(r[6]||""));
+      const coExecs    = parseCoExecs(r[7]);
+      const author     = String(r[8]||"").toLowerCase().trim();
 
-      if (caller.role === "Керівник" && dept !== caller.dept) continue;
+      if (caller.role === "Керівник" && dept !== callerDept) continue;
       if (deptFilter && dept !== deptFilter) continue;
+      if (selectedEmployee && !execs.includes(selectedEmployee) && !coExecs.includes(selectedEmployee)) continue;
 
       const refDay = closedDay || dlIso;
-      if (fromIso && refDay && refDay < fromIso) continue;
+      if (hasDateRange) {
+        if (!refDay) continue;
+        if (fromDate && refDay < fromDate) continue;
+        if (toDate && refDay > toDate) continue;
+      } else if (fromIso && refDay && refDay < fromIso) continue;
 
       const isOv = !!(dlIso && dlIso < todayKyiv && !["Виконано","Скасовано","Очікує"].includes(status));
 
@@ -912,10 +954,15 @@ function getAnalytics(callerLogin, deptFilter, period) {
       if (status === "Виконано" && dlIso && closedDay && closedDay <= dlIso) onTime++;
 
       const allTaskExecs = [...new Set([...execs, ...coExecs])];
-      allTaskExecs.forEach(l => {
-        const name = uMap[l] || l;
+      if (selectedEmployee) {
+        const name = uMap[selectedEmployee] || selectedEmployee;
         byExec[name] = (byExec[name]||0) + 1;
-      });
+      } else {
+        allTaskExecs.forEach(l => {
+          const name = uMap[l] || l;
+          byExec[name] = (byExec[name]||0) + 1;
+        });
+      }
 
       if (!byDept[dept]) byDept[dept] = { total:0, done:0, inWork:0, overdue:0 };
       byDept[dept].total++;
@@ -924,26 +971,33 @@ function getAnalytics(callerLogin, deptFilter, period) {
       if (isOv) byDept[dept].overdue++;
 
       const coExecNames = coExecs.map(l => uMap[l]||l).join(", ");
+      const execNames   = execs.map(l => uMap[l]||l).join(", ");
       taskList.push({
         id:          String(r[0]),
         title:       String(r[1]||""),
+        desc:        String(r[2]||""),
+        type:        String(r[3]||""),
         status,
         dept,
         priority:    String(r[13]||"Середній"),
-        executor:    allTaskExecs.map(l => uMap[l]||l).join(", "),
+        executor:    execNames,
+        execNames:   execNames,
         coExec:      coExecNames,
         coExecNames: coExecNames,
         coExecs:     coExecs,
         authorName:  uMap[author] || author,
-        deadline:    dlIso     ? _fmtDateUA(dlIso)         : "—",
-        closedAt:    closedIso ? _fmtDateTimeUA(closedIso) : "—",
+        deadline:    dlIso      ? _fmtDateUA(dlIso)         : "—",
+        startedAt:   startedIso ? _fmtDateUA(startedIso)    : "",
+        closedAt:    closedIso  ? _fmtDateTimeUA(closedIso) : "—",
+        meetLink:    String(r[12]||""),
+        revComment:  String(r[14]||""),
         waitReason:  String(r[15]||""),
         overdue:     isOv
       });
     }
 
     const kpi = done > 0 ? Math.round((onTime/done)*100) : 0;
-    return { ok: true, stats: { total, done, inWork, overdue, revision, waiting, kpi }, byExec, byDept, taskList };
+    return { ok: true, stats: { total, done, inWork, overdue, revision, waiting, kpi }, byExec, byDept, taskList, employees };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 

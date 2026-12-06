@@ -189,6 +189,29 @@ function parseExecs(raw) {
   return String(raw).split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
 }
 
+// Суміжні виконавці (колонка 8): JSON-масив ["a@x","b@x"] або "" якщо порожньо;
+// толерантно читає legacy-рядок з одним логіном (або через кому).
+function parseCoExecs(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map(s => String(s || "").toLowerCase().trim()).filter(Boolean))];
+  }
+  if (raw === null || raw === undefined) return [];
+  const str = String(raw).trim();
+  if (!str || str === "[]" || str === "null" || str === "undefined") return [];
+  try {
+    const a = JSON.parse(str);
+    if (Array.isArray(a)) {
+      return [...new Set(a.map(s => String(s || "").toLowerCase().trim()).filter(Boolean))];
+    }
+  } catch(_) {}
+  return [...new Set(str.split(",").map(s => s.trim().toLowerCase()).filter(Boolean))];
+}
+
+function serialCoExecs(arr) {
+  const clean = parseCoExecs(arr);
+  return clean.length ? JSON.stringify(clean) : "";
+}
+
 function audit(actor, action, target, detail) {
   try {
     getOrCreate("AuditLog", ["timestamp","actor","action","targetId","detail"])
@@ -298,12 +321,12 @@ function getAppData(callerLogin) {
       if (!r[0]) continue;
       if (String(r[0]) === "id" || String(r[1]) === "title") continue;
 
-      const execs  = parseExecs(String(r[6]||""));
-      const coExec = String(r[7]||"").toLowerCase().trim();
-      const author = String(r[8]||"").toLowerCase().trim();
-      const dept   = String(r[5]||"").trim();
+      const execs   = parseExecs(String(r[6]||""));
+      const coExecs = parseCoExecs(r[7]);
+      const author  = String(r[8]||"").toLowerCase().trim();
+      const dept    = String(r[5]||"").trim();
 
-      const isExec = execs.includes(myLogin) || coExec === myLogin;
+      const isExec = execs.includes(myLogin) || coExecs.includes(myLogin);
       const isAuth = author === myLogin;
       const isDept = dept === String(caller.dept||"").trim();
 
@@ -316,6 +339,7 @@ function getAppData(callerLogin) {
 
       if (!visible) continue;
 
+      const coNames = coExecs.map(l => (uMap[l]||{}).name || l).join(", ");
       tasks.push({
         id:          String(r[0]),
         title:       String(r[1]||""),
@@ -325,8 +349,10 @@ function getAppData(callerLogin) {
         dept:        dept,
         executors:   execs,
         execNames:   execs.map(l => (uMap[l]||{}).name || l).join(", "),
-        coExec:      coExec,
-        coExecName:  coExec ? ((uMap[coExec]||{}).name || coExec) : "",
+        coExec:      coExecs[0] || "",
+        coExecs:     coExecs,
+        coExecName:  coNames,
+        coExecNames: coNames,
         author:      author,
         authorName:  (uMap[author]||{}).name || author,
         deadline:    _cellIso(r[9], true),
@@ -365,7 +391,13 @@ function createTask(data, authorLogin) {
       execs = [String(data.executor).toLowerCase().trim()];
     if (!execs.length) return { ok: false, err: "Вкажіть виконавця" };
 
-    const coExec      = data.coExec ? String(data.coExec).toLowerCase().trim() : "";
+    let coExecs = [];
+    if (Array.isArray(data.coExecs))
+      coExecs = parseCoExecs(data.coExecs);
+    else if (data.coExec)
+      coExecs = parseCoExecs(data.coExec);
+    coExecs = coExecs.filter(l => !execs.includes(l));
+    const coExecVal   = serialCoExecs(coExecs);
     const taskId      = uid();
     const deadlineIso = _cellIso(data.deadline || "", true);
     const deadlineRaw = _cellIso(data.deadline || "", false);
@@ -377,7 +409,7 @@ function createTask(data, authorLogin) {
         const hm     = (deadlineRaw.split(" ")[1] || "10:00");
         const start  = Utilities.parseDate(deadlineIso + " " + hm, TZ, "yyyy-MM-dd HH:mm");
         const end    = new Date(start.getTime() + 3600000);
-        const guests = [...execs, coExec].filter(Boolean).map(l => l.includes("@") ? l : l+"@gmail.com").join(",");
+        const guests = [...new Set([...execs, ...coExecs])].filter(Boolean).map(l => l.includes("@") ? l : l+"@gmail.com").join(",");
         const ev     = cal.createEvent("["+taskId+"] "+data.title, start, end, { description: data.desc||"", guests, sendInvites: true });
         meetLink     = "https://meet.google.com/lookup/" + ev.getId().replace("@google.com","");
       } catch(e) {
@@ -395,7 +427,7 @@ function createTask(data, authorLogin) {
       "Нова",
       String(data.dept||"").trim(),
       JSON.stringify(execs),
-      coExec,
+      coExecVal,
       authorLogin.toLowerCase().trim(),
       deadlineIso,
       "", // startedAt
@@ -413,7 +445,7 @@ function createTask(data, authorLogin) {
 
     const caller = getUser(authorLogin);
     const callerName = caller ? caller.name : authorLogin;
-    const all = [...new Set([...execs, ...(coExec ? [coExec] : [])])];
+    const all = [...new Set([...execs, ...coExecs])];
     _notifyMany(all,
       "🎯 Нова задача: " + data.title,
       "Постановник: " + callerName +
@@ -441,13 +473,13 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0]) !== String(taskId)) continue;
 
-      const execs  = parseExecs(String(rows[i][6]||""));
-      const coExec = String(rows[i][7]||"").toLowerCase().trim();
-      const author = String(rows[i][8]||"").toLowerCase().trim();
-      const title  = String(rows[i][1]||"");
-      const me     = callerLogin.toLowerCase().trim();
-      const isMgr  = isMgrRole(caller.role);
-      const isExec = execs.includes(me) || coExec === me;
+      const execs   = parseExecs(String(rows[i][6]||""));
+      const coExecs = parseCoExecs(rows[i][7]);
+      const author  = String(rows[i][8]||"").toLowerCase().trim();
+      const title   = String(rows[i][1]||"");
+      const me      = callerLogin.toLowerCase().trim();
+      const isMgr   = isMgrRole(caller.role);
+      const isExec  = execs.includes(me) || coExecs.includes(me);
       const isAuth = author === me;
 
       if (!isMgr && !isExec && !isAuth) return { ok: false, err: "Немає прав" };
@@ -477,7 +509,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
       ].join("\n");
 
       // Виконавцям
-      const execList = [...new Set([...execs, ...(coExec ? [coExec] : [])])].filter(l => l !== me);
+      const execList = [...new Set([...execs, ...coExecs])].filter(l => l !== me);
       if (execList.length) _notifyMany(execList, emoji + " " + title, baseMsg);
 
       // Автору
@@ -492,7 +524,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
 
       // На доопрацювання — окремий коментар
       if (newStatus === "На доопрацювання" && revComment) {
-        _notifyMany([...execs, ...(coExec ? [coExec] : [])],
+        _notifyMany([...new Set([...execs, ...coExecs])],
           "🔄 Потрібне доопрацювання: " + title,
           ["Задача: " + title, "Коментар:\n" + revComment, "Від: " + caller.name, "Дата: " + now.substring(0,16)].join("\n")
         );
@@ -500,7 +532,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment) {
 
       // Виконано — подяка
       if (newStatus === "Виконано") {
-        _notifyMany([...execs, ...(coExec ? [coExec] : [])],
+        _notifyMany([...new Set([...execs, ...coExecs])],
           "✅ Задачу прийнято: " + title,
           ["Задача прийнята: " + title, "Прийняв: " + caller.name, "Дата: " + now.substring(0,16)].join("\n")
         );
@@ -526,6 +558,18 @@ function editTask(taskId, data, callerLogin) {
       let execs = rows[i][6];
       if (Array.isArray(data.executors) && data.executors.length)
         execs = JSON.stringify(data.executors.map(l => String(l).toLowerCase().trim()).filter(Boolean));
+      const effectiveExecs = parseExecs(String(execs || ""));
+      let coExecVal = rows[i][7];
+      if (Array.isArray(data.coExecs)) {
+        coExecVal = serialCoExecs(parseCoExecs(data.coExecs).filter(l => !effectiveExecs.includes(l)));
+      } else if (data.coExec !== undefined) {
+        coExecVal = serialCoExecs(parseCoExecs(data.coExec).filter(l => !effectiveExecs.includes(l)));
+      } else if (Array.isArray(data.executors) && data.executors.length) {
+        const curCo = parseCoExecs(rows[i][7]);
+        if (curCo.some(l => effectiveExecs.includes(l))) {
+          coExecVal = serialCoExecs(curCo.filter(l => !effectiveExecs.includes(l)));
+        }
+      }
 
       sheet.getRange(i+1,  2).setValue(data.title    || rows[i][1]);
       sheet.getRange(i+1,  3).setValue(data.desc     !== undefined ? data.desc : rows[i][2]);
@@ -533,7 +577,7 @@ function editTask(taskId, data, callerLogin) {
       sheet.getRange(i+1,  5).setValue(data.status   || rows[i][4]);
       sheet.getRange(i+1,  6).setValue(data.dept     !== undefined ? String(data.dept||"").trim() : rows[i][5]);
       sheet.getRange(i+1,  7).setValue(execs);
-      sheet.getRange(i+1,  8).setValue(data.coExec   !== undefined ? data.coExec : rows[i][7]);
+      sheet.getRange(i+1,  8).setValue(coExecVal);
       if (data.deadline !== undefined) {
         const dlIso = _cellIso(data.deadline, true);
         sheet.getRange(i+1, 10).setNumberFormat("@").setValue(dlIso);
@@ -592,7 +636,7 @@ function addComment(taskId, text, callerLogin) {
         if (String(r[0]) !== String(taskId)) continue;
         const all = [...new Set([
           ...parseExecs(String(r[6]||"")),
-          String(r[7]||"").toLowerCase().trim(),
+          ...parseCoExecs(r[7]),
           String(r[8]||"").toLowerCase().trim()
         ].filter(Boolean))].filter(l => l !== callerLogin.toLowerCase().trim());
         _notifyMany(all, "💬 Коментар до ["+taskId+"]", u.name + ": " + String(text).substring(0,200));
@@ -823,6 +867,7 @@ function getAnalytics(callerLogin, deptFilter, period) {
       const closedIso = _cellIso(r[11], false);
       const closedDay = closedIso ? closedIso.substring(0, 10) : "";
       const execs     = parseExecs(String(r[6]||""));
+      const coExecs   = parseCoExecs(r[7]);
       const author    = String(r[8]||"").toLowerCase().trim();
 
       if (caller.role === "Керівник" && dept !== caller.dept) continue;
@@ -840,7 +885,8 @@ function getAnalytics(callerLogin, deptFilter, period) {
       if (isOv)                          overdue++;
       if (status === "Виконано" && dlIso && closedDay && closedDay <= dlIso) onTime++;
 
-      execs.forEach(l => {
+      const allTaskExecs = [...new Set([...execs, ...coExecs])];
+      allTaskExecs.forEach(l => {
         const name = uMap[l] || l;
         byExec[name] = (byExec[name]||0) + 1;
       });
@@ -851,17 +897,21 @@ function getAnalytics(callerLogin, deptFilter, period) {
       if (status === "В роботі") byDept[dept].inWork++;
       if (isOv) byDept[dept].overdue++;
 
+      const coExecNames = coExecs.map(l => uMap[l]||l).join(", ");
       taskList.push({
-        id:         String(r[0]),
-        title:      String(r[1]||""),
+        id:          String(r[0]),
+        title:       String(r[1]||""),
         status,
         dept,
-        priority:   String(r[13]||"Середній"),
-        executor:   execs.map(l => uMap[l]||l).join(", "),
-        authorName: uMap[author] || author,
-        deadline:   dlIso     ? _fmtDateUA(dlIso)         : "—",
-        closedAt:   closedIso ? _fmtDateTimeUA(closedIso) : "—",
-        overdue:    isOv
+        priority:    String(r[13]||"Середній"),
+        executor:    allTaskExecs.map(l => uMap[l]||l).join(", "),
+        coExec:      coExecNames,
+        coExecNames: coExecNames,
+        coExecs:     coExecs,
+        authorName:  uMap[author] || author,
+        deadline:    dlIso     ? _fmtDateUA(dlIso)         : "—",
+        closedAt:    closedIso ? _fmtDateTimeUA(closedIso) : "—",
+        overdue:     isOv
       });
     }
 
@@ -1253,8 +1303,10 @@ function _renameUserReferences(oldLogin, newLogin) {
         const nextExecs = [...new Set(execs.map(l => l === ol ? nl : l))];
         tSh.getRange(i+1, 7).setValue(JSON.stringify(nextExecs));
       }
-      if (String(tRows[i][7]||"").toLowerCase().trim() === ol) {
-        tSh.getRange(i+1, 8).setValue(nl);
+      const coExecs = parseCoExecs(tRows[i][7]);
+      if (coExecs.includes(ol)) {
+        const nextCo = [...new Set(coExecs.map(l => l === ol ? nl : l))];
+        tSh.getRange(i+1, 8).setValue(serialCoExecs(nextCo));
       }
       if (String(tRows[i][8]||"").toLowerCase().trim() === ol) {
         tSh.getRange(i+1, 9).setValue(nl);
@@ -1721,9 +1773,9 @@ function _tgMyTasks(token, chatId, u) {
   const tasks = [];
   for (let i = 1; i < rows.length; i++) {
     if (!rows[i][0] || String(rows[i][0]) === "id" || ["Виконано","Скасовано"].includes(rows[i][4])) continue;
-    const execs  = parseExecs(String(rows[i][6]||""));
-    const coExec = String(rows[i][7]||"").toLowerCase().trim();
-    if (!execs.includes(u.login) && coExec !== u.login) continue;
+    const execs   = parseExecs(String(rows[i][6]||""));
+    const coExecs = parseCoExecs(rows[i][7]);
+    if (!execs.includes(u.login) && !coExecs.includes(u.login)) continue;
     tasks.push({
       id:     String(rows[i][0]),
       title:  String(rows[i][1]),
@@ -1750,9 +1802,10 @@ function _tgTaskDetail(token, chatId, u, taskId) {
   const rows = sh("Tasks").getDataRange().getValues();
   for (const r of rows) {
     if (String(r[0]) !== taskId) continue;
-    const status = String(r[4]);
-    const execs  = parseExecs(String(r[6]||""));
-    const isExec = execs.includes(u.login) || String(r[7]||"").toLowerCase().trim() === u.login;
+    const status  = String(r[4]);
+    const execs   = parseExecs(String(r[6]||""));
+    const coExecs = parseCoExecs(r[7]);
+    const isExec  = execs.includes(u.login) || coExecs.includes(u.login);
     const SI     = {"Нова":"🆕","В роботі":"▶","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
     let text     = (SI[status]||"•") + " <b>" + _tgEsc(r[1]) + "</b>\n" +
                    "<code>" + _tgEsc(r[0]) + "</code>\n" +
@@ -1943,9 +1996,9 @@ function morningDigest() {
 
     for (let i = 1; i < tasks.length; i++) {
       if (!tasks[i][0] || String(tasks[i][0]) === "id" || ["Виконано","Скасовано"].includes(tasks[i][4])) continue;
-      const execs  = parseExecs(String(tasks[i][6]||""));
-      const coExec = String(tasks[i][7]||"").toLowerCase().trim();
-      const recips = [...new Set([...execs, ...(coExec ? [coExec] : [])])];
+      const execs   = parseExecs(String(tasks[i][6]||""));
+      const coExecs = parseCoExecs(tasks[i][7]);
+      const recips  = [...new Set([...execs, ...coExecs])];
       recips.forEach(l => {
         if (!byUser[l]) byUser[l] = [];
         byUser[l].push({
@@ -1999,11 +2052,11 @@ function deadlineReminders() {
       if (!tasks[i][0] || String(tasks[i][0]) === "id" || ["Виконано","Скасовано","На перевірці"].includes(tasks[i][4])) continue;
       const dlIso = _cellIso(tasks[i][9], true);
       if (!dlIso || dlIso !== tomorrowIso) continue;
-      const execs  = parseExecs(String(tasks[i][6]||""));
-      const coExec = String(tasks[i][7]||"").toLowerCase().trim();
-      const author = String(tasks[i][8]||"").toLowerCase().trim();
-      const dlStr  = _fmtDateUA(dlIso);
-      const all    = [...new Set([...execs, coExec, author].filter(Boolean))];
+      const execs   = parseExecs(String(tasks[i][6]||""));
+      const coExecs = parseCoExecs(tasks[i][7]);
+      const author  = String(tasks[i][8]||"").toLowerCase().trim();
+      const dlStr   = _fmtDateUA(dlIso);
+      const all     = [...new Set([...execs, ...coExecs, author].filter(Boolean))];
       _notifyMany(all,
         "⚠️ Дедлайн завтра: " + tasks[i][1],
         "[" + tasks[i][0] + "] до " + dlStr + "\nСтатус: " + tasks[i][4]

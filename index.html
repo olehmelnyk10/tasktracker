@@ -167,7 +167,13 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .tc:hover{border-color:var(--bd2);box-shadow:0 2px 12px rgba(247,132,17,.08);}
 .tcid{font-family:'JetBrains Mono',monospace;font-size:8px;color:var(--tx3);margin-bottom:1px;}
 .tct{font-size:13px;font-weight:800;color:var(--tx);line-height:1.35;margin-bottom:6px;}
-.tcm{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:10px;color:var(--tx2);margin-bottom:9px;}
+.tcm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:10px;color:var(--tx2);margin-bottom:9px;}
+.tc-ex{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;}
+.tc-main{color:var(--tx);font-weight:600;}
+.tc-co{color:var(--tx2);font-weight:400;}
+.tc-co-lbl{color:var(--tx3);}
+.tc-au{color:var(--tx3);}
+.det-co{display:block;margin-top:3px;font-size:10.5px;color:var(--tx2);font-weight:500;}
 .tca{display:flex;gap:5px;padding-top:9px;border-top:1px solid var(--bd);}
 .rvb{background:rgba(238,106,78,.07);border:1px solid rgba(238,106,78,.18);border-radius:9px;padding:7px 11px;margin:6px 0;}
 .rvbl{font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--rd);margin-bottom:2px;}
@@ -249,8 +255,11 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .exi.on{background:rgba(247,132,17,.10);}
 .exi.dis{opacity:.48;cursor:not-allowed;}
 .exi.dis:hover{background:transparent;}
+.exi.dis input{cursor:not-allowed;}
 .exi input{accent-color:var(--ac);width:14px;height:14px;cursor:pointer;flex-shrink:0;}
 .exin{font-size:12px;color:var(--tx);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.exib{font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;background:rgba(247,132,17,.14);color:var(--ac);white-space:nowrap;flex-shrink:0;display:none;}
+.exi.dis .exib{display:inline-block;}
 .exid{font-size:9px;color:var(--tx3);max-width:135px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;}
 .exempty{padding:12px 11px;text-align:center;font-size:11px;color:var(--tx3);display:flex;flex-direction:column;align-items:center;gap:7px;}
 /* Компактний фільтр виконавців у панелі фільтрів */
@@ -847,17 +856,17 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
         </div>
       </div>
       <div>
-        <label class="lbl">Суміжний виконавець</label>
+        <label class="lbl">Суміжні виконавці</label>
         <div class="exw" id="coW">
           <div class="exd" id="coD" onclick="toggleCoDrop()"><span id="coTxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">— Не призначати —</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></div>
           <div id="coDrop" class="exdrop" style="display:none;">
             <div class="exsrch">
               <input id="coSrch" type="text" placeholder="Введіть прізвище або ім'я..." autocomplete="off" oninput="filtCoDrop(this.value)" onkeydown="if(event.key==='Escape')closeCoDrop()">
               <button type="button" id="coSrchClr" class="exclr" style="display:none;" onclick="clearCoSearch(event)" title="Очистити пошук">×</button>
+              <button type="button" id="coSelClr" class="exclr" style="display:none;" onclick="clearCoSelection(event)" title="Зняти вибір">Скинути</button>
             </div>
             <div id="coL2" class="exlist"></div>
           </div>
-          <input type="hidden" id="fCo" value="">
         </div>
       </div>
       <div>
@@ -1099,12 +1108,12 @@ var DEMO = {
     { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com' }
   ],
   tasks: [
-    { id:'T-1001', title:'Підготувати квартальний звіт', desc:'Зібрати дані по відділах і оформити презентацію.', status:'В роботі', priority:'Важливий', deadline:'2026-07-15', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecName:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'2026-07-01', closedAt:'', type:'Задача' },
-    { id:'T-1002', title:'Оновити дизайн сайту задачника', desc:'Новий стиль інтерфейсу, шрифти, кольори.', status:'Нова', priority:'Критичний', deadline:'2026-07-20', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Демо Користувач', executors:['demo'], execNames:'Демо Користувач', execDepts:'Відділ маркетингу', coExec:'', coExecName:'', isAuthor:true, isExec:true, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:'Задача' },
-    { id:'T-1003', title:'Перевірка договору з постачальником', desc:'Юридична перевірка умов оплати.', status:'На перевірці', priority:'Середній', deadline:'2026-07-10', dept:'Відділ постачання', author:'ivanov', authorName:'Іван Петренко', authorDept:'Технологічний відділ', executor:'Олег Шевченко', executors:['shevch'], execNames:'Олег Шевченко', execDepts:'Відділ постачання', coExec:'demo', coExecName:'Демо Користувач', isAuthor:false, isExec:false, meetLink:'', revComment:'', startedAt:'2026-06-28', closedAt:'', type:'Задача' },
-    { id:'T-1004', title:'Нарахування премій за квартал', desc:'Розрахувати і затвердити список.', status:'На доопрацювання', priority:'Важливий', deadline:'2026-07-05', dept:'Відділ фінансового забезпечення та бухгалтерського обліку', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Марія Коваль', executors:['koval'], execNames:'Марія Коваль', execDepts:'Відділ фінансового забезпечення та бухгалтерського обліку', coExec:'', coExecName:'', isAuthor:true, isExec:false, meetLink:'', revComment:'Уточніть суми по трьох співробітниках', startedAt:'2026-06-20', closedAt:'', type:'Задача' },
-    { id:'T-1005', title:'Замовлення канцтоварів', desc:'Список канцтоварів для офісу на місяць.', status:'Виконано', priority:'Низький', deadline:'2026-06-30', dept:'Відділ постачання', author:'shevch', authorName:'Олег Шевченко', authorDept:'Відділ постачання', executor:'Олег Шевченко', executors:['shevch'], execNames:'Олег Шевченко', execDepts:'Відділ постачання', coExec:'', coExecName:'', isAuthor:false, isExec:false, meetLink:'', revComment:'', startedAt:'2026-06-25', closedAt:'2026-06-29', type:'Задача' },
-    { id:'T-1006', title:'Оновлення антивірусного ПЗ', desc:'Встановити оновлення на всі робочі станції.', status:'Скасовано', priority:'Середній', deadline:'2026-06-15', dept:'Технологічний відділ', author:'ivanov', authorName:'Іван Петренко', authorDept:'Технологічний відділ', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecName:'', isAuthor:false, isExec:false, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:'Задача' }
+    { id:'T-1001', title:'Підготувати квартальний звіт', desc:'Зібрати дані по відділах і оформити презентацію.', status:'В роботі', priority:'Важливий', deadline:'2026-07-15', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'2026-07-01', closedAt:'', type:'Задача' },
+    { id:'T-1002', title:'Оновити дизайн сайту задачника', desc:'Новий стиль інтерфейсу, шрифти, кольори.', status:'Нова', priority:'Критичний', deadline:'2026-07-20', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Демо Користувач', executors:['demo'], execNames:'Демо Користувач', execDepts:'Відділ маркетингу', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:true, isExec:true, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:'Задача' },
+    { id:'T-1003', title:'Перевірка договору з постачальником', desc:'Юридична перевірка умов оплати.', status:'На перевірці', priority:'Середній', deadline:'2026-07-10', dept:'Відділ постачання', author:'ivanov', authorName:'Іван Петренко', authorDept:'Технологічний відділ', executor:'Олег Шевченко', executors:['shevch'], execNames:'Олег Шевченко', execDepts:'Відділ постачання', coExec:'demo', coExecs:['demo'], coExecName:'Демо Користувач', coExecNames:'Демо Користувач', isAuthor:false, isExec:true, meetLink:'', revComment:'', startedAt:'2026-06-28', closedAt:'', type:'Задача' },
+    { id:'T-1004', title:'Нарахування премій за квартал', desc:'Розрахувати і затвердити список.', status:'На доопрацювання', priority:'Важливий', deadline:'2026-07-05', dept:'Відділ фінансового забезпечення та бухгалтерського обліку', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Марія Коваль', executors:['koval'], execNames:'Марія Коваль', execDepts:'Відділ фінансового забезпечення та бухгалтерського обліку', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:true, isExec:false, meetLink:'', revComment:'Уточніть суми по трьох співробітниках', startedAt:'2026-06-20', closedAt:'', type:'Задача' },
+    { id:'T-1005', title:'Замовлення канцтоварів', desc:'Список канцтоварів для офісу на місяць.', status:'Виконано', priority:'Низький', deadline:'2026-06-30', dept:'Відділ постачання', author:'shevch', authorName:'Олег Шевченко', authorDept:'Відділ постачання', executor:'Олег Шевченко', executors:['shevch'], execNames:'Олег Шевченко', execDepts:'Відділ постачання', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:false, isExec:false, meetLink:'', revComment:'', startedAt:'2026-06-25', closedAt:'2026-06-29', type:'Задача' },
+    { id:'T-1006', title:'Оновлення антивірусного ПЗ', desc:'Встановити оновлення на всі робочі станції.', status:'Скасовано', priority:'Середній', deadline:'2026-06-15', dept:'Технологічний відділ', author:'ivanov', authorName:'Іван Петренко', authorDept:'Технологічний відділ', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:false, isExec:false, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:'Задача' }
   ],
   info: [
     { id:'I-1', dept:'Відділ маркетингу', heading:'Брендбук компанії', category:'Загальне', content:'Основні кольори, шрифти та логотипи знаходяться у спільній папці Drive.', author:'demo' },
@@ -1155,24 +1164,36 @@ function _demoAPI(fn, params, onSuccess) {
         onSuccess({ ok:true, code:'123456' }); break;
       case 'createTask':
         var d=p[0]||{};
-        var exArr=(d.executors||[]).slice();
+        var exArr=(d.executors||[]).map(function(x){return String(x||'').toLowerCase().trim();}).filter(Boolean);
         var exNms=exArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
-        var coLg=d.coExec||'';
-        var coU=coLg?DEMO.users.find(function(x){return x.login===coLg;}):null;
-        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coLg, coExecName:coU?coU.name:coLg, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coLg===DEMO.me.login, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
+        var coArr=Array.isArray(d.coExecs)
+          ? d.coExecs.map(function(x){return String(x||'').toLowerCase().trim();}).filter(Boolean)
+          : (d.coExec ? String(d.coExec).split(',').map(function(x){return x.trim().toLowerCase();}).filter(Boolean) : []);
+        coArr=coArr.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && exArr.indexOf(x)===-1; });
+        var coNms=coArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
+        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
         DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id }); break;
       case 'editTask':
         var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
         if(t){
           Object.assign(t,data);
           if(Array.isArray(data.executors)){
-            t.execNames=data.executors.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
-            t.isExec=data.executors.indexOf(DEMO.me.login)!==-1||t.coExec===DEMO.me.login;
+            t.executors=data.executors.map(function(x){return String(x||'').toLowerCase().trim();}).filter(Boolean);
+            t.execNames=t.executors.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
           }
-          if(data.coExec!==undefined){
-            var cu=data.coExec?DEMO.users.find(function(x){return x.login===data.coExec;}):null;
-            t.coExecName=cu?cu.name:(data.coExec||'');
+          if(Array.isArray(data.coExecs) || data.coExec!==undefined){
+            var coArr2=Array.isArray(data.coExecs)
+              ? data.coExecs.map(function(x){return String(x||'').toLowerCase().trim();}).filter(Boolean)
+              : String(data.coExec||'').split(',').map(function(x){return x.trim().toLowerCase();}).filter(Boolean);
+            var curEx=(t.executors||[]).map(function(x){return String(x||'').toLowerCase().trim();});
+            coArr2=coArr2.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && curEx.indexOf(x)===-1; });
+            var coNms2=coArr2.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
+            t.coExecs=coArr2;
+            t.coExec=coArr2[0]||'';
+            t.coExecName=coNms2;
+            t.coExecNames=coNms2;
           }
+          t.isExec=(t.executors||[]).indexOf(DEMO.me.login)!==-1||_taskCoExecs(t).indexOf(DEMO.me.login)!==-1;
         }
         onSuccess({ ok:true }); break;
       case 'deleteTask':
@@ -1373,7 +1394,7 @@ var SLAB = {'Нова':'Нова','В роботі':'В роботі','На пе
 var me=null, rawUsers=[], allTasks=[], infoRecs=[], planSlots=[], statTasksAll=[];
 var execTasks=[], mineTasks=[];
 var execFilter = { mine:'', all:'' };
-var selExecs=[], editTId=null, editUId=null, editIId=null;
+var selExecs=[], selCoExecs=[], editTId=null, editUId=null, editIId=null;
 var revId='', commId='', curDetId='', filesId='', infoFilesId='';
 var taskDataReady=false;
 var tasksLoadState='loading';  // 'loading' | 'loaded' | 'error'
@@ -1555,7 +1576,7 @@ function logout() {
   _statusBusy={}; _taskSavePending=0; _taskSaveSeq++; _revBusy=false;
   barOff();
   if (activeTaskBatch) { activeTaskBatch.stopped=true; activeTaskBatch=null; }
-  selExecs=[]; filesId=''; selInfoFile=null; selectedTaskFiles=[]; uploadingTaskFiles=false;
+  selExecs=[]; selCoExecs=[]; filesId=''; selInfoFile=null; selectedTaskFiles=[]; uploadingTaskFiles=false;
   if (autoT) clearInterval(autoT);
   _syncTgUI(false);
   var cb = document.getElementById('tgCB'); if (cb) cb.style.display='none';
@@ -1841,11 +1862,65 @@ function refresh() {
     .getAppData(me.login);
 }
 
+function _taskCoExecs(t) {
+  if (!t) return [];
+  if (Array.isArray(t.coExecs)) {
+    return t.coExecs.map(function(x){ return String(x||'').toLowerCase().trim(); }).filter(Boolean);
+  }
+  if (!t.coExec) return [];
+  var s = String(t.coExec).trim();
+  if (!s || s === '[]' || s === 'null' || s === 'undefined') return [];
+  try {
+    var a = JSON.parse(s);
+    if (Array.isArray(a)) return a.map(function(x){ return String(x||'').toLowerCase().trim(); }).filter(Boolean);
+  } catch(_) {}
+  return s.split(',').map(function(x){ return x.trim().toLowerCase(); }).filter(Boolean);
+}
+
+function _taskCoExecNames(t) {
+  if (!t) return '';
+  var nm = String(t.coExecNames || t.coExecName || '').trim();
+  if (nm) return nm;
+  var lgs = _taskCoExecs(t);
+  return lgs.length ? lgs.map(_execName).join(', ') : '';
+}
+
+function _taskCoExecLabel(t) {
+  var cnt = _taskCoExecs(t).length;
+  if (!cnt) {
+    var nm = _taskCoExecNames(t);
+    if (nm && nm.indexOf(',') !== -1) cnt = 2;
+    else if (nm) cnt = 1;
+  }
+  return cnt > 1 ? 'суміжні' : 'суміжний';
+}
+
+function _taskExecSummary(t) {
+  var exStr = t.execNames || (t.executors && t.executors[0]) || '—';
+  var coNames = _taskCoExecNames(t);
+  if (coNames) exStr += ' + ' + coNames + ' (' + _taskCoExecLabel(t) + ')';
+  return exStr;
+}
+
+function _taskExecHtml(t, asDet) {
+  var suffix = asDet && t.execDepts ? ' (🏢 ' + t.execDepts + ')' : '';
+  var main = '<span class="tc-main">' + h((t.execNames || (t.executors && t.executors[0]) || '—') + suffix) + '</span>';
+  var coNames = _taskCoExecNames(t);
+  if (!coNames) return asDet ? main : '<span class="tc-ex">' + main + '</span>';
+  var lbl = _taskCoExecLabel(t);
+  if (asDet) {
+    var detLbl = lbl.charAt(0).toUpperCase() + lbl.slice(1);
+    return main + '<span class="det-co"><span class="tc-co-lbl">' + h(detLbl) + ':</span> ' + h(coNames) + '</span>';
+  }
+  return '<span class="tc-ex">' + main +
+    '<span class="tc-co"><span class="tc-co-lbl">· ' + h(lbl) + ':</span> ' + h(coNames) + '</span></span>';
+}
+
 function buildViews() {
   var ml = me.login.toLowerCase().trim();
   // МОЇ — де я виконавець або суміжний (ВСІ статуси — повна історія)
   execTasks = allTasks.filter(function(t){
-    return t.isExec===true || t.executors.indexOf(ml)!==-1 || t.coExec===ml;
+    return t.isExec===true || t.executors.indexOf(ml)!==-1 || _taskCoExecs(t).indexOf(ml)!==-1;
   });
   // Я ПОСТАВИВ — де я автор (включаємо всі, в тому числі де я і автор і виконавець)
   mineTasks = allTasks.filter(function(t){
@@ -2056,7 +2131,7 @@ function renderAll() {
   var fe=_execFilterLogin('all');
   if (renderTaskLoadState(list, empty)) return;
   var tasks=allTasks.filter(function(t) {
-    if (me.role==='Керівник' && t.dept!==me.dept && t.executors.indexOf(ml)===-1 && t.author!==ml) return false;
+    if (me.role==='Керівник' && t.dept!==me.dept && t.executors.indexOf(ml)===-1 && _taskCoExecs(t).indexOf(ml)===-1 && t.author!==ml) return false;
     if (fs && t.status!==fs) return false;
     if (fd && t.dept!==fd) return false;
     if (!_taskMatchesExecFilter(t, fe)) return false;
@@ -2083,7 +2158,7 @@ function renderArch() {
   var tasks=allTasks.filter(function(t) {
     if (t.title==='title' || t.id==='id') return false; // службові рядки
     if (!['Виконано','Скасовано'].includes(t.status)) return false;
-    if (me.role==='Керівник' && t.dept!==me.dept && t.executors.indexOf(ml)===-1 && t.author!==ml) return false;
+    if (me.role==='Керівник' && t.dept!==me.dept && t.executors.indexOf(ml)===-1 && _taskCoExecs(t).indexOf(ml)===-1 && t.author!==ml) return false;
     if (fs && t.status!==fs) return false;
     if (q && t.title.toLowerCase().indexOf(q)===-1 && t.id.toLowerCase().indexOf(q)===-1) return false;
     return true;
@@ -2105,7 +2180,7 @@ function mkCard(t, idx, mode) {
   div.style.animationDelay=(idx*0.04)+'s';
   var isOv=isDeadlineOverdue(t.deadline, t.status);
   var ml=me.login.toLowerCase().trim();
-  var isEx=t.executors.indexOf(ml)!==-1||t.coExec===ml||t.isExec;
+  var isEx=t.executors.indexOf(ml)!==-1||_taskCoExecs(t).indexOf(ml)!==-1||t.isExec;
   var isMgr=RMGR.includes(me.role);
   var isAuth=t.author===ml||t.isAuthor;
 
@@ -2189,7 +2264,7 @@ function mkMineCard(t, idx) {
     '</div>' +
     (t.revComment?'<div class="rvb"><div class="rvbl">Попередній коментар</div><div class="rvbt">'+h(t.revComment.substring(0,120))+'</div></div>':'') +
     '<div class="tcm">' +
-      '<span><b>'+h((t.execNames||(t.executors[0]||'—')) + (t.coExecName ? ' + '+t.coExecName+' (суміжний)' : ''))+'</b></span>' +
+      _taskExecHtml(t) +
       '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
     '</div>' +
@@ -2217,8 +2292,8 @@ function mkAllCard(t, idx) {
         '<div class="tcid">'+h(t.id)+' · '+h(t.type)+'</div>' +
         '<div style="font-size:12px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px;">'+h(t.title)+'</div>' +
         '<div class="tcm">' +
-          '<span>'+h((t.execNames||(t.executors[0]||'—')) + (t.coExecName ? ' + '+t.coExecName+' (суміжний)' : ''))+'</span>' +
-          '<span>'+h(t.authorName||t.author)+'</span>' +
+          _taskExecHtml(t) +
+          '<span class="tc-au">від '+h(t.authorName||t.author)+'</span>' +
           '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
           (t.closedAt?'<span style="color:var(--gr);">'+h(fmtDate(t.closedAt))+'</span>':'') +
         '</div>' +
@@ -2248,7 +2323,7 @@ function openDet(tid, fromUrl) {
   // відкриття за посиланням з URL не пише ще один запис.
   if (!fromUrl) updateTaskUrl(tid, false);
   var ml=me.login.toLowerCase().trim();
-  var isEx=t.executors.indexOf(ml)!==-1||t.coExec===ml||t.isExec;
+  var isEx=t.executors.indexOf(ml)!==-1||_taskCoExecs(t).indexOf(ml)!==-1||t.isExec;
   var isMgr=RMGR.includes(me.role);
   var isAuth=t.author===ml||t.isAuthor;
 
@@ -2261,10 +2336,7 @@ function openDet(tid, fromUrl) {
   var isOvDet=isDeadlineOverdue(t.deadline, t.status);
   dlEl.textContent=fmtDeadline(t.deadline);
   dlEl.style.color=isOvDet?'var(--rd)':'var(--tx)';
-  var exStr=t.execNames||(t.executors[0]||'—');
-  if (t.coExecName) exStr+=' + '+t.coExecName+' (суміжний)';
-  if (t.execDepts) exStr+=' (🏢 '+t.execDepts+')';
-  document.getElementById('dEx').textContent=exStr;
+  document.getElementById('dEx').innerHTML=_taskExecHtml(t, true);
   document.getElementById('dAu').textContent=(t.authorName||t.author)+(t.authorDept?' · 🏢 '+t.authorDept:'');
 
   var de=document.getElementById('dDe');
@@ -2542,12 +2614,12 @@ function _execFilterLogin(kind) {
   return String((execFilter && execFilter[kind]) || '').toLowerCase().trim();
 }
 
-// Задача проходить фільтр, якщо обраний логін є серед executors або coExec
+// Задача проходить фільтр, якщо обраний логін є серед executors або coExecs
 function _taskMatchesExecFilter(t, login) {
   if (!login) return true;
   var execs = (t.executors || []).map(function(x) { return String(x).toLowerCase().trim(); });
   if (execs.indexOf(login) !== -1) return true;
-  return String(t.coExec || '').toLowerCase().trim() === login;
+  return _taskCoExecs(t).indexOf(login) !== -1;
 }
 
 // Опції з ПОВНОГО набору задач вкладки (не з відфільтрованого)
@@ -2557,8 +2629,7 @@ function _execFilterOptions(kind) {
   var seen = {}, out = [];
   (src || []).forEach(function(t) {
     if (t.title==='title' || t.id==='id') return; // службові рядки
-    var lgs = (t.executors || []).slice();
-    if (t.coExec) lgs.push(t.coExec);
+    var lgs = (t.executors || []).concat(_taskCoExecs(t));
     lgs.forEach(function(lg) {
       var key = String(lg || '').toLowerCase().trim();
       if (!key || seen[key]) return;
@@ -2761,10 +2832,10 @@ function _openTaskFormUI() {
   document.getElementById('fTi').value=''; document.getElementById('fDe').value='';
   document.getElementById('fTy').value='Операційна'; document.getElementById('fPr').value='Середній';
   document.getElementById('fDp').value='';
-  document.getElementById('fDl').value=''; document.getElementById('fCo').value='';
+  document.getElementById('fDl').value='';
   syncDeadlineDisp();
   document.getElementById('fStRow').style.display='none';
-  selExecs=[];
+  selExecs=[]; selCoExecs=[];
   closeExDrop(); closeCoDrop();
   fillExL(false);
   openM('mTask');
@@ -2789,8 +2860,8 @@ function openEdit(tid) {
   document.getElementById('fStRow').style.display=''; document.getElementById('fSt').value=t.status;
   document.getElementById('fDl').value=deadlineToInput(t.deadline);
   syncDeadlineDisp();
-  document.getElementById('fCo').value=String(t.coExec||'').toLowerCase().trim();
   selExecs=(t.executors||[]).map(function(x){return String(x).toLowerCase().trim();}).filter(Boolean);
+  selCoExecs=_taskCoExecs(t).filter(function(l){return selExecs.indexOf(l)===-1;});
   closeExDrop(); closeCoDrop();
   fillExL(true);
   openM('mTask');
@@ -2839,29 +2910,28 @@ function fillExL(keepSelectedCrossDept) {
       var lg = String(r[0]).toLowerCase().trim();
       var nmTxt = String(r[1] || lg).trim();
       var dpTxt = String(r[2] || '').trim();
+      var isCo = selCoExecs.indexOf(lg) !== -1;
       var it = document.createElement('label');
-      it.className = 'exi' + (selExecs.indexOf(lg) !== -1 ? ' on' : '');
+      it.className = 'exi' + (selExecs.indexOf(lg) !== -1 ? ' on' : '') + (isCo ? ' dis' : '');
       it.setAttribute('data-name', nmTxt);
       it.setAttribute('data-login', lg);
       var ck = document.createElement('input');
-      ck.type = 'checkbox'; ck.value = lg; ck.checked = selExecs.indexOf(lg) !== -1;
+      ck.type = 'checkbox'; ck.value = lg; ck.checked = selExecs.indexOf(lg) !== -1; ck.disabled = isCo;
       ck.onchange = function() {
         if (ck.checked) {
           if (selExecs.indexOf(lg) === -1) selExecs.push(lg);
-          it.classList.add('on');
-          var coInp = document.getElementById('fCo');
-          if (coInp && coInp.value === lg) coInp.value = '';
         } else {
           selExecs = selExecs.filter(function(x) { return x !== lg; });
-          it.classList.remove('on');
         }
+        it.classList.toggle('on', ck.checked);
         updExD();
-        _renderCoList(allUsers, dept);
+        _syncListDisabled('coL2', selExecs);
       };
       var nm = document.createElement('span'); nm.className = 'exin'; nm.textContent = nmTxt;
+      var bg = document.createElement('span'); bg.className = 'exib'; bg.textContent = 'Суміжний';
       var dp = document.createElement('span'); dp.className = 'exid';
       dp.textContent = (!dept || dpTxt !== dept) ? (dpTxt || 'Без відділу') : '';
-      it.appendChild(ck); it.appendChild(nm);
+      it.appendChild(ck); it.appendChild(nm); it.appendChild(bg);
       if (dp.textContent) it.appendChild(dp);
       frag.appendChild(it);
     });
@@ -2880,17 +2950,20 @@ function fillExL(keepSelectedCrossDept) {
   if (curQ) filtExDrop(curQ);
 }
 
+function _syncListDisabled(containerId, blockedArr) {
+  var list = document.getElementById(containerId); if (!list) return;
+  list.querySelectorAll('.exi').forEach(function(it) {
+    var lg = it.getAttribute('data-login');
+    var dis = blockedArr.indexOf(lg) !== -1;
+    it.classList.toggle('dis', dis);
+    var ck = it.querySelector('input[type="checkbox"]');
+    if (ck) ck.disabled = dis;
+  });
+}
+
 function _renderCoList(allUsers, dept) {
   var coList = document.getElementById('coL2'); if (!coList) return;
-  var curCo = String(document.getElementById('fCo').value || '').toLowerCase().trim();
   var coFrag = document.createDocumentFragment();
-
-  var noneRow = document.createElement('div');
-  noneRow.className = 'exi' + (!curCo ? ' on' : '');
-  noneRow.setAttribute('data-none', '1');
-  noneRow.innerHTML = '<span class="exin" style="color:var(--tx2);">— Не призначати —</span>';
-  noneRow.onclick = function() { selectCoExec(''); };
-  coFrag.appendChild(noneRow);
 
   var sortedCo = allUsers.slice().sort(function(a, b) {
     var aD = dept && String(a[2] || '').trim() === dept;
@@ -2900,26 +2973,44 @@ function _renderCoList(allUsers, dept) {
     return String(a[1] || '').localeCompare(String(b[1] || ''), 'uk');
   });
 
-  sortedCo.forEach(function(r) {
-    var lg = String(r[0]).toLowerCase().trim();
-    var nmTxt = String(r[1] || lg).trim();
-    var dpTxt = String(r[2] || '').trim();
-    var isMainExec = selExecs.indexOf(lg) !== -1;
-    var row = document.createElement('div');
-    row.className = 'exi' + (curCo === lg ? ' on' : '') + (isMainExec ? ' dis' : '');
-    row.setAttribute('data-name', nmTxt);
-    row.setAttribute('data-login', lg);
-    var nm = document.createElement('span'); nm.className = 'exin';
-    nm.textContent = nmTxt + (dept && dpTxt === dept ? ' ✓' : '');
-    var dp = document.createElement('span'); dp.className = 'exid';
-    dp.textContent = isMainExec ? 'Вже обрано' : (dpTxt || '');
-    row.appendChild(nm);
-    if (dp.textContent) row.appendChild(dp);
-    if (!isMainExec) {
-      row.onclick = function() { selectCoExec(lg); };
-    }
-    coFrag.appendChild(row);
-  });
+  if (!sortedCo.length) {
+    var emp = document.createElement('div');
+    emp.className = 'exempty';
+    emp.textContent = 'Список співробітників порожній';
+    coFrag.appendChild(emp);
+  } else {
+    sortedCo.forEach(function(r) {
+      var lg = String(r[0]).toLowerCase().trim();
+      var nmTxt = String(r[1] || lg).trim();
+      var dpTxt = String(r[2] || '').trim();
+      var isMainExec = selExecs.indexOf(lg) !== -1;
+      var isCoSel = selCoExecs.indexOf(lg) !== -1;
+      var row = document.createElement('label');
+      row.className = 'exi' + (isCoSel ? ' on' : '') + (isMainExec ? ' dis' : '');
+      row.setAttribute('data-name', nmTxt);
+      row.setAttribute('data-login', lg);
+      var ck = document.createElement('input');
+      ck.type = 'checkbox'; ck.value = lg; ck.checked = isCoSel; ck.disabled = isMainExec;
+      ck.onchange = function() {
+        if (ck.checked) {
+          if (selCoExecs.indexOf(lg) === -1) selCoExecs.push(lg);
+        } else {
+          selCoExecs = selCoExecs.filter(function(x) { return x !== lg; });
+        }
+        row.classList.toggle('on', ck.checked);
+        updCoD();
+        _syncListDisabled('exL2', selCoExecs);
+      };
+      var nm = document.createElement('span'); nm.className = 'exin';
+      nm.textContent = nmTxt + (dept && dpTxt === dept ? ' ✓' : '');
+      var bg = document.createElement('span'); bg.className = 'exib'; bg.textContent = 'Виконавець';
+      var dp = document.createElement('span'); dp.className = 'exid';
+      dp.textContent = dpTxt || '';
+      row.appendChild(ck); row.appendChild(nm); row.appendChild(bg);
+      if (dp.textContent) row.appendChild(dp);
+      coFrag.appendChild(row);
+    });
+  }
 
   var coEmpty = document.createElement('div');
   coEmpty.id = 'coSrchEmpty';
@@ -2935,22 +3026,21 @@ function _renderCoList(allUsers, dept) {
   if (curCoQ) filtCoDrop(curCoQ);
 }
 
-function selectCoExec(lg) {
-  var inp = document.getElementById('fCo'); if (inp) inp.value = lg || '';
-  updCoD();
-  closeCoDrop();
-  var dept = String(document.getElementById('fDp').value || '').trim();
-  _renderCoList(_validUsers(), dept);
+function _updUserSelDisplay(boxId, txtId, clrId, arr, placeholder) {
+  var d = document.getElementById(boxId), sp = document.getElementById(txtId), sClr = document.getElementById(clrId);
+  if (!d || !sp) return;
+  if (sClr) sClr.style.display = arr.length ? '' : 'none';
+  if (!arr.length) { sp.textContent = placeholder; d.classList.remove('hv'); return; }
+  var valid = _validUsers();
+  var ns = arr.map(function(lg) {
+    var r = valid.find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
+    return r ? String(r[1]).trim() : lg;
+  });
+  sp.textContent = ns.join(', '); d.classList.add('hv');
 }
 
 function updCoD() {
-  var d = document.getElementById('coD'), sp = document.getElementById('coTxt'), inp = document.getElementById('fCo');
-  if (!d || !sp || !inp) return;
-  var lg = String(inp.value || '').toLowerCase().trim();
-  if (!lg) { sp.textContent = '— Не призначати —'; d.classList.remove('hv'); return; }
-  var r = _validUsers().find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
-  sp.textContent = r ? String(r[1]).trim() : lg;
-  d.classList.add('hv');
+  _updUserSelDisplay('coD', 'coTxt', 'coSelClr', selCoExecs, '— Не призначати —');
 }
 
 function closeExDrop() {
@@ -3046,6 +3136,19 @@ function clearCoSearch(ev) {
   var inp = document.getElementById('coSrch');
   if (inp) { inp.value = ''; filtCoDrop(''); inp.focus(); }
 }
+function clearCoSelection(ev) {
+  if (ev) ev.stopPropagation();
+  selCoExecs = [];
+  var list = document.getElementById('coL2');
+  if (list) {
+    list.querySelectorAll('.exi').forEach(function(it) { it.classList.remove('on'); });
+    list.querySelectorAll('input[type="checkbox"]').forEach(function(ck) { ck.checked = false; });
+  }
+  _syncListDisabled('exL2', selCoExecs);
+  updCoD();
+  var inp = document.getElementById('coSrch');
+  if (inp && window.innerWidth > 768) inp.focus();
+}
 function filtCoDrop(q) {
   var list = document.getElementById('coL2'); if (!list) return;
   var qt = String(q || '').trim();
@@ -3053,10 +3156,6 @@ function filtCoDrop(q) {
   if (clr) clr.style.display = qt ? '' : 'none';
   var shown = 0;
   list.querySelectorAll('.exi').forEach(function(it) {
-    if (it.getAttribute('data-none') === '1') {
-      it.style.display = qt ? 'none' : '';
-      return;
-    }
     var ok = _matchUserQuery(it.getAttribute('data-name'), it.getAttribute('data-login'), qt);
     it.style.display = ok ? '' : 'none';
     if (ok) shown++;
@@ -3066,16 +3165,7 @@ function filtCoDrop(q) {
 }
 
 function updExD() {
-  var d = document.getElementById('exD'), sp = document.getElementById('exTxt'), sClr = document.getElementById('exSelClr');
-  if (!d || !sp) return;
-  if (sClr) sClr.style.display = selExecs.length ? '' : 'none';
-  if (!selExecs.length) { sp.textContent = 'Оберіть виконавців або пошук за прізвищем...'; d.classList.remove('hv'); return; }
-  var valid = _validUsers();
-  var ns = selExecs.map(function(lg) {
-    var r = valid.find(function(u) { return String(u[0]).toLowerCase().trim() === lg; });
-    return r ? String(r[1]).trim() : lg;
-  });
-  sp.textContent = ns.join(', '); d.classList.add('hv');
+  _updUserSelDisplay('exD', 'exTxt', 'exSelClr', selExecs, 'Оберіть виконавців або пошук за прізвищем...');
 }
 function submitTask() {
   if (_taskSavePending) return;  // захист від подвійного кліку
@@ -3089,7 +3179,7 @@ function submitTask() {
     if (firstExec) deptVal = String(firstExec[2]||'').trim();
   }
   var dlVal=deadlineToInput(document.getElementById('fDl').value);
-  var data={title:ti,desc:document.getElementById('fDe').value.trim(),type:document.getElementById('fTy').value,priority:document.getElementById('fPr').value,dept:deptVal,executors:selExecs,coExec:document.getElementById('fCo').value,deadline:dlVal};
+  var data={title:ti,desc:document.getElementById('fDe').value.trim(),type:document.getElementById('fTy').value,priority:document.getElementById('fPr').value,dept:deptVal,executors:selExecs,coExec:selCoExecs.join(','),coExecs:selCoExecs,deadline:dlVal};
   // Кожне збереження має власний токен: застарілі колбеки не чіпають новий стан
   var token = ++_taskSaveSeq;
   _taskSavePending = token;
@@ -3530,6 +3620,7 @@ function filterStatTasks() {
     if (!q) return true;
     return String(t.title||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.executor||'').toLowerCase().indexOf(q)!==-1 ||
+           String(t.coExecNames||t.coExec||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.authorName||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.desc||'').toLowerCase().indexOf(q)!==-1 ||
            String(t.id||'').toLowerCase().indexOf(q)!==-1;
@@ -3546,7 +3637,8 @@ function statDetailHtml(t) {
   if (t.type)     g+=it('Тип',h(t.type));
   if (t.dept)     g+=it('Відділ',h(t.dept));
   g+=it('Виконавець',h(t.executor||'—'));
-  if (t.coExec)   g+=it('Суміжний виконавець',h(t.coExec));
+  var coLbl=_taskCoExecNames(t)||String(t.coExec||'').trim();
+  if (coLbl)      g+=it(_taskCoExecLabel(t)==='суміжні'?'Суміжні виконавці':'Суміжний виконавець',h(coLbl));
   g+=it('Постановник',h(t.authorName||'—'));
   g+=it('Дедлайн','<span'+(ov?' class="st-ov"':'')+'>'+h(fmtDeadline(t.deadline))+'</span>');
   if (t.startedAt) g+=it('Взято в роботу',h(fmtDate(t.startedAt)));

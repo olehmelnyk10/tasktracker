@@ -866,7 +866,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
         <div class="card" style="overflow-x:auto;">
           <table class="tbl">
             <thead><tr>
-              <th>ПІБ</th><th>Логін</th><th>Відділ</th><th>Роль</th><th>Email</th><th style="text-align:center;">Дії</th>
+              <th>ПІБ</th><th>Логін</th><th>Відділ</th><th>Роль</th><th>Email</th><th>Статус</th><th style="text-align:center;">Дії</th>
             </tr></thead>
             <tbody id="usrList"></tbody>
           </table>
@@ -1088,6 +1088,28 @@ body.light .st-det .st-wt{color:#5b21b6;}
   </div>
 </div>
 
+<!-- Деактивація працівника -->
+<div id="mDeactUser" class="ovl" style="display:none;">
+  <div class="mdl su" style="max-width:440px;">
+    <div class="mhdr"><div class="mttl">Деактивація працівника</div><button class="mcl" onclick="closeM('mDeactUser')">×</button></div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <div id="duInfo" style="font-size:12px;color:var(--tx);line-height:1.5;"></div>
+      <div id="duTasksBox" style="background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:10px;display:none;">
+        <div id="duTasksCnt" style="font-size:11px;font-weight:700;color:var(--am);margin-bottom:6px;"></div>
+        <div id="duTasksList" style="font-size:11px;color:var(--tx2);max-height:110px;overflow-y:auto;margin-bottom:8px;line-height:1.45;"></div>
+        <label class="lbl">Передати задачі кому</label>
+        <select id="duTransfer" class="inp"></select>
+        <div style="font-size:10px;color:var(--tx3);margin-top:5px;">Завершені та скасовані задачі залишаться в історії без змін.</div>
+      </div>
+      <input type="hidden" id="duLogin">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px;">
+        <button class="btn bgh" onclick="closeM('mDeactUser')">Скасувати</button>
+        <button class="btn brd" onclick="confirmDeactivateUser()">Деактивувати</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- База знань — редактор -->
 <div id="mInfo" class="ovl" style="display:none;">
   <div class="mdl su">
@@ -1225,7 +1247,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'getAppData':
         onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
       case 'getRawUsers':
-        var rows=[['h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email];}));
+        var rows=[['h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':''];}));
         onSuccess({ rows: rows }); break;
       case 'getAnalytics':
         var dDept=p[1]||'', dEmp=(p[3]||'').toLowerCase().trim(), dFrom=p[4]||'', dTo=p[5]||'';
@@ -1240,14 +1262,14 @@ function _demoAPI(fn, params, onSuccess) {
         var dOnTime=dDone.filter(function(t){return t.deadline&&t.closedAt&&t.closedAt.substring(0,10)<=t.deadline.substring(0,10);}).length;
         var dKpi=dDone.length?Math.round((dOnTime/dDone.length)*100):0;
         onSuccess({ ok:true,
-          employees: DEMO.users.map(function(u){ return { login:u.login, name:u.name, dept:u.dept, active:true }; }),
+          employees: DEMO.users.map(function(u){ return { login:u.login, name:u.name, dept:u.dept, active:u.active!==false }; }),
           stats:{ total:dTasks.length, done:dDone.length, overdue:dTasks.filter(function(t){return isDeadlineOverdue(t.deadline,t.status)&&t.status!=='Очікує';}).length, revision:dTasks.filter(function(t){return t.status==='На доопрацювання';}).length, waiting:dTasks.filter(function(t){return t.status==='Очікує';}).length, kpi:dKpi },
           taskList: dTasks,
           byExec: { 'Іван Петренко':2, 'Марія Коваль':1, 'Олег Шевченко':2, 'Демо Користувач':1 },
           byDept: { 'Відділ маркетингу':{total:2,done:0,inWork:1,overdue:0}, 'Технологічний відділ':{total:2,done:0,inWork:0,overdue:0}, 'Відділ постачання':{total:2,done:1,inWork:0,overdue:0}, 'Відділ фінансового забезпечення та бухгалтерського обліку':{total:1,done:0,inWork:0,overdue:1} }
         }); break;
       case 'getWorkloadForDate':
-        onSuccess({ ok:true, data: DEMO.users.map(function(u,i){ return { login:u.login, name:u.name, dept:u.dept, role:u.role, status:['На роботі','Зайнятий','Вільний','Відпустка'][i%4], startTime:'09:00', endTime:'18:00', activeTasks:i, note: i===1?'На нараді до 12:00':'' }; }) }); break;
+        onSuccess({ ok:true, data: DEMO.users.filter(function(u){return u.active!==false;}).map(function(u,i){ return { login:u.login, name:u.name, dept:u.dept, role:u.role, status:['На роботі','Зайнятий','Вільний','Відпустка'][i%4], startTime:'09:00', endTime:'18:00', activeTasks:i, note: i===1?'На нараді до 12:00':'' }; }) }); break;
       case 'getInfoRecords':
         onSuccess({ ok:true, records: DEMO.info }); break;
       case 'getAnnouncements':
@@ -1320,7 +1342,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'deleteAnnouncement':
         DEMO.ann = DEMO.ann.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'addUser':
-        var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||''}); onSuccess({ ok:true }); break;
+        var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||'',active:true}); onSuccess({ ok:true }); break;
       case 'updateUser':
         var uOl=String(p[0]||'').toLowerCase().trim(), uD=p[1]||{};
         var uNl=(uD.login!==undefined)?String(uD.login||'').toLowerCase().trim():uOl;
@@ -1334,7 +1356,28 @@ function _demoAPI(fn, params, onSuccess) {
         Object.assign(ou,uD,{login:uNl});
         onSuccess({ ok:true, renamedFrom:uOl, renamedTo:uNl }); break;
       case 'deleteUser':
+        var delCl=String(p[0]||'').toLowerCase().trim();
+        var hasDemoTasks=DEMO.tasks.some(function(t){ return t.author===delCl || (t.executors||[]).indexOf(delCl)!==-1 || _taskCoExecs(t).indexOf(delCl)!==-1; });
+        if (hasDemoTasks) { onSuccess({ ok:false, err:'Неможливо видалити: у працівника є задачі в історії. Використовуйте деактивацію.' }); break; }
         DEMO.users = DEMO.users.filter(function(x){return x.login!==p[0];}); onSuccess({ ok:true }); break;
+      case 'deactivateUser':
+        var dCl=String(p[0]||'').toLowerCase().trim(), dTo=String(p[1]||'').toLowerCase().trim(), dCnt=0;
+        var du=DEMO.users.find(function(x){return x.login===dCl;});
+        if (du) du.active=false;
+        if (dTo) {
+          DEMO.tasks.forEach(function(t){
+            if (t.status==='Виконано'||t.status==='Скасовано') return;
+            var ex=(t.executors||[]).slice(), co=_taskCoExecs(t).slice();
+            var inE=ex.indexOf(dCl)!==-1, inC=co.indexOf(dCl)!==-1;
+            if (!inE && !inC) return;
+            if (inE) { ex=ex.filter(function(x){return x!==dCl;}); if(ex.indexOf(dTo)===-1) ex.push(dTo); co=co.filter(function(x){return x!==dTo;}); }
+            if (inC) { co=co.filter(function(x){return x!==dCl;}); if(ex.indexOf(dTo)===-1 && co.indexOf(dTo)===-1) co.push(dTo); }
+            t.executors=ex; t.coExecs=co; t.coExec=co[0]||''; dCnt++;
+          });
+        }
+        onSuccess({ ok:true, transferred:dCnt }); break;
+      case 'reactivateUser':
+        var ru=DEMO.users.find(function(x){return x.login===p[0];}); if(ru) ru.active=true; onSuccess({ ok:true }); break;
       default:
         // Будь-яка інша дія (коментарі, файли, план дня тощо) — просто "успіх" без збереження
         onSuccess({ ok:true });
@@ -1438,6 +1481,8 @@ function _argsToParams(fn, args) {
     'addUser':            { data:a[0], caller:a[1] },
     'updateUser':         { oldLogin:a[0], data:a[1], caller:a[2] },
     'deleteUser':         { login:a[0], caller:a[1] },
+    'deactivateUser':     { login:a[0], transferTo:a[1]||'', caller:a[2] },
+    'reactivateUser':     { login:a[0], caller:a[1] },
     'generateTgCode':     { caller:a[0] },
     'getTgBotName':       {},
     'getNotifPrefs':      { caller:a[0] },
@@ -1922,14 +1967,20 @@ function startAutoRefresh() {
     google.script.run
       .withSuccessHandler(function(r) {
         if (seq!==sessionSeq || !me) return;
-        if (!r||!r.ok) return;
+        if (!r||!r.ok) {
+          if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) {
+            toast(r.err, 'err');
+            logout();
+          }
+          return;
+        }
         allTasks = r.tasks||[];
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
         if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
         if (r.users && r.users.length) {
-          rawUsers = [['h','h','h','h','h','h']].concat(r.users.map(function(u){
-            return [u.login,u.name,u.dept,u.role,'',u.email||''];
+          rawUsers = [['h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
+            return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':''];
           }));
           try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
         }
@@ -1955,6 +2006,11 @@ function refresh() {
       if (seq!==sessionSeq || !me) return;
       barOff();
       if (!r||!r.ok) {
+        if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) {
+          toast(r.err, 'err');
+          logout();
+          return;
+        }
         if (!taskDataReady) { tasksLoadState='error'; buildViews(); }
         toast((r&&r.err)||'Помилка завантаження','err'); return;
       }
@@ -1963,8 +2019,8 @@ function refresh() {
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
       if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
       if (r.users && r.users.length) {
-        rawUsers = [['h','h','h','h','h','h']].concat(r.users.map(function(u){
-          return [u.login,u.name,u.dept,u.role,'',u.email||''];
+        rawUsers = [['h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
+          return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':''];
         }));
         try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
       }
@@ -2743,6 +2799,14 @@ function _validUsers() {
   });
 }
 
+function _isUserRowActive(r) {
+  return String((r && r[8]) || '').toLowerCase().trim() !== 'деактивований';
+}
+
+function _activeUsers() {
+  return _validUsers().filter(_isUserRowActive);
+}
+
 function _ensureDeptOptions() {
   var sel = document.getElementById('fDp'); if (!sel) return;
   var existing = {};
@@ -2796,10 +2860,17 @@ function _taskMatchesExecFilter(t, login) {
   return _taskCoExecs(t).indexOf(login) !== -1;
 }
 
+function _isLoginActive(lg) {
+  var key = String(lg || '').toLowerCase().trim();
+  var r = _validUsers().find(function(u) { return String(u[0]).toLowerCase().trim() === key; });
+  return !r || _isUserRowActive(r);
+}
+
 // Опції з ПОВНОГО набору задач вкладки (не з відфільтрованого)
 function _execFilterOptions(kind) {
   var cfg = _execFilterCfg[kind]; if (!cfg) return [];
   var src = cfg.src === 'mineTasks' ? mineTasks : allTasks;
+  var curSel = _execFilterLogin(kind);
   var seen = {}, out = [];
   (src || []).forEach(function(t) {
     if (t.title==='title' || t.id==='id') return; // службові рядки
@@ -2807,6 +2878,7 @@ function _execFilterOptions(kind) {
     lgs.forEach(function(lg) {
       var key = String(lg || '').toLowerCase().trim();
       if (!key || seen[key]) return;
+      if (key !== curSel && !_isLoginActive(key)) return;
       seen[key] = true;
       out.push({ login: key, name: _execName(key) });
     });
@@ -3060,7 +3132,7 @@ function fillExL(keepSelectedCrossDept) {
   var list = document.getElementById('exL2'), coList = document.getElementById('coL2');
   if (!list) return;
 
-  var allUsers = _validUsers().slice();
+  var allUsers = _activeUsers().slice();
   allUsers.sort(function(a, b) {
     return String(a[1] || '').localeCompare(String(b[1] || ''), 'uk');
   });
@@ -3272,7 +3344,7 @@ function filtExDrop(q) {
   if (emp) {
     if (rows.length > 0 && shown === 0 && qt) {
       var dept = String(document.getElementById('fDp').value || '').trim();
-      var globalHits = dept ? _validUsers().filter(function(r) { return _matchUserQuery(r[1], r[0], qt); }).length : 0;
+      var globalHits = dept ? _activeUsers().filter(function(r) { return _matchUserQuery(r[1], r[0], qt); }).length : 0;
       if (dept && globalHits > 0) {
         emp.innerHTML = '<div>У вибраному відділі не знайдено</div>' +
           '<button type="button" class="btn bgh bsm" onclick="switchToAllDeptsSearch(event)">Показати з усіх відділів (' + globalHits + ')</button>';
@@ -3716,7 +3788,7 @@ function updateStatsEmployeeOptions(employees) {
     .forEach(function(user) {
       var option=document.createElement('option');
       option.value=user.login;
-      option.textContent=user.name||user.login;
+      option.textContent=(user.name||user.login) + (user.active===false ? ' (деакт.)' : '');
       option.title=user.dept||'';
       sel.appendChild(option);
     });
@@ -4157,24 +4229,63 @@ function renderUsers() {
       for (var i=1;i<rows.length;i++) {
         if (!rows[i][0]) continue;
         var lg=String(rows[i][0]),nm=String(rows[i][1]),dp=String(rows[i][2]),rl=String(rows[i][3]),ps=String(rows[i][4]||''),em=String(rows[i][7]||'');
+        var isAct = _isUserRowActive(rows[i]);
+        var isSelf = me && lg.toLowerCase().trim() === String(me.login||'').toLowerCase().trim();
         var rc2={'Адмін':'color:var(--rd);','Дирекція':'color:var(--pu);','Керівник':'color:var(--ac);','Працівник':'color:var(--gr);','Співробітник':'color:var(--gr);'};
         var tr=document.createElement('tr');
+        if (!isAct) tr.style.opacity='0.58';
+
         var btnRed=document.createElement('button');
         btnRed.textContent='Ред';
-        btnRed.style.cssText='font-size:10px;font-weight:700;color:var(--ac);background:none;border:none;cursor:pointer;margin-right:5px;font-family:inherit;';
+        btnRed.style.cssText='font-size:10px;font-weight:700;color:var(--ac);background:none;border:none;cursor:pointer;margin-right:6px;font-family:inherit;';
         (function(a,b,c,d,f,g){ btnRed.onclick=function(){ openUserEdit(a,b,c,d,f,g); }; })(lg,nm,dp,rl,ps,em);
-        var btnDel=document.createElement('button');
-        btnDel.textContent='Вид';
-        btnDel.style.cssText='font-size:10px;font-weight:700;color:var(--rd);background:none;border:none;cursor:pointer;font-family:inherit;';
-        (function(a){ btnDel.onclick=function(){ delUser(a); }; })(lg);
+
         var tdAct=document.createElement('td'); tdAct.style.textAlign='center'; tdAct.style.whiteSpace='nowrap';
-        tdAct.appendChild(btnRed); tdAct.appendChild(btnDel);
+        tdAct.appendChild(btnRed);
+
+        if (isAct) {
+          if (!isSelf) {
+            var btnDeact=document.createElement('button');
+            btnDeact.textContent='Деакт';
+            btnDeact.style.cssText='font-size:10px;font-weight:700;color:var(--am);background:none;border:none;cursor:pointer;font-family:inherit;';
+            (function(a,b){ btnDeact.onclick=function(){ openDeactivateUser(a,b); }; })(lg,nm);
+            tdAct.appendChild(btnDeact);
+          }
+        } else {
+          var btnRest=document.createElement('button');
+          btnRest.textContent='Віднов';
+          btnRest.style.cssText='font-size:10px;font-weight:700;color:var(--gr);background:none;border:none;cursor:pointer;margin-right:6px;font-family:inherit;';
+          (function(a){ btnRest.onclick=function(){ reactivateUserUI(a); }; })(lg);
+          tdAct.appendChild(btnRest);
+
+          var lcl = lg.toLowerCase().trim();
+          var hasTasks = allTasks.some(function(t){
+            return t.author===lcl || (t.executors||[]).indexOf(lcl)!==-1 || _taskCoExecs(t).indexOf(lcl)!==-1;
+          });
+          var btnDel=document.createElement('button');
+          btnDel.textContent='Вид';
+          if (hasTasks) {
+            btnDel.disabled=true;
+            btnDel.style.cssText='font-size:10px;font-weight:700;color:var(--tx3);background:none;border:none;cursor:not-allowed;opacity:0.4;font-family:inherit;';
+            btnDel.title='Неможливо видалити: у працівника є задачі в історії';
+          } else {
+            btnDel.style.cssText='font-size:10px;font-weight:700;color:var(--rd);background:none;border:none;cursor:pointer;font-family:inherit;';
+            (function(a){ btnDel.onclick=function(){ delUser(a); }; })(lg);
+          }
+          tdAct.appendChild(btnDel);
+        }
+
+        var stBadge = isAct
+          ? '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(34,197,94,.14);color:var(--gr);">Активний</span>'
+          : '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(148,163,184,.16);color:var(--tx3);">Деактивований</span>';
+
         tr.innerHTML=
           '<td style="color:var(--tx);font-weight:600;">'+h(nm)+'</td>' +
           '<td style="font-family:monospace;font-size:10px;color:var(--ac);">'+h(lg)+'</td>' +
           '<td style="color:var(--tx3);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+h(dp)+'">'+h(dp.substring(0,18))+'</td>' +
           '<td style="font-weight:700;'+(rc2[rl]||'color:var(--tx2);')+'">'+h(rl)+'</td>' +
           '<td style="font-size:9px;color:var(--tx3);font-family:monospace;" title="'+h(em)+'">'+h(em?em.substring(0,18):'—')+'</td>' +
+          '<td>'+stBadge+'</td>' +
           '<td></td>';
         tr.lastChild.replaceWith(tdAct);
         frag.appendChild(tr);
@@ -4247,9 +4358,83 @@ function submitUser() {
     google.script.run.withSuccessHandler(function(r){barOff();if(r&&r.ok){toast('Додано','ok');renderUsers();refresh();}else toast((r&&r.err)||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).addUser(d,me.login);
   }
 }
+function openDeactivateUser(lg, nm) {
+  var lcl = String(lg||'').toLowerCase().trim();
+  document.getElementById('duLogin').value = lcl;
+  document.getElementById('duInfo').innerHTML =
+    'Ви збираєтесь деактивувати <b>'+h(nm||lg)+'</b> (<code>'+h(lcl)+'</code>).<br>' +
+    'Вхід у систему та сповіщення будуть заблоковані, але вся історія задач та аналітика збережуться.';
+
+  var openTasks = allTasks.filter(function(t){
+    if (t.status==='Виконано' || t.status==='Скасовано') return false;
+    return (t.executors||[]).indexOf(lcl)!==-1 || _taskCoExecs(t).indexOf(lcl)!==-1;
+  });
+
+  var box = document.getElementById('duTasksBox');
+  var sel = document.getElementById('duTransfer');
+  var listEl = document.getElementById('duTasksList');
+  if (openTasks.length > 0) {
+    box.style.display = '';
+    document.getElementById('duTasksCnt').textContent = 'Незавершених задач на працівнику: ' + openTasks.length;
+    if (listEl) {
+      listEl.innerHTML = openTasks.slice(0, 15).map(function(t){
+        return '<div>• [' + h(t.id) + '] ' + h(t.title) + '</div>';
+      }).join('') + (openTasks.length > 15 ? '<div style="color:var(--tx3);">…та ще ' + (openTasks.length - 15) + '</div>' : '');
+    }
+    sel.innerHTML = '<option value="">— Не передавати (розподілю вручну пізніше) —</option>';
+    var activeUsers = _activeUsers().filter(function(r){
+      return String(r[0]).toLowerCase().trim()!==lcl;
+    }).sort(function(a,b){ return String(a[1]||'').localeCompare(String(b[1]||''),'uk'); });
+    activeUsers.forEach(function(r){
+      var opt = document.createElement('option');
+      opt.value = String(r[0]).toLowerCase().trim();
+      opt.textContent = String(r[1]||r[0]) + (r[2] ? ' · '+r[2] : '');
+      sel.appendChild(opt);
+    });
+  } else {
+    box.style.display = 'none';
+    if (listEl) listEl.innerHTML = '';
+    sel.innerHTML = '<option value="">—</option>';
+  }
+  openM('mDeactUser');
+}
+
+function confirmDeactivateUser() {
+  var lg = document.getElementById('duLogin').value;
+  var transferTo = document.getElementById('duTransfer').value || '';
+  closeM('mDeactUser'); barOn();
+  google.script.run
+    .withSuccessHandler(function(r){
+      barOff();
+      if (r && r.ok) {
+        var msg = 'Працівника деактивовано' + (r.transferred > 0 ? (' · Передано задач: '+r.transferred) : '');
+        toast(msg, 'ok');
+        renderUsers();
+        refresh();
+      } else {
+        toast((r&&r.err)||'Помилка деактивації', 'err');
+      }
+    })
+    .withFailureHandler(function(){ barOff(); toast('Помилка', 'err'); })
+    .deactivateUser(lg, transferTo, me.login);
+}
+
+function reactivateUserUI(lg) {
+  if (!confirm('Відновити доступ для '+lg+'?')) return;
+  barOn();
+  google.script.run
+    .withSuccessHandler(function(r){
+      barOff();
+      if (r && r.ok) { toast('Доступ відновлено', 'ok'); renderUsers(); refresh(); }
+      else toast((r&&r.err)||'Помилка', 'err');
+    })
+    .withFailureHandler(function(){ barOff(); toast('Помилка', 'err'); })
+    .reactivateUser(lg, me.login);
+}
+
 function delUser(lg) {
-  if (!confirm('Видалити '+lg+'?'))return; barOn();
-  google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){toast('Видалено','ok');renderUsers();}}).withFailureHandler(function(){barOff();toast('Помилка','err');}).deleteUser(lg,me.login);
+  if (!confirm('Видалити '+lg+' назавжди?'))return; barOn();
+  google.script.run.withSuccessHandler(function(r){barOff();if(r&&r.ok){toast('Видалено','ok');renderUsers();refresh();}else toast((r&&r.err)||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).deleteUser(lg,me.login);
 }
 
 // ══════════════════════════════════════════

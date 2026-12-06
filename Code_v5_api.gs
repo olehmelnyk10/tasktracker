@@ -72,6 +72,8 @@ function _route(fn, p) {
     case "addUser":            return _ok(addUser(p.data, p.caller));
     case "updateUser":         return _ok(updateUser(p.oldLogin, p.data, p.caller));
     case "deleteUser":         return _ok(deleteUser(p.login, p.caller));
+    case "deactivateUser":     return _ok(deactivateUser(p.login, p.transferTo||"", p.caller));
+    case "reactivateUser":     return _ok(reactivateUser(p.login, p.caller));
     case "generateTgCode":     return _ok(generateTgCode(p.caller));
     case "getTgBotName":       return _ok(getTgBotName());
     case "getNotifPrefs":      return _ok({ ok: true, prefs: getNotifPrefs(p.caller) });
@@ -124,7 +126,7 @@ function getNotifPrefs(login) {
 function saveNotifPrefs(prefs, callerLogin) {
   try {
     const u = getUser(callerLogin);
-    if (!u) return { ok: false, err: "Не авторизовано" };
+    if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
     const cl = u.login;
     const clean = {};
     NOTIF_KEYS.forEach(k => {
@@ -277,6 +279,10 @@ function _tgEsc(s) {
     .replace(/>/g, "&gt;");
 }
 
+function _isUserActive(statusVal) {
+  return String(statusVal || "").toLowerCase().trim() !== "деактивований";
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -286,13 +292,14 @@ function getUser(login) {
       if (_isSkipUserRow(rows[i])) continue;
       if (String(rows[i][0]).toLowerCase().trim() === cl)
         return {
-          login: cl,
-          name:  String(rows[i][1]||"").trim(),
-          dept:  String(rows[i][2]||"").trim(),
-          role:  String(rows[i][3]||"").trim(),
-          tgId:  _normTgId(rows[i][5]),
-          email: String(rows[i][7]||""),   // окреме поле email (col 8)
-          row:   i + 1
+          login:  cl,
+          name:   String(rows[i][1]||"").trim(),
+          dept:   String(rows[i][2]||"").trim(),
+          role:   String(rows[i][3]||"").trim(),
+          tgId:   _normTgId(rows[i][5]),
+          email:  String(rows[i][7]||""),   // окреме поле email (col 8)
+          active: _isUserActive(rows[i][8]),
+          row:    i + 1
         };
     }
   } catch(_) {}
@@ -302,6 +309,7 @@ function getUser(login) {
 function checkRole(login, allowed) {
   const u = getUser(login);
   if (!u) throw new Error("Не авторизовано");
+  if (!u.active) throw new Error("Акаунт деактивовано");
   if (!allowed.includes(u.role)) throw new Error("Недостатньо прав: " + u.role);
   return u;
 }
@@ -322,6 +330,7 @@ function loginUser(login, password) {
       if (!rows[i][0]) continue;
       if (String(rows[i][0]).toLowerCase().trim() !== cl) continue;
       if (String(rows[i][4]||"").trim() !== cp) return { ok: false, err: "Невірний пароль" };
+      if (!_isUserActive(rows[i][8])) return { ok: false, err: "Акаунт деактивовано. Зверніться до адміністратора" };
       audit(cl, "LOGIN", "", "");
       return {
         ok: true,
@@ -346,6 +355,7 @@ function getAppData(callerLogin) {
     const myLogin = String(callerLogin||"").toLowerCase().trim();
     const caller  = getUser(myLogin);
     if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller.active) return { ok: false, err: "Акаунт деактивовано" };
 
     const taskRows = sh("Tasks").getDataRange().getValues();
     const userRows = sh("Users").getDataRange().getValues();
@@ -358,8 +368,9 @@ function getAppData(callerLogin) {
       const uName = String(userRows[i][1]||"").trim();
       const uDept = String(userRows[i][2]||"").trim();
       const uRole = String(userRows[i][3]||"").trim();
-      uMap[ul] = { name: uName, dept: uDept, role: uRole };
-      userList.push({ login: ul, name: uName, dept: uDept, role: uRole });
+      const uActive = _isUserActive(userRows[i][8]);
+      uMap[ul] = { name: uName, dept: uDept, role: uRole, active: uActive };
+      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive });
     }
 
     const tasks = [];
@@ -445,6 +456,14 @@ function createTask(data, authorLogin) {
     else if (data.coExec)
       coExecs = parseCoExecs(data.coExec);
     coExecs = coExecs.filter(l => !execs.includes(l));
+    for (let k = 0; k < execs.length; k++) {
+      const eu = getUser(execs[k]);
+      if (eu && !eu.active) return { ok: false, err: "Не можна призначити деактивованого працівника: " + (eu.name || execs[k]) };
+    }
+    for (let k = 0; k < coExecs.length; k++) {
+      const cu = getUser(coExecs[k]);
+      if (cu && !cu.active) return { ok: false, err: "Не можна призначити деактивованого працівника: " + (cu.name || coExecs[k]) };
+    }
     const coExecVal   = serialCoExecs(coExecs);
     const taskId      = uid();
     const deadlineIso = _cellIso(data.deadline || "", true);
@@ -518,7 +537,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
     }
 
     const caller = getUser(callerLogin);
-    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller || !caller.active) return { ok: false, err: caller ? "Акаунт деактивовано" : "Не авторизовано" };
 
     const sheet = sh("Tasks");
     const rows  = sheet.getDataRange().getValues();
@@ -647,6 +666,18 @@ function editTask(taskId, data, callerLogin) {
       const oldExecs   = parseExecs(String(rows[i][6] || ""));
       const oldCoExecs = parseCoExecs(rows[i][7]);
       const newCoExecs = parseCoExecs(coExecVal);
+      if (Array.isArray(data.executors)) {
+        for (let k = 0; k < effectiveExecs.length; k++) {
+          const eu = getUser(effectiveExecs[k]);
+          if (eu && !eu.active) return { ok: false, err: "Не можна призначити деактивованого працівника: " + (eu.name || effectiveExecs[k]) };
+        }
+      }
+      if (Array.isArray(data.coExecs) || data.coExec !== undefined) {
+        for (let k = 0; k < newCoExecs.length; k++) {
+          const cu = getUser(newCoExecs[k]);
+          if (cu && !cu.active) return { ok: false, err: "Не можна призначити деактивованого працівника: " + (cu.name || newCoExecs[k]) };
+        }
+      }
       const oldDlIso   = _cellIso(rows[i][9], true);
       const newDlIso   = data.deadline !== undefined ? _cellIso(data.deadline, true) : oldDlIso;
       const newPrio    = String(data.priority || rows[i][13] || "").trim();
@@ -720,7 +751,7 @@ function editTask(taskId, data, callerLogin) {
 function deleteTask(taskId, callerLogin) {
   try {
     const caller = getUser(callerLogin);
-    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller || !caller.active) return { ok: false, err: caller ? "Акаунт деактивовано" : "Не авторизовано" };
     const sheet = sh("Tasks");
     const rows  = sheet.getDataRange().getValues();
 
@@ -743,7 +774,7 @@ function addComment(taskId, text, callerLogin) {
   try {
     if (!taskId || !text || !callerLogin) return { ok: false, err: "Невалідні дані" };
     const u = getUser(callerLogin);
-    if (!u) return { ok: false, err: "Не авторизовано" };
+    if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
 
     getOrCreate("Comments", ["id","taskId","author","authorName","text","createdAt"])
       .appendRow([
@@ -810,7 +841,7 @@ function uploadTaskFile(taskId, fileName, base64Data, mimeType, callerLogin) {
   try {
     if (!taskId || !fileName || !base64Data) return { ok: false, err: "Невалідні дані" };
     const u = getUser(callerLogin);
-    if (!u) return { ok: false, err: "Не авторизовано" };
+    if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
 
     const taskRow  = _getTaskRow(taskId);
     const dept     = taskRow ? String(taskRow[5]||"Загальне") : "Загальне";
@@ -856,7 +887,7 @@ function addDriveLinkToTask(taskId, linkUrl, linkName, callerLogin) {
   try {
     if (!taskId || !linkUrl) return { ok: false, err: "Вкажіть посилання" };
     const u = getUser(callerLogin);
-    if (!u) return { ok: false, err: "Не авторизовано" };
+    if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
     _taskFilesSheet()
       .appendRow([
         Utilities.getUuid().substring(0,8).toUpperCase(),
@@ -983,7 +1014,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
       const login  = String(userRows[i][0]).toLowerCase().trim();
       const name   = String(userRows[i][1]||"").trim();
       const dept   = String(userRows[i][2]||"").trim();
-      const active = String(userRows[i][8]||"").toLowerCase().trim() !== "деактивований";
+      const active = _isUserActive(userRows[i][8]);
       uMap[login] = name;
       userDept[login] = dept;
       if (caller.role !== "Керівник" || dept === callerDept) {
@@ -1169,6 +1200,7 @@ function getWorkloadForDate(targetDate, callerLogin) {
     const result = [];
     for (let i = 1; i < users.length; i++) {
       if (_isSkipUserRow(users[i])) continue;
+      if (!_isUserActive(users[i][8])) continue;
       const l = String(users[i][0]).toLowerCase().trim();
       // Керівник бачить тільки свій відділ; всі інші бачать всіх
       if (caller.role === "Керівник" && String(users[i][2]||"").trim() !== caller.dept) continue;
@@ -1202,7 +1234,7 @@ function getWorkloadForDate(targetDate, callerLogin) {
 function getUserDayPlan(targetLogin, targetDate, callerLogin) {
   try {
     const caller = getUser(callerLogin);
-    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller || !caller.active) return { ok: false, err: caller ? "Акаунт деактивовано" : "Не авторизовано" };
 
     const login = String(targetLogin).toLowerCase().trim();
     const store = PropertiesService.getScriptProperties();
@@ -1234,7 +1266,7 @@ function getUserDayPlan(targetLogin, targetDate, callerLogin) {
 function saveDayPlan(login, date, slots, callerLogin) {
   try {
     const caller = getUser(callerLogin);
-    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller || !caller.active) return { ok: false, err: caller ? "Акаунт деактивовано" : "Не авторизовано" };
     const cl = callerLogin.toLowerCase().trim();
     const lg = login.toLowerCase().trim();
     if (lg !== cl && !isMgrRole(caller.role)) return { ok: false, err: "Немає прав" };
@@ -1248,7 +1280,7 @@ function saveDayPlan(login, date, slots, callerLogin) {
 function getInfoRecords(dept, callerLogin) {
   try {
     const u = getUser(callerLogin);
-    if (!u) return { ok: false, err: "Не авторизовано" };
+    if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
     const rows = getOrCreate("InfoRecords",
       ["id","dept","heading","category","content","author","createdAt","updatedAt"])
       .getDataRange().getValues();
@@ -1364,7 +1396,7 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
-    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email]);
+    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, ""]);
     audit(callerLogin, "USER_ADD", nl, data.role);
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -1597,20 +1629,132 @@ function _renameUserReferences(oldLogin, newLogin) {
   }
 }
 
+function _userHasTasks(login) {
+  const cl = String(login || "").toLowerCase().trim();
+  const tSh = sh("Tasks");
+  if (!tSh) return false;
+  const rows = tSh.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r[0] || String(r[0]) === "id") continue;
+    const execs   = parseExecs(String(r[6]||""));
+    const coExecs = parseCoExecs(r[7]);
+    const author  = String(r[8]||"").toLowerCase().trim();
+    if (execs.includes(cl) || coExecs.includes(cl) || author === cl) return true;
+  }
+  return false;
+}
+
 function deleteUser(login, callerLogin) {
   try {
     checkRole(callerLogin, ["Адмін"]);
+    const cl = String(login||"").toLowerCase().trim();
+    if (!cl) return { ok: false, err: "Не вказано логін" };
+    if (cl === String(callerLogin||"").toLowerCase().trim()) {
+      return { ok: false, err: "Не можна видалити власний акаунт" };
+    }
+    if (_userHasTasks(cl)) {
+      return { ok: false, err: "Неможливо видалити: у працівника є задачі в історії. Використовуйте деактивацію." };
+    }
     const sheet = sh("Users");
     const rows  = sheet.getDataRange().getValues();
-    const cl    = login.toLowerCase().trim();
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0]).toLowerCase().trim() !== cl) continue;
       sheet.deleteRow(i+1);
       audit(callerLogin, "USER_DELETE", cl, "");
       return { ok: true };
     }
-    return { ok: false };
-  } catch(e) { return { ok: false }; }
+    return { ok: false, err: "Користувача не знайдено" };
+  } catch(e) { return { ok: false, err: e.message }; }
+}
+
+function deactivateUser(login, transferTo, callerLogin) {
+  try {
+    checkRole(callerLogin, ["Адмін"]);
+    const cl = String(login||"").toLowerCase().trim();
+    const callerCl = String(callerLogin||"").toLowerCase().trim();
+    if (!cl) return { ok: false, err: "Не вказано логін" };
+    if (cl === callerCl) return { ok: false, err: "Не можна деактивувати власний акаунт" };
+
+    const targetUser = getUser(cl);
+    if (!targetUser) return { ok: false, err: "Користувача не знайдено" };
+    if (!targetUser.active) return { ok: false, err: "Користувач вже деактивований" };
+
+    const toCl = String(transferTo||"").toLowerCase().trim();
+    let newExecUser = null;
+    if (toCl) {
+      if (toCl === cl) return { ok: false, err: "Не можна передати задачі цьому ж користувачу" };
+      newExecUser = getUser(toCl);
+      if (!newExecUser || !newExecUser.active) return { ok: false, err: "Новий виконавець не знайдений або деактивований" };
+    }
+
+    sh("Users").getRange(targetUser.row, 9).setValue("деактивований");
+
+    let transferred = 0;
+    const transferredTitles = [];
+    if (toCl) {
+      const taskSheet = sh("Tasks");
+      if (taskSheet) {
+        const taskRows = taskSheet.getDataRange().getValues();
+        const CLOSED   = ["Виконано", "Скасовано"];
+        for (let i = 1; i < taskRows.length; i++) {
+          const r = taskRows[i];
+          if (!r[0] || String(r[0]) === "id") continue;
+          const status = String(r[4]||"").trim();
+          if (CLOSED.includes(status)) continue;
+
+          let execs   = parseExecs(String(r[6]||""));
+          let coExecs = parseCoExecs(r[7]);
+          const inExec   = execs.includes(cl);
+          const inCoExec = coExecs.includes(cl);
+          if (!inExec && !inCoExec) continue;
+
+          if (inExec) {
+            execs = execs.filter(x => x !== cl);
+            if (!execs.includes(toCl)) execs.push(toCl);
+            coExecs = coExecs.filter(x => x !== toCl);
+          }
+          if (inCoExec) {
+            coExecs = coExecs.filter(x => x !== cl);
+            if (!execs.includes(toCl) && !coExecs.includes(toCl)) coExecs.push(toCl);
+          }
+
+          taskSheet.getRange(i+1, 7).setValue(JSON.stringify(execs));
+          taskSheet.getRange(i+1, 8).setValue(serialCoExecs(coExecs));
+          transferred++;
+          if (transferredTitles.length < 10) transferredTitles.push("• [" + r[0] + "] " + String(r[1]||""));
+        }
+      }
+    }
+
+    const detail = toCl ? ("transferTo:" + toCl + ", transferred:" + transferred) : "no_transfer";
+    audit(callerLogin, "USER_DEACTIVATE", cl, detail);
+
+    if (toCl && transferred > 0) {
+      const more = transferred > 10 ? ("\n...та ще " + (transferred - 10) + " задач") : "";
+      _notifyOne(
+        toCl,
+        "📋 Вам передано задачі (" + transferred + ")",
+        "Після деактивації " + targetUser.name + " вам передано незавершені задачі:\n\n" + transferredTitles.join("\n") + more,
+        "executors"
+      );
+    }
+
+    return { ok: true, transferred: transferred };
+  } catch(e) { return { ok: false, err: e.message }; }
+}
+
+function reactivateUser(login, callerLogin) {
+  try {
+    checkRole(callerLogin, ["Адмін"]);
+    const cl = String(login||"").toLowerCase().trim();
+    if (!cl) return { ok: false, err: "Не вказано логін" };
+    const u = getUser(cl);
+    if (!u) return { ok: false, err: "Користувача не знайдено" };
+    sh("Users").getRange(u.row, 9).setValue("");
+    audit(callerLogin, "USER_REACTIVATE", cl, "");
+    return { ok: true };
+  } catch(e) { return { ok: false, err: e.message }; }
 }
 
 // ─── TELEGRAM ────────────────────────────────────
@@ -1883,6 +2027,7 @@ function _tgGetUser(chatId) {
     const rows = sh("Users").getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       if (_isSkipUserRow(rows[i])) continue;
+      if (!_isUserActive(rows[i][8])) continue;
       if (_normTgId(rows[i][5]) === target)
         return {
           login: String(rows[i][0]).toLowerCase().trim(),
@@ -2062,6 +2207,7 @@ function _clearBlockedTgId(chatId, reason) {
     const rows = uSh.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       if (_isSkipUserRow(rows[i])) continue;
+      if (!_isUserActive(rows[i][8])) continue;
       if (_normTgId(rows[i][5]) === target) {
         uSh.getRange(i + 1, 6).setValue("");
         audit(String(rows[i][0]).toLowerCase().trim(), reason || "TG_UNBOUND_403", "", "chatId:" + target);
@@ -2142,7 +2288,7 @@ function _notifyOne(login, subject, body, type) {
     if (prefs[type] === false) return;
   }
   const u = getUser(cl);
-  if (!u) return;
+  if (!u || !u.active) return;
 
   // Email — беремо з окремого поля email (col 8) якщо є, інакше з login
   try {
@@ -2240,6 +2386,7 @@ function morningDigest() {
 
     for (let i = 1; i < users.length; i++) {
       if (_isSkipUserRow(users[i])) continue;
+      if (!_isUserActive(users[i][8])) continue;
       const l     = String(users[i][0]).toLowerCase().trim();
       const tgId  = _normTgId(users[i][5]);
       const items = byUser[l];
@@ -2428,6 +2575,7 @@ function _notifyAllUsers(subject, body, fromLogin) {
 
     for (let i = 1; i < users.length; i++) {
       if (_isSkipUserRow(users[i])) continue;
+      if (!_isUserActive(users[i][8])) continue;
       const login = String(users[i][0]).toLowerCase().trim();
       const name  = String(users[i][1]||"");
       const tgId  = _normTgId(users[i][5]);
@@ -2460,8 +2608,8 @@ function _notifyAllUsers(subject, body, fromLogin) {
 
 // ─── ІНІЦІАЛІЗАЦІЯ ───────────────────────────────
 function initSheets() {
-  // Users — додано поле email (col 8)
-  getOrCreate("Users",        ["login","name","dept","role","password","tgId","note","email"]);
+  // Users — додано поле email (col 8) та status (col 9)
+  getOrCreate("Users",        ["login","name","dept","role","password","tgId","note","email","status"]);
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);

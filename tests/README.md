@@ -1,30 +1,44 @@
 # Тести TaskTracker
 
-Локальні юніт-тести для серверної частини (`Code_v5_api.gs`) і фронтенду (`index.html`).
-Запускаються на вбудованому раннері Node.js, сторонніх пакетів (`node_modules`) не потрібно.
+У проєкті є локальні юніт-тести (`tests/unit/`) і повні браузерні E2E-тести на базі Playwright (`tests/e2e/`). Усе працює офлайн у пам'яті — у бойовий Google Apps Script і Telegram нічого не відправляється.
 
-## Вимоги
+## Одноразове встановлення (для E2E)
 
-- Node.js 22+ (перевірено на v22.13.1)
+Потрібен Node.js 22+. Перед першим запуском E2E встановіть залежності та браузер Chromium:
+
+```bash
+npm install
+npx playwright install chromium
+```
 
 ## Запуск
 
-Усі юніт-тести:
-
-```bash
-npm test
-```
-
-Окремий файл:
-
-```bash
-node --test tests/unit/gas-users-rename.test.js
-node --test tests/unit/ui-filters.test.js
-```
+- Усі тести (unit + E2E):
+  ```bash
+  npm test
+  ```
+- Тільки юніт-тести (швидко, без браузера):
+  ```bash
+  npm run test:unit
+  ```
+- Тільки E2E-тести:
+  ```bash
+  npm run test:e2e
+  ```
+- Інтерактивний режим Playwright UI:
+  ```bash
+  npx playwright test --ui
+  ```
+- Один конкретний файл:
+  ```bash
+  node --test tests/unit/gas-users-rename.test.js
+  npx playwright test tests/e2e/task-lifecycle.spec.js
+  ```
 
 ## Як це влаштовано
 
-- `unit/gas-*.test.js` — тести функцій із `Code_v5_api.gs`. Код завантажується через `node:vm` у `helpers/gas-sandbox.js`, де таблиці, `DriveApp`, `PropertiesService`, `CacheService`, `MailApp` та `UrlFetchApp` замінені на легкі заглушки в пам'яті. У бойовий Google Apps Script і Telegram нічого не відправляється.
-- `unit/ui-*.test.js` — тести клієнтських функцій з `index.html` через `helpers/ui-sandbox.js` із базовими заглушками `window`, `document` та `localStorage`.
-
-Якщо в `Code_v5_api.gs` з'явиться виклик нового сервісу Google (наприклад, якогось методу `DriveApp` чи `CalendarApp`), його потрібно буде додати в `tests/helpers/gas-sandbox.js`.
+- `unit/gas-*.test.js` — тести серверних функцій із `Code_v5_api.gs` у `node:vm` (`helpers/gas-sandbox.js`).
+- `unit/ui-*.test.js` — тести клієнтських утиліт із `index.html` (`helpers/ui-sandbox.js`).
+- `e2e/*.spec.js` — бізнес-сценарії у реальному Chromium проти `index.html` на локальному статичному сервері (`127.0.0.1:4173`).
+- `e2e/helpers/e2e-harness.js` — адаптер бекенду: перехоплює запити до GAS API через `page.route()` і маршрутизує їх у `gas-sandbox.js`.
+- `e2e/pages/` — Page Objects (`AuthPage`, `TasksPage`, `AdminPage`, `AnalyticsPage`, `WorkloadPage`, `InfoPage`, `AnnouncementsSettingsPage`), які інкапсулюють локатори та типові дії.

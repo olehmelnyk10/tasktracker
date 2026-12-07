@@ -1,0 +1,206 @@
+'use strict';
+
+const { createSandbox } = require('../../helpers/gas-sandbox');
+
+const SHEET_HEADERS = {
+  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status'],
+  Tasks: [
+    'id', 'title', 'desc', 'type', 'status', 'dept',
+    'executors', 'coExec', 'author', 'deadline',
+    'startedAt', 'closedAt', 'meetLink', 'priority',
+    'revComment', 'waitReason',
+  ],
+  Comments: ['id', 'taskId', 'author', 'authorName', 'text', 'createdAt'],
+  WorkloadLog: ['login', 'date', 'startTime', 'endTime', 'status', 'note', 'updatedAt'],
+  InfoRecords: ['id', 'dept', 'heading', 'category', 'content', 'author', 'createdAt', 'updatedAt'],
+  InfoFiles: ['id', 'infoId', 'fileName', 'fileUrl', 'uploadedBy', 'uploadedAt'],
+  Settings: ['key', 'value'],
+  TgCodes: ['code', 'login', 'createdAt', 'expiresAt'],
+  AuditLog: ['timestamp', 'actor', 'action', 'targetId', 'detail'],
+  TaskHistory: ['id', 'taskId', 'timestamp', 'actor', 'actorName', 'eventType', 'field', 'oldValue', 'newValue', 'summary'],
+  TaskFiles: ['id', 'taskId', 'fileName', 'fileUrl', 'uploadedBy', 'uploadedAt', 'kind'],
+  Announcements: ['id', 'title', 'body', 'category', 'author', 'createdAt', 'pinned'],
+};
+
+function mapUser(u) {
+  const status = u.status !== undefined
+    ? u.status
+    : (u.active === false ? 'деактивований' : '');
+  return [
+    u.login,
+    u.name || u.login,
+    u.dept || 'IT',
+    u.role || 'Співробітник',
+    u.password !== undefined ? u.password : 'p',
+    u.tgId || '',
+    u.note || '',
+    u.email !== undefined ? u.email : `${u.login}`,
+    status,
+  ];
+}
+
+function serializeExecList(val) {
+  if (Array.isArray(val)) return JSON.stringify(val);
+  if (typeof val === 'string') return val;
+  return '[]';
+}
+
+function mapTask(t) {
+  return [
+    t.id,
+    t.title,
+    t.desc || '',
+    t.type || 'Операційна',
+    t.status || 'Нова',
+    t.dept || '',
+    serializeExecList(t.executors),
+    Array.isArray(t.coExec) ? JSON.stringify(t.coExec) : (t.coExec || ''),
+    t.author || '',
+    t.deadline || '',
+    t.startedAt || '',
+    t.closedAt || '',
+    t.meetLink || '',
+    t.priority || 'Середній',
+    t.revComment || '',
+    t.waitReason || '',
+  ];
+}
+
+function buildSheets(seed = {}) {
+  const sheets = {
+    Users: [SHEET_HEADERS.Users, ...(seed.users || []).map(mapUser)],
+    Tasks: [SHEET_HEADERS.Tasks, ...(seed.tasks || []).map(mapTask)],
+    Comments: [
+      SHEET_HEADERS.Comments,
+      ...(seed.comments || []).map(c => [
+        c.id, c.taskId, c.author, c.authorName || c.author, c.text, c.createdAt || '',
+      ]),
+    ],
+    WorkloadLog: [
+      SHEET_HEADERS.WorkloadLog,
+      ...(seed.workload || []).map(w => [
+        w.login, w.date, w.startTime || '09:00', w.endTime || '18:00',
+        w.status || 'На роботі', w.note || '', w.updatedAt || '',
+      ]),
+    ],
+    InfoRecords: [
+      SHEET_HEADERS.InfoRecords,
+      ...(seed.infoRecords || []).map(r => [
+        r.id, r.dept || '', r.heading, r.category || 'Загальне',
+        r.content || '', r.author || '', r.createdAt || '', r.updatedAt || '',
+      ]),
+    ],
+    InfoFiles: [
+      SHEET_HEADERS.InfoFiles,
+      ...(seed.infoFiles || []).map(f => [
+        f.id, f.infoId, f.fileName, f.fileUrl, f.uploadedBy || '', f.uploadedAt || '',
+      ]),
+    ],
+    Settings: [
+      SHEET_HEADERS.Settings,
+      ...Object.entries(seed.settings || {}).map(([k, v]) => [k, String(v)]),
+    ],
+    TgCodes: [SHEET_HEADERS.TgCodes],
+    AuditLog: [SHEET_HEADERS.AuditLog],
+    TaskHistory: [SHEET_HEADERS.TaskHistory],
+    TaskFiles: [
+      SHEET_HEADERS.TaskFiles,
+      ...(seed.taskFiles || []).map(f => [
+        f.id, f.taskId, f.fileName, f.fileUrl, f.uploadedBy || '', f.uploadedAt || '', f.kind || 'file',
+      ]),
+    ],
+    Announcements: [
+      SHEET_HEADERS.Announcements,
+      ...(seed.announcements || []).map(a => [
+        a.id, a.title, a.body, a.category || 'Загальне',
+        a.author || '', a.createdAt || '', a.pinned ? true : false,
+      ]),
+    ],
+  };
+  return sheets;
+}
+
+function buildProps(seed = {}) {
+  const props = { ...(seed.props || {}) };
+  for (const plan of (seed.dayPlans || [])) {
+    const login = String(plan.login).toLowerCase().trim();
+    props[`ttp_${login}_${plan.date}`] = JSON.stringify(plan.slots || []);
+  }
+  return props;
+}
+
+/**
+ * Attaches an isolated backend sandbox to a Playwright page by intercepting
+ * API requests to the GAS Web App URL.
+ */
+async function attachHarness(page, seed = {}) {
+  const sandbox = createSandbox({
+    tz: seed.tz || 'Europe/Kyiv',
+    sheets: buildSheets(seed),
+    props: buildProps(seed),
+  });
+
+  const nextFailures = new Map();
+
+  await page.route('https://script.google.com/**', async (route) => {
+    const req = route.request();
+    let fn = '';
+    let p = {};
+
+    try {
+      if (req.method() === 'POST') {
+        const body = req.postData() || '{}';
+        const parsed = JSON.parse(body);
+        fn = parsed.fn || '';
+        p = parsed.p || {};
+      } else {
+        const url = new URL(req.url());
+        fn = url.searchParams.get('fn') || '';
+        const rawP = url.searchParams.get('p');
+        p = rawP ? JSON.parse(rawP) : {};
+      }
+
+      if (nextFailures.has(fn)) {
+        const errMsg = nextFailures.get(fn);
+        nextFailures.delete(fn);
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json; charset=utf-8',
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ ok: false, err: errMsg }),
+        });
+        return;
+      }
+
+      const output = sandbox.api._route(fn, p);
+      const jsonText = output && typeof output.getContent === 'function'
+        ? output.getContent()
+        : JSON.stringify(output);
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: jsonText,
+      });
+    } catch (err) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({ ok: false, err: err.message }),
+      });
+    }
+  });
+
+  return {
+    async open(urlPath = '/') {
+      await page.goto(urlPath);
+    },
+    failNext(fn, errMessage = 'Simulated API error') {
+      nextFailures.set(fn, errMessage);
+    },
+  };
+}
+
+module.exports = { attachHarness };

@@ -54,6 +54,7 @@ function _route(fn, p) {
     case "deleteTask":         return _ok(deleteTask(p.taskId, p.caller));
     case "addComment":         return _ok(addComment(p.taskId, p.text, p.caller));
     case "getComments":        return _ok({ ok: true, comments: getComments(p.taskId) });
+    case "getTaskActivity":    return _ok(getTaskActivity(p.taskId, p.caller));
     case "uploadTaskFile":     return _ok(uploadTaskFile(p.taskId, p.fileName, p.base64, p.mimeType, p.caller));
     case "addDriveLinkToTask": return _ok(addDriveLinkToTask(p.taskId, p.url, p.name, p.caller));
     case "getTaskFiles":       return _ok(getTaskFiles(p.taskId));
@@ -264,6 +265,41 @@ function audit(actor, action, target, detail) {
   try {
     getOrCreate("AuditLog", ["timestamp","actor","action","targetId","detail"])
       .appendRow([nowStr(), actor||"", action||"", target||"", String(detail||"").substring(0,400)]);
+  } catch(_) {}
+}
+
+function _resolveUserNames(logins) {
+  return (logins || []).map(l => {
+    const u = getUser(l);
+    return u ? u.name : l;
+  });
+}
+
+function _litHistoryText(val, maxLen) {
+  let s = String(val === null || val === undefined ? "" : val).substring(0, maxLen);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s.substring(0, maxLen - 1);
+  return s;
+}
+
+function logTaskHistory(taskId, actorLogin, eventType, field, oldValue, newValue, summary) {
+  try {
+    if (!taskId) return;
+    const cl = String(actorLogin || "").toLowerCase().trim();
+    const u  = cl ? getUser(cl) : null;
+    const actorName = u ? u.name : (actorLogin || "Система");
+    getOrCreate("TaskHistory", ["id","taskId","timestamp","actor","actorName","eventType","field","oldValue","newValue","summary"])
+      .appendRow([
+        Utilities.getUuid().substring(0,8).toUpperCase(),
+        String(taskId),
+        nowStr(),
+        cl,
+        actorName,
+        String(eventType || ""),
+        String(field || ""),
+        _litHistoryText(oldValue, 300),
+        _litHistoryText(newValue, 300),
+        _litHistoryText(summary, 400)
+      ]);
   } catch(_) {}
 }
 
@@ -510,6 +546,7 @@ function createTask(data, authorLogin) {
     }
 
     audit(authorLogin, "CREATE", taskId, data.title);
+    logTaskHistory(taskId, authorLogin, "CREATE", "", "", "", "Створив задачу");
 
     const caller = getUser(authorLogin);
     const callerName = caller ? caller.name : authorLogin;
@@ -563,6 +600,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
       }
 
       // Оновлення статусу
+      const oldStatus = String(rows[i][4] || "").trim();
       sheet.getRange(i+1, 5).setValue(newStatus);
       if (newStatus === "В роботі" && !rows[i][10]) sheet.getRange(i+1, 11).setValue(now);
       if (["Виконано","Скасовано"].includes(newStatus)) sheet.getRange(i+1, 12).setValue(now);
@@ -575,6 +613,13 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
       }
 
       audit(callerLogin, "STATUS", taskId, "→"+newStatus);
+      if (oldStatus !== newStatus) {
+        let sum = (oldStatus || "—") + " → " + newStatus;
+        if (newStatus === "Очікує" && waitReasonText) {
+          sum += " (" + waitReasonText.substring(0, 120) + ")";
+        }
+        logTaskHistory(taskId, callerLogin, "STATUS", "status", oldStatus, newStatus, sum);
+      }
 
       // Сповіщення
       const SI = {"В роботі":"▶️","На перевірці":"📋","Виконано":"✅","На доопрацювання":"🔄","Очікує":"⏸️","Скасовано":"🚫"};
@@ -680,6 +725,13 @@ function editTask(taskId, data, callerLogin) {
       }
       const oldDlIso   = _cellIso(rows[i][9], true);
       const newDlIso   = data.deadline !== undefined ? _cellIso(data.deadline, true) : oldDlIso;
+      const oldDesc    = String(rows[i][2] || "").trim();
+      const newDesc    = data.desc !== undefined ? String(data.desc || "").trim() : oldDesc;
+      const oldType    = String(rows[i][3] || "").trim();
+      const newType    = data.type ? String(data.type).trim() : oldType;
+      const oldDept    = String(rows[i][5] || "").trim();
+      const newDept    = data.dept !== undefined ? String(data.dept || "").trim() : oldDept;
+      const oldPrio    = String(rows[i][13] || "").trim();
       const newPrio    = String(data.priority || rows[i][13] || "").trim();
 
       sheet.getRange(i+1,  2).setValue(data.title    || rows[i][1]);
@@ -698,6 +750,21 @@ function editTask(taskId, data, callerLogin) {
       sheet.getRange(i+1, 14).setValue(data.priority || rows[i][13]);
 
       audit(callerLogin, "EDIT", taskId, String(data.title||"").substring(0,80));
+
+      if (newTitle !== oldTitle)
+        logTaskHistory(taskId, callerLogin, "EDIT", "title", oldTitle, newTitle, "Назва: " + (oldTitle || "—") + " → " + newTitle);
+      if (newDesc !== oldDesc)
+        logTaskHistory(taskId, callerLogin, "EDIT", "desc", "", "", "Оновив опис задачі");
+      if (newType !== oldType)
+        logTaskHistory(taskId, callerLogin, "EDIT", "type", oldType, newType, "Тип: " + (oldType || "—") + " → " + newType);
+      if (newStatus !== oldStatus)
+        logTaskHistory(taskId, callerLogin, "STATUS", "status", oldStatus, newStatus, (oldStatus || "—") + " → " + newStatus);
+      if (newDept !== oldDept)
+        logTaskHistory(taskId, callerLogin, "EDIT", "dept", oldDept, newDept, "Відділ: " + (oldDept || "—") + " → " + newDept);
+      if (newPrio !== oldPrio)
+        logTaskHistory(taskId, callerLogin, "EDIT", "priority", oldPrio, newPrio, "Пріоритет: " + (oldPrio || "—") + " → " + newPrio);
+      if (data.deadline !== undefined && newDlIso !== oldDlIso)
+        logTaskHistory(taskId, callerLogin, "EDIT", "deadline", oldDlIso, newDlIso, "Дедлайн: " + _fmtDateUA(oldDlIso) + " → " + _fmtDateUA(newDlIso));
 
       // Сповіщення про зміни при редагуванні задачі
       const me = String(callerLogin || "").toLowerCase().trim();
@@ -724,6 +791,20 @@ function editTask(taskId, data, callerLogin) {
       const removedExecs = oldExecs.filter(x => !effectiveExecs.includes(x));
       const coAdded      = newCoExecs.filter(x => !oldCoExecs.includes(x));
       const coRemoved    = oldCoExecs.filter(x => !newCoExecs.includes(x));
+      if (addedExecs.length || removedExecs.length) {
+        const exParts = [];
+        if (addedExecs.length)   exParts.push("додав " + _resolveUserNames(addedExecs).join(", "));
+        if (removedExecs.length) exParts.push("прибрав " + _resolveUserNames(removedExecs).join(", "));
+        logTaskHistory(taskId, callerLogin, "EDIT", "executors", _resolveUserNames(oldExecs).join(", "), _resolveUserNames(effectiveExecs).join(", "), "Виконавці: " + exParts.join("; "));
+      }
+      if (coAdded.length || coRemoved.length) {
+        const coParts = [];
+        if (coAdded.length)   coParts.push("додав " + _resolveUserNames(coAdded).join(", "));
+        if (coRemoved.length) coParts.push("прибрав " + _resolveUserNames(coRemoved).join(", "));
+        const oldCoName = oldCoExecs.length ? _resolveUserNames(oldCoExecs).join(", ") : "—";
+        const newCoName = newCoExecs.length ? _resolveUserNames(newCoExecs).join(", ") : "—";
+        logTaskHistory(taskId, callerLogin, "EDIT", "coExec", oldCoName, newCoName, "Співвиконавці: " + coParts.join("; "));
+      }
       const newlyAssigned = [...new Set([...addedExecs, ...coAdded])].filter(l => l && l !== me);
       if (newlyAssigned.length) {
         _notifyMany(newlyAssigned,
@@ -814,6 +895,95 @@ function getComments(taskId) {
   } catch(_) { return []; }
 }
 
+function _activityTimeMs(val) {
+  if (val instanceof Date) return isNaN(val.getTime()) ? 0 : val.getTime();
+  const s = String(val || "").trim();
+  if (!s) return 0;
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  const t = new Date(s).getTime();
+  return isNaN(t) ? 0 : t;
+}
+
+function getTaskActivity(taskId, callerLogin) {
+  try {
+    if (!taskId) return { ok: false, err: "Не вказано задачу", history: [], comments: [], hasHistory: false };
+    const myLogin = String(callerLogin || "").toLowerCase().trim();
+    const caller  = getUser(myLogin);
+    if (!caller) return { ok: false, err: "Не авторизовано", history: [], comments: [], hasHistory: false };
+    if (!caller.active) return { ok: false, err: "Акаунт деактивовано", history: [], comments: [], hasHistory: false };
+
+    const taskRow = _getTaskRow(taskId);
+    if (!taskRow) return { ok: false, err: "Задачу не знайдено", history: [], comments: [], hasHistory: false };
+
+    const execs   = parseExecs(String(taskRow[6] || ""));
+    const coExecs = parseCoExecs(taskRow[7]);
+    const author  = String(taskRow[8] || "").toLowerCase().trim();
+    const dept    = String(taskRow[5] || "").trim();
+    const isExec  = execs.includes(myLogin) || coExecs.includes(myLogin);
+    const isAuth  = author === myLogin;
+    const isDept  = dept === String(caller.dept || "").trim();
+
+    let visible = false;
+    if (caller.role === "Адмін" || caller.role === "Дирекція") visible = true;
+    else if (caller.role === "Керівник") visible = isDept || isExec || isAuth;
+    else visible = isExec || isAuth;
+    if (!visible) return { ok: false, err: "Немає доступу до цієї задачі", history: [], comments: [], hasHistory: false };
+
+    const hRows = getOrCreate("TaskHistory", ["id","taskId","timestamp","actor","actorName","eventType","field","oldValue","newValue","summary"])
+      .getDataRange().getValues();
+    const history = [];
+    for (let i = 1; i < hRows.length; i++) {
+      const r = hRows[i];
+      if (String(r[1]) !== String(taskId)) continue;
+      history.push({
+        id:        String(r[0] || ""),
+        kind:      "history",
+        time:      _cellIso(r[2], false) || String(r[2] || ""),
+        _ts:       _activityTimeMs(r[2]),
+        _rowIdx:   i,
+        actor:     String(r[3] || ""),
+        actorName: String(r[4] || r[3] || ""),
+        eventType: String(r[5] || ""),
+        field:     String(r[6] || ""),
+        oldValue:  String(r[7] || ""),
+        newValue:  String(r[8] || ""),
+        summary:   String(r[9] || "")
+      });
+    }
+
+    const cRows = getOrCreate("Comments", ["id","taskId","author","authorName","text","createdAt"])
+      .getDataRange().getValues();
+    const comments = [];
+    for (let i = 1; i < cRows.length; i++) {
+      const r = cRows[i];
+      if (String(r[1]) !== String(taskId)) continue;
+      comments.push({
+        id:        String(r[0] || ""),
+        kind:      "comment",
+        time:      _fmtDateTimeUA(r[5]),
+        _ts:       _activityTimeMs(r[5]),
+        _rowIdx:   i,
+        actor:     String(r[2] || ""),
+        actorName: String(r[3] || r[2] || ""),
+        text:      String(r[4] || "")
+      });
+    }
+
+    const byNewest = (a, b) => ((b._ts || 0) - (a._ts || 0)) || (b._rowIdx - a._rowIdx);
+    history.sort(byNewest);
+    comments.sort(byNewest);
+    history.forEach(x => { delete x._ts; delete x._rowIdx; });
+    comments.forEach(x => { delete x._ts; delete x._rowIdx; });
+
+    return { ok: true, history, comments, hasHistory: history.length > 0 };
+  } catch(e) {
+    return { ok: false, err: e.message, history: [], comments: [], hasHistory: false };
+  }
+}
+
 // ─── ФАЙЛИ ───────────────────────────────────────
 // Колонка "kind": "file" — завантажений файл (має Drive-копію), "link" — зовнішнє посилання.
 // Старі рядки без kind визначаються за префіксом "🔗" у назві.
@@ -876,6 +1046,7 @@ function uploadTaskFile(taskId, fileName, base64Data, mimeType, callerLogin) {
         callerLogin.toLowerCase().trim(), nowStr(), "file"
       ]);
     audit(callerLogin, "FILE_UPLOAD", taskId, fileName);
+    logTaskHistory(taskId, callerLogin, "FILE_ADD", "file", "", fileName, "Додав файл: " + fileName);
     return { ok: true, url: file.getUrl(), name: fileName };
   } catch(e) {
     Logger.log("uploadTaskFile: " + e.message);
@@ -899,6 +1070,8 @@ function addDriveLinkToTask(taskId, linkUrl, linkName, callerLogin) {
         "link"
       ]);
     audit(callerLogin, "LINK_ADD", taskId, linkUrl);
+    const linkLabel = linkName ? linkName : linkUrl.substring(0, 50);
+    logTaskHistory(taskId, callerLogin, "FILE_ADD", "link", "", linkLabel, "Додав посилання: " + linkLabel);
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
 }
@@ -956,7 +1129,9 @@ function deleteTaskFile(fileId, callerLogin) {
           audit(callerLogin, "FILE_DRIVE_MISSING", String(rows[i][1]||""), fileName);
         }
       }
+      const fTaskId = String(rows[i][1]||"");
       sheet.deleteRow(i+1);
+      logTaskHistory(fTaskId, callerLogin, "FILE_DEL", "file", fileName, "", "Видалив файл: " + fileName);
       return { ok: true };
     }
     return { ok: false, err: "Файл не знайдено" };
@@ -1688,8 +1863,6 @@ function deactivateUser(login, transferTo, callerLogin) {
       if (!newExecUser || !newExecUser.active) return { ok: false, err: "Новий виконавець не знайдений або деактивований" };
     }
 
-    sh("Users").getRange(targetUser.row, 9).setValue("деактивований");
-
     let transferred = 0;
     const transferredTitles = [];
     if (toCl) {
@@ -1709,6 +1882,9 @@ function deactivateUser(login, transferTo, callerLogin) {
           const inCoExec = coExecs.includes(cl);
           if (!inExec && !inCoExec) continue;
 
+          const oldExecs   = execs.slice();
+          const oldCoExecs = coExecs.slice();
+
           if (inExec) {
             execs = execs.filter(x => x !== cl);
             if (!execs.includes(toCl)) execs.push(toCl);
@@ -1721,11 +1897,37 @@ function deactivateUser(login, transferTo, callerLogin) {
 
           taskSheet.getRange(i+1, 7).setValue(JSON.stringify(execs));
           taskSheet.getRange(i+1, 8).setValue(serialCoExecs(coExecs));
+          if (inExec) {
+            logTaskHistory(
+              String(r[0]),
+              callerLogin,
+              "TASK_REASSIGN",
+              "executors",
+              _resolveUserNames(oldExecs).join(", "),
+              _resolveUserNames(execs).join(", "),
+              "Передано при деактивації: " + targetUser.name + " → " + newExecUser.name
+            );
+          }
+          if (inCoExec) {
+            logTaskHistory(
+              String(r[0]),
+              callerLogin,
+              "TASK_REASSIGN",
+              "coExec",
+              _resolveUserNames(oldCoExecs).join(", "),
+              coExecs.length ? _resolveUserNames(coExecs).join(", ") : "—",
+              "Співвиконавця передано при деактивації: " + targetUser.name + " → " + newExecUser.name
+            );
+          }
           transferred++;
           if (transferredTitles.length < 10) transferredTitles.push("• [" + r[0] + "] " + String(r[1]||""));
         }
       }
     }
+
+    // Статус деактивації записуємо лише після успішного перенесення всіх задач,
+    // щоб при частковому збої запису повторний виклик міг продовжити з решти задач.
+    sh("Users").getRange(targetUser.row, 9).setValue("деактивований");
 
     const detail = toCl ? ("transferTo:" + toCl + ", transferred:" + transferred) : "no_transfer";
     audit(callerLogin, "USER_DEACTIVATE", cl, detail);
@@ -2618,6 +2820,7 @@ function initSheets() {
   getOrCreate("Settings",     ["key","value"]);
   getOrCreate("TgCodes",      ["code","login","createdAt","expiresAt"]);
   getOrCreate("AuditLog",     ["timestamp","actor","action","targetId","detail"]);
+  getOrCreate("TaskHistory",  ["id","taskId","timestamp","actor","actorName","eventType","field","oldValue","newValue","summary"]);
   getOrCreate("TaskFiles",    TASK_FILES_HEADERS.slice());
   // Оголошення
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);

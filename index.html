@@ -173,6 +173,37 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .mttl{font-size:15px;font-weight:800;color:var(--tx);}
 .mcl{width:30px;height:30px;background:var(--sf2);border:1px solid var(--bd);border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--tx2);cursor:pointer;font-family:inherit;transition:color .14s;}
 .mcl:hover{color:var(--tx);}
+.mhdr-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;margin-left:9px;}
+.act-wrap{border-top:1px solid var(--bd);padding-top:12px;margin-top:10px;}
+.act-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
+.act-ttl{font-size:12px;font-weight:800;color:var(--tx);}
+.act-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;background:var(--sf2);border:1px solid var(--bd);border-radius:10px;padding:3px;margin-bottom:10px;}
+.act-tab{background:transparent;border:none;border-radius:7px;padding:6px 8px;font-size:11px;font-weight:700;color:var(--tx3);cursor:pointer;font-family:inherit;transition:background .14s,color .14s;}
+.act-tab.on{background:var(--sf);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.18);}
+.act-list{display:flex;flex-direction:column;gap:7px;max-height:260px;overflow-y:auto;padding:2px 0 4px;}
+.act-item{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border-radius:9px;background:var(--sf2);border:1px solid var(--bd);}
+.act-item.is-comment{background:rgba(247,132,17,.06);border-color:rgba(247,132,17,.22);}
+.act-ico{width:24px;height:24px;border-radius:7px;background:var(--sf);border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--tx2);margin-top:1px;}
+.act-body{flex:1;min-width:0;}
+.act-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:2px;}
+.act-actor{font-size:11px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.act-time{font-size:9px;color:var(--tx3);font-family:'JetBrains Mono',monospace;flex-shrink:0;}
+.act-txt{font-size:11px;color:var(--tx2);line-height:1.45;word-break:break-word;}
+.act-note{font-size:10px;color:var(--tx3);text-align:center;padding:8px 10px;border:1px dashed var(--bd);border-radius:8px;margin-top:2px;}
+.act-inp-row{display:flex;gap:7px;margin-top:9px;}
+.act-spin{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px;color:var(--tx3);font-size:11px;}
+.act-spin .task-spinner{width:16px;height:16px;border-width:2px;}
+.det-grid{display:flex;flex-direction:column;gap:8px;}
+.det-left{display:flex;flex-direction:column;}
+.det-right{display:flex;flex-direction:column;}
+@media(min-width:1024px){
+  #mDet .mdl{max-width:880px;height:82vh;max-height:700px;display:flex;flex-direction:column;overflow:hidden;padding-bottom:18px;}
+  .det-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:18px;flex:1;min-height:0;overflow:hidden;}
+  .det-left{overflow-y:auto;padding-right:4px;min-height:0;}
+  .det-right{min-height:0;border-left:1px solid var(--bd);padding-left:16px;}
+  .det-right .act-wrap{border-top:none;padding-top:0;margin-top:0;display:flex;flex-direction:column;flex:1;min-height:0;}
+  .det-right .act-list{flex:1;max-height:none;min-height:0;overflow-y:auto;}
+}
 /* ════════════════ TOASTS ════════════════ */
 #toasts{position:fixed;top:14px;right:14px;z-index:999;display:flex;flex-direction:column;gap:7px;pointer-events:none;min-width:200px;}
 .tst{background:var(--sf);border:1px solid var(--bd2);border-radius:11px;padding:9px 13px;font-size:11px;font-weight:700;color:var(--tx);box-shadow:var(--sh);display:flex;align-items:center;gap:7px;opacity:0;transform:translateX(36px);transition:.2s;pointer-events:auto;}
@@ -1043,30 +1074,52 @@ body.light .st-det .st-wt{color:#5b21b6;}
         <div id="dId" style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--tx3);margin-bottom:2px;"></div>
         <div id="dTi" style="font-size:15px;font-weight:800;color:var(--tx);line-height:1.3;"></div>
       </div>
-      <button class="mcl" onclick="copyTaskLink()" title="Копіювати посилання" aria-label="Копіювати посилання" style="flex-shrink:0;margin-left:9px;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"></path></svg></button>
-      <button class="mcl" onclick="closeM('mDet')" style="flex-shrink:0;margin-left:6px;">x</button>
+      <div class="mhdr-actions">
+        <button class="mcl" onclick="copyTaskLink()" title="Копіювати посилання" aria-label="Копіювати посилання"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"></path></svg></button>
+        <button id="dEdB" class="mcl" onclick="openEdit(curDetId)" title="Редагувати" aria-label="Редагувати" style="display:none;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18.5 9.5a2 2 0 00-3-3L5 17v3z"></path></svg></button>
+        <button class="mcl" onclick="closeM('mDet')" title="Закрити" aria-label="Закрити">x</button>
+      </div>
     </div>
-    <div id="dRvB" style="display:none;" class="rvb"><div class="rvbl"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.3-4.2A8 8 0 1121 12z"></path></svg> Коментар керівника</div><div id="dRvT" class="rvbt"></div></div>
-    <div id="dWtB" style="display:none;" class="wtb"><div class="wtbl"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><circle cx="12" cy="12" r="9"></circle><path d="M10 9v6M14 9v6"></path></svg>Причина очікування</div><div id="dWtT" class="wtbt"></div></div>
-    <div id="dDe" style="display:none;font-size:11px;color:var(--tx2);background:var(--sf2);border-radius:9px;padding:9px 11px;margin-bottom:7px;white-space:pre-line;line-height:1.5;"></div>
-    <!-- Таймлайн -->
-    <div id="dTL" style="margin:6px 0;"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0;">
-      <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Статус</div><div id="dSt" style="font-size:12px;font-weight:700;color:var(--tx);"></div></div>
-      <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Пріоритет</div><div id="dPr" style="font-size:12px;font-weight:700;color:var(--tx);"></div></div>
-      <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Дедлайн</div><div id="dDl" style="font-size:11px;font-weight:600;color:var(--tx);font-family:'JetBrains Mono',monospace;"></div></div>
-      <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Тип</div><div id="dTy" style="font-size:11px;font-weight:600;color:var(--tx);"></div></div>
-      <div class="csm" style="grid-column:span 2;"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Виконавці</div><div id="dEx" style="font-size:11px;font-weight:600;color:var(--tx);"></div></div>
-      <div class="csm" style="grid-column:span 2;"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Постановник</div><div id="dAu" style="font-size:11px;font-weight:600;color:var(--tx);"></div></div>
-    </div>
-    <div id="dMt" style="display:none;background:rgba(191,208,91,.08);border:1px solid rgba(191,208,91,.2);border-radius:9px;padding:9px 11px;margin-bottom:7px;align-items:center;gap:7px;">
-      <span>📡</span><a id="dML" href="#" target="_blank" style="font-size:12px;font-weight:700;color:var(--gr);text-decoration:none;">Відкрити Google Meet</a>
-    </div>
-    <div id="dAct" style="display:flex;flex-direction:column;gap:7px;margin-bottom:9px;"></div>
-    <div style="display:flex;gap:7px;padding-top:9px;border-top:1px solid var(--bd);">
-      <button onclick="openCommD(curDetId)" class="btn bgh bsm" style="flex:1;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.3-4.2A8 8 0 1121 12z"></path></svg> Коментарі</button>
-      <button onclick="openFilesM(curDetId)" class="btn bgh bsm">Файли</button>
-      <button id="dEdB" onclick="openEdit(curDetId)" class="btn bgh bsm" style="display:none;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 20h4L18.5 9.5a2 2 0 00-3-3L5 17v3z"></path></svg></button>
+    <div class="det-grid">
+      <div class="det-left">
+        <div id="dRvB" style="display:none;" class="rvb"><div class="rvbl"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.3-4.2A8 8 0 1121 12z"></path></svg> Коментар керівника</div><div id="dRvT" class="rvbt"></div></div>
+        <div id="dWtB" style="display:none;" class="wtb"><div class="wtbl"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><circle cx="12" cy="12" r="9"></circle><path d="M10 9v6M14 9v6"></path></svg>Причина очікування</div><div id="dWtT" class="wtbt"></div></div>
+        <div id="dDe" style="display:none;font-size:11px;color:var(--tx2);background:var(--sf2);border-radius:9px;padding:9px 11px;margin-bottom:7px;white-space:pre-line;line-height:1.5;"></div>
+        <!-- Таймлайн -->
+        <div id="dTL" style="margin:6px 0;"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0;">
+          <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Статус</div><div id="dSt" style="font-size:12px;font-weight:700;color:var(--tx);"></div></div>
+          <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Пріоритет</div><div id="dPr" style="font-size:12px;font-weight:700;color:var(--tx);"></div></div>
+          <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Дедлайн</div><div id="dDl" style="font-size:11px;font-weight:600;color:var(--tx);font-family:'JetBrains Mono',monospace;"></div></div>
+          <div class="csm"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Тип</div><div id="dTy" style="font-size:11px;font-weight:600;color:var(--tx);"></div></div>
+          <div class="csm" style="grid-column:span 2;"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Виконавці</div><div id="dEx" style="font-size:11px;font-weight:600;color:var(--tx);"></div></div>
+          <div class="csm" style="grid-column:span 2;"><div style="font-size:7px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;">Постановник</div><div id="dAu" style="font-size:11px;font-weight:600;color:var(--tx);"></div></div>
+        </div>
+        <div id="dMt" style="display:none;background:rgba(191,208,91,.08);border:1px solid rgba(191,208,91,.2);border-radius:9px;padding:9px 11px;margin-bottom:7px;align-items:center;gap:7px;">
+          <span>📡</span><a id="dML" href="#" target="_blank" style="font-size:12px;font-weight:700;color:var(--gr);text-decoration:none;">Відкрити Google Meet</a>
+        </div>
+        <div id="dAct" style="display:flex;flex-direction:column;gap:7px;margin-bottom:9px;"></div>
+        <button id="dFilesBtn" onclick="openFilesM(curDetId)" class="btn bgh bsm" style="width:100%;display:flex;align-items:center;justify-content:space-between;">
+          <span style="display:inline-flex;align-items:center;gap:6px;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 6"></path></svg> Файли</span>
+          <span id="dFilesCnt" style="font-size:10px;color:var(--tx3);font-family:'JetBrains Mono',monospace;">...</span>
+        </button>
+      </div>
+      <div class="det-right">
+        <div class="act-wrap">
+          <div class="act-head">
+            <div class="act-ttl">Активність</div>
+          </div>
+          <div class="act-tabs">
+            <button id="actTabComments" class="act-tab on" onclick="setDetActTab('comments')">Коментарі</button>
+            <button id="actTabHistory" class="act-tab" onclick="setDetActTab('history')">Історія змін</button>
+          </div>
+          <div id="dActList" class="act-list"></div>
+          <div class="act-inp-row">
+            <input id="dCmInp" type="text" class="inp" placeholder="Написати коментар..." style="flex:1;" onkeydown="if(event.key==='Enter')submitDetComm()">
+            <button id="dCmBtn" class="btn bp" onclick="submitDetComm()" style="padding:8px 14px;">→</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -1276,6 +1329,18 @@ function _demoAPI(fn, params, onSuccess) {
         onSuccess({ ok:true, items: DEMO.ann }); break;
       case 'getComments':
         onSuccess([ { author:'ivanov', name:'Іван Петренко', time:'10:24', text:'Прошу пришвидшити виконання.' }, { author:'demo', name:'Демо Користувач', time:'10:31', text:'Добре, зроблю до кінця дня.' } ]); break;
+      case 'getTaskActivity':
+        onSuccess({
+          ok: true,
+          hasHistory: true,
+          comments: [
+            { id:'dc1', kind:'comment', actor:'ivanov', actorName:'Іван Петренко', time:'2026-12-06 10:24', text:'Прошу пришвидшити виконання.' },
+            { id:'dc2', kind:'comment', actor:'demo', actorName:'Демо Користувач', time:'2026-12-06 10:31', text:'Добре, зроблю до кінця дня.' }
+          ],
+          history: [
+            { id:'dh1', kind:'history', actor:'ivanov', actorName:'Іван Петренко', time:'2026-12-06 09:00', eventType:'CREATE', field:'', oldValue:'', newValue:'', summary:'Створив задачу' }
+          ]
+        }); break;
       case 'getTaskFiles': case 'getInfoFiles':
         onSuccess({ ok:true, files:[] }); break;
       case 'getTgBotName':
@@ -1463,6 +1528,7 @@ function _argsToParams(fn, args) {
     'deleteTask':         { taskId:a[0], caller:a[1] },
     'addComment':         { taskId:a[0], text:a[1], caller:a[2] },
     'getComments':        { taskId:a[0] },
+    'getTaskActivity':    { taskId:a[0], caller:a[1] },
     'uploadTaskFile':     { taskId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], caller:a[4] },
     'addDriveLinkToTask': { taskId:a[0], url:a[1], name:a[2], caller:a[3] },
     'getTaskFiles':       { taskId:a[0] },
@@ -1554,6 +1620,7 @@ var execTasks=[], mineTasks=[];
 var execFilter = { mine:'', all:'' };
 var selExecs=[], selCoExecs=[], editTId=null, editUId=null, editIId=null;
 var revId='', commId='', curDetId='', filesId='', infoFilesId='';
+var detActTab='comments', detActData={history:[],comments:[],hasHistory:false}, detViewSeq=0, detActSeq=0;
 var taskDataReady=false;
 var tasksLoadState='loading';  // 'loading' | 'loaded' | 'error'
 var _statusBusy={}, _taskSaveSeq=0, _taskSavePending=0, _revBusy=false;
@@ -2027,6 +2094,10 @@ function refresh() {
       buildViews(); updateBadges();
       taskDataReady=true;
       syncTaskLinkFromUrl();
+      var detModalEl=document.getElementById('mDet');
+      if (curDetId && detModalEl && detModalEl.style.display!=='none') {
+        openDet(curDetId, true, detActTab);
+      }
     })
     .withFailureHandler(function(){
       if (seq!==sessionSeq || !me) return;
@@ -2503,7 +2574,7 @@ function now(){ return new Date(); }
 // ══════════════════════════════════════════
 //  ДЕТАЛІ ЗАДАЧІ
 // ══════════════════════════════════════════
-function openDet(tid, fromUrl) {
+function openDet(tid, fromUrl, initialTab) {
   var t=null; for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){t=allTasks[i];break;} }
   if (!t) return;
   curDetId=tid;
@@ -2576,7 +2647,183 @@ function openDet(tid, fromUrl) {
 
   var eb=document.getElementById('dEdB');
   if (isMgr&&!['Виконано','Скасовано'].includes(t.status)) eb.style.display=''; else eb.style.display='none';
+  detViewSeq++;
+  detActSeq++;
+  var cmInp=document.getElementById('dCmInp');
+  if (cmInp) { cmInp.value=''; cmInp.disabled=false; }
+  var cmBtn=document.getElementById('dCmBtn');
+  if (cmBtn) { cmBtn.disabled=false; cmBtn.textContent='→'; }
+  var fcEl=document.getElementById('dFilesCnt');
+  if (fcEl) fcEl.textContent='...';
+  detActData={history:[],comments:[],hasHistory:false};
+  setDetActTab(initialTab||'comments', true);
+  var cTab=document.getElementById('actTabComments');
+  var hTab=document.getElementById('actTabHistory');
+  if (cTab) cTab.textContent='Коментарі';
+  if (hTab) hTab.textContent='Історія змін';
   openM('mDet');
+  loadDetActivity(tid);
+  loadDetFilesCount(tid);
+}
+
+function loadDetFilesCount(tid) {
+  google.script.run
+    .withSuccessHandler(function(res){
+      if (curDetId!==tid) return;
+      var cnt=(res&&Array.isArray(res.files))?res.files.length:0;
+      var el=document.getElementById('dFilesCnt');
+      if (el) el.textContent=cnt?String(cnt):'Немає';
+    })
+    .withFailureHandler(function(){
+      if (curDetId!==tid) return;
+      var el=document.getElementById('dFilesCnt');
+      if (el) el.textContent='Відкрити';
+    })
+    .getTaskFiles(tid);
+}
+
+function setDetActTab(tab, skipRender) {
+  detActTab = (tab === 'history') ? 'history' : 'comments';
+  var map = { comments:'actTabComments', history:'actTabHistory' };
+  Object.keys(map).forEach(function(k){
+    var el=document.getElementById(map[k]);
+    if (el) el.classList.toggle('on', k===detActTab);
+  });
+  if (!skipRender) renderDetActivity();
+}
+
+function _updateActTabCounts() {
+  var cTab=document.getElementById('actTabComments');
+  var hTab=document.getElementById('actTabHistory');
+  if (cTab) cTab.textContent='Коментарі ('+detActData.comments.length+')';
+  if (hTab) hTab.textContent='Історія змін ('+detActData.history.length+')';
+}
+
+function loadDetActivity(tid, silent) {
+  var reqSeq = ++detActSeq;
+  var list=document.getElementById('dActList');
+  if (list && !silent) list.innerHTML='<div class="act-spin"><span class="task-spinner"></span>Завантаження активності...</div>';
+  google.script.run
+    .withSuccessHandler(function(res){
+      if (curDetId!==tid || reqSeq!==detActSeq) return;
+      if (!res || res.ok === false) {
+        var errL=document.getElementById('dActList');
+        if (errL) errL.innerHTML='<div style="color:var(--rd);text-align:center;font-size:11px;padding:14px;">'+h((res&&res.err)||'Не вдалося завантажити активність')+'</div>';
+        return;
+      }
+      detActData = {
+        history: Array.isArray(res.history)?res.history:[],
+        comments: Array.isArray(res.comments)?res.comments:[],
+        hasHistory: !!res.hasHistory
+      };
+      renderDetActivity();
+    })
+    .withFailureHandler(function(){
+      if (curDetId!==tid || reqSeq!==detActSeq) return;
+      var l=document.getElementById('dActList');
+      if (l) l.innerHTML='<div style="color:var(--rd);text-align:center;font-size:11px;padding:14px;">Не вдалося завантажити активність</div>';
+    })
+    .getTaskActivity(tid, me ? me.login : '');
+}
+
+function _actIconSvg(item) {
+  if (item.kind==='comment') return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.3-4.2A8 8 0 1121 12z"></path></svg>';
+  if (item.eventType==='CREATE') return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>';
+  if (item.eventType==='STATUS') return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path></svg>';
+  if (item.eventType==='FILE_ADD'||item.eventType==='FILE_DEL') return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 6"></path></svg>';
+  return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18.5 9.5a2 2 0 00-3-3L5 17v3z"></path></svg>';
+}
+
+function renderDetActivity() {
+  _updateActTabCounts();
+  var list=document.getElementById('dActList');
+  if (!list) return;
+  var items = detActTab==='comments' ? detActData.comments.slice() : detActData.history.slice();
+
+  list.innerHTML='';
+  if (!items.length) {
+    var emptyMsg = detActTab==='comments'
+      ? 'Коментарів поки немає'
+      : 'Історія змін поки що порожня';
+    list.innerHTML='<div class="act-note">'+emptyMsg+'</div>';
+    return;
+  }
+
+  var frag=document.createDocumentFragment();
+  items.forEach(function(item){
+    var row=document.createElement('div');
+    row.className='act-item'+(item.kind==='comment'?' is-comment':'');
+    var bodyText = item.kind==='comment' ? item.text : (item.summary||'Оновив задачу');
+    row.innerHTML=
+      '<div class="act-ico">'+_actIconSvg(item)+'</div>'+
+      '<div class="act-body">'+
+        '<div class="act-top">'+
+          '<span class="act-actor">'+h(item.actorName||item.actor||'Система')+'</span>'+
+          '<span class="act-time">'+(item.pending?'Надсилається...':h(fmtDate(item.time)))+'</span>'+
+        '</div>'+
+        '<div class="act-txt">'+h(bodyText)+'</div>'+
+      '</div>';
+    frag.appendChild(row);
+  });
+  list.appendChild(frag);
+}
+
+function submitDetComm() {
+  var inp=document.getElementById('dCmInp');
+  var btn=document.getElementById('dCmBtn');
+  var txt=inp?inp.value.trim():'';
+  if (!txt||!curDetId) return;
+  var tid=curDetId;
+  var viewSeq=detViewSeq;
+  detActSeq++;
+  inp.value='';
+  inp.disabled=true;
+  if (btn) {
+    btn.disabled=true;
+    btn.innerHTML='<span class="task-spinner" style="width:13px;height:13px;border-width:2px;"></span>';
+  }
+  var tempId='tmp-'+Date.now();
+  var tempItem={
+    id:tempId,
+    kind:'comment',
+    pending:true,
+    time:new Date().toISOString(),
+    actor:me.login,
+    actorName:me.name||me.login,
+    text:txt
+  };
+  detActData.comments.unshift(tempItem);
+  if (detActTab==='history') setDetActTab('comments', true);
+  renderDetActivity();
+
+  google.script.run
+    .withSuccessHandler(function(r){
+      var sameView=(curDetId===tid && viewSeq===detViewSeq);
+      if (sameView) {
+        if (inp) inp.disabled=false;
+        if (btn) { btn.disabled=false; btn.textContent='→'; }
+      }
+      if (r && r.ok === false) {
+        if (sameView) {
+          detActData.comments = detActData.comments.filter(function(c){ return c.id!==tempId; });
+          renderDetActivity();
+          if (inp) inp.value=txt;
+        }
+        toast(r.err||'Помилка надсилання коментаря','err');
+        return;
+      }
+      if (sameView) loadDetActivity(tid, true);
+    })
+    .withFailureHandler(function(){
+      if (curDetId===tid && viewSeq===detViewSeq) {
+        detActData.comments = detActData.comments.filter(function(c){ return c.id!==tempId; });
+        renderDetActivity();
+        if (inp) { inp.disabled=false; inp.value=txt; }
+        if (btn) { btn.disabled=false; btn.textContent='→'; }
+      }
+      toast('Помилка надсилання коментаря','err');
+    })
+    .addComment(tid, txt, me.login);
 }
 
 // ══════════════════════════════════════════
@@ -3540,9 +3787,16 @@ function loadTaskFiles(tid) {
   google.script.run
     .withSuccessHandler(function(r) {
       list.innerHTML='';
-      if (!r.ok||!r.files||!r.files.length) { list.innerHTML='<div style="color:var(--tx3);font-size:11px;padding:7px;text-align:center;">Файлів ще немає</div>'; return; }
+      var files = (r && r.ok && Array.isArray(r.files)) ? r.files : [];
+      if (curDetId === tid) {
+        var fcEl = document.getElementById('dFilesCnt');
+        if (fcEl) fcEl.textContent = files.length ? String(files.length) : 'Немає';
+        var detEl = document.getElementById('mDet');
+        if (detEl && detEl.style.display !== 'none') loadDetActivity(tid, true);
+      }
+      if (!r.ok||!files.length) { list.innerHTML='<div style="color:var(--tx3);font-size:11px;padding:7px;text-align:center;">Файлів ще немає</div>'; return; }
       var frag=document.createDocumentFragment();
-      r.files.forEach(function(f) {
+      files.forEach(function(f) {
         var isLk = f.kind ? f.kind==='link' : f.name.indexOf('🔗')===0;
         var div=document.createElement('div'); div.className='fi-item';
         div.innerHTML='<span class="fi-ico">'+(isLk?'🔗':'📄')+'</span>' +
@@ -4696,7 +4950,7 @@ function openM(id){ document.getElementById(id).style.display='flex'; document.b
 function closeM(id){
   document.getElementById(id).style.display='none';
   document.body.style.overflow='';
-  if (id==='mDet') { curDetId=''; if (getTaskHash()!==null) updateTaskUrl('', true); }
+  if (id==='mDet') { curDetId=''; detViewSeq++; detActSeq++; if (getTaskHash()!==null) updateTaskUrl('', true); }
 }
 function showE(id){ var el=document.getElementById(id); if(el) el.style.display=''; }
 function barOn(){ document.getElementById('tbar').style.opacity='1'; }

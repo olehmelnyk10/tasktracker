@@ -2305,6 +2305,17 @@ function _taskMatchesDeadline(t, mode) {
   return true;
 }
 
+function _execTaskMatches(t, opts) {
+  opts = opts || {};
+  if (!t || t.title==='title' || t.id==='id') return false; // службові рядки
+  if (opts.status && t.status!==opts.status) return false;
+  if (!_taskMatchesDeadline(t, opts.deadline)) return false;
+  if (opts.priority && t.priority!==opts.priority) return false;
+  var q = opts.query ? String(opts.query).toLowerCase() : '';
+  if (q && String(t.title||'').toLowerCase().indexOf(q)===-1 && String(t.id||'').toLowerCase().indexOf(q)===-1) return false;
+  return true;
+}
+
 function renderExec() {
   var list=document.getElementById('exList'), empty=document.getElementById('exEmpty');
   var q=_taskSearchValue('ex');
@@ -2313,12 +2324,7 @@ function renderExec() {
   if (renderTaskLoadState(list, empty)) return;
   // Показуємо ВСІ задачі де я виконавець — включно виконані/архівні
   var tasks=execTasks.filter(function(t) {
-    if (t.title==='title' || t.id==='id') return false; // службові рядки
-    if (execF && t.status!==execF) return false;
-    if (!_taskMatchesDeadline(t, dl)) return false;
-    if (pr && t.priority!==pr) return false;
-    if (q && t.title.toLowerCase().indexOf(q)===-1 && t.id.toLowerCase().indexOf(q)===-1) return false;
-    return true;
+    return _execTaskMatches(t, { status: execF, deadline: dl, priority: pr, query: q });
   }).sort(function(a,b) {
     // Активні задачі спочатку, потім архівні
     var active=['На доопрацювання','Нова','В роботі','Очікує','На перевірці'];

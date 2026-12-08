@@ -26,9 +26,12 @@ function cloneCell(v) {
   return (v instanceof Date) ? new Date(v.getTime()) : v;
 }
 
-// Порожні клітинки Sheets віддає як '' (не null/undefined)
+// Порожні клітинки Sheets віддає як '' (не null/undefined);
+// провідний одинарний апостроф Google Sheets споживає як текстовий префікс при читанні getValues().
 function cellValue(v) {
-  return (v === null || v === undefined) ? '' : cloneCell(v);
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string' && v.charAt(0) === "'") return v.slice(1);
+  return cloneCell(v);
 }
 
 function makeSheet(rows) {

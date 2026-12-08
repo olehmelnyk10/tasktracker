@@ -115,6 +115,159 @@ describe('UI employees: _argsToParams, _empMatches, city filter, initials, _safe
   });
 });
 
+// ── Phase 4: save/delete params, validation, candidate helpers, UA_CITIES ─────
+describe('UI employees: _argsToParams for saveEmployee/deleteEmployee', () => {
+  it('maps saveEmployee to { data, caller }', () => {
+    const u = createUiSandbox();
+    const data = { id: 'E-1', fullName: 'Тест Тестович' };
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(u.api._argsToParams('saveEmployee', [data, 'admin']))),
+      { data, caller: 'admin' }
+    );
+  });
+
+  it('maps deleteEmployee with explicit mode/reassignToId/newManager/caller', () => {
+    const u = createUiSandbox();
+    const nm = { fullName: 'Новий Керівник', dept: 'Відділ кадрів', position: 'Шеф' };
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(u.api._argsToParams('deleteEmployee', ['E-1', 'existing', 'E-2', nm, 'admin']))),
+      { id: 'E-1', reassignMode: 'existing', reassignToId: 'E-2', newManager: nm, caller: 'admin' }
+    );
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(u.api._argsToParams('deleteEmployee', ['E-1', 'new', '', nm, 'admin']))),
+      { id: 'E-1', reassignMode: 'new', reassignToId: '', newManager: nm, caller: 'admin' }
+    );
+  });
+
+  it('applies deleteEmployee defaults (mode=clear, empty reassign, null newManager)', () => {
+    const u = createUiSandbox();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(u.api._argsToParams('deleteEmployee', ['E-1']))),
+      { id: 'E-1', reassignMode: 'clear', reassignToId: '', newManager: null }
+    );
+    const r = u.api._argsToParams('deleteEmployee', ['E-1', '', null, null, 'ann']);
+    assert.equal(r.reassignMode, 'clear');
+    assert.equal(r.reassignToId, '');
+    assert.equal(r.caller, 'ann');
+  });
+});
+
+describe('UI employees: validateEmpForm', () => {
+  const valid = () => ({ fullName: 'Петренко Іван', dept: 'Відділ кадрів', position: 'Менеджер' });
+
+  it('requires fullName, dept and position (trimmed, non-empty)', () => {
+    const u = createUiSandbox();
+    assert.equal(u.api.validateEmpForm({}), 'Вкажіть ПІБ');
+    assert.equal(u.api.validateEmpForm({ fullName: '   ', dept: 'X', position: 'Y' }), 'Вкажіть ПІБ');
+    assert.equal(u.api.validateEmpForm({ fullName: 'A', dept: '  ', position: 'Y' }), 'Вкажіть відділ');
+    assert.equal(u.api.validateEmpForm({ fullName: 'A', dept: 'X', position: '   ' }), 'Вкажіть посаду');
+    assert.equal(u.api.validateEmpForm(valid()), '');
+    assert.equal(u.api.validateEmpForm(null), 'Вкажіть ПІБ');
+  });
+
+  it('accepts a valid email and rejects a malformed one', () => {
+    const u = createUiSandbox();
+    const ok = Object.assign(valid(), { email: 'name@ramedas.com' });
+    assert.equal(u.api.validateEmpForm(ok), '');
+    for (const bad of ['name@ramedas', 'name ramedas.com', '@ramedas.com', 'name@.com', 'name@ramedas.', 'name@ramedas..com']) {
+      assert.equal(u.api.validateEmpForm(Object.assign(valid(), { email: bad })), 'Некоректна пошта', bad);
+    }
+  });
+
+  it('accepts a valid phone and rejects too-short or invalid-character phones', () => {
+    const u = createUiSandbox();
+    for (const good of ['+380501234567', '+380 50 123 45 67', '(044) 123-45-67', '1234567']) {
+      assert.equal(u.api.validateEmpForm(Object.assign(valid(), { phone: good })), '', good);
+    }
+    // fewer than 7 digits
+    assert.equal(u.api.validateEmpForm(Object.assign(valid(), { phone: '+380 12' })), 'Некоректний телефон');
+    // invalid characters
+    assert.equal(u.api.validateEmpForm(Object.assign(valid(), { phone: '+380abc1234567' })), 'Некоректний телефон');
+    assert.equal(u.api.validateEmpForm(Object.assign(valid(), { phone: '+380_123_4567' })), 'Некоректний телефон');
+  });
+
+  it('ignores empty optional fields', () => {
+    const u = createUiSandbox();
+    assert.equal(u.api.validateEmpForm(Object.assign(valid(), { email: '', phone: '', city: '', topics: '' })), '');
+    assert.equal(u.api.validateEmpForm(Object.assign(valid(), { email: '   ', phone: '   ' })), '');
+  });
+});
+
+describe('UI employees: manager candidate selection (cycle prevention)', () => {
+  // E-1 ← E-2 ← E-3 ; E-1 ← E-4 ← E-5 ; E-1 ← E-6
+  const hierarchy = [
+    { id: 'E-1', fullName: 'Один', managerId: '' },
+    { id: 'E-2', fullName: 'Два', managerId: 'E-1' },
+    { id: 'E-3', fullName: 'Три', managerId: 'E-2' },
+    { id: 'E-4', fullName: 'Чотири', managerId: 'E-1' },
+    { id: 'E-5', fullName: 'Пʼять', managerId: 'E-4' },
+    { id: 'E-6', fullName: 'Шість', managerId: 'E-1' }
+  ];
+  function seed() {
+    const u = createUiSandbox();
+    u.run('employeesList = ' + JSON.stringify(hierarchy) + ';');
+    return u;
+  }
+  const ids = (arr) => JSON.parse(JSON.stringify(arr)).map(x => x.id).sort();
+
+  it('_empDescendantIds returns all transitive descendants', () => {
+    const u = seed();
+    assert.deepEqual(
+      Object.keys(JSON.parse(JSON.stringify(u.run('_empDescendantIds("E-1")')))).sort(),
+      ['E-2', 'E-3', 'E-4', 'E-5', 'E-6']
+    );
+    assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(u.run('_empDescendantIds("E-3")')))), []);
+  });
+
+  it('empManagerCandidates excludes the card itself and all its descendants', () => {
+    const u = seed();
+    // Editing E-2: exclude E-2 and its descendant E-3 → E-1, E-4, E-5, E-6
+    assert.deepEqual(ids(u.run('empManagerCandidates("E-2")')), ['E-1', 'E-4', 'E-5', 'E-6']);
+    // Editing the root E-1: everything is a descendant → no candidates
+    assert.deepEqual(ids(u.run('empManagerCandidates("E-1")')), []);
+    // Creating a new card (no id): every existing card is a candidate
+    assert.deepEqual(ids(u.run('empManagerCandidates(null)')), ['E-1', 'E-2', 'E-3', 'E-4', 'E-5', 'E-6']);
+  });
+
+  it('empDeleteCandidates keeps direct subordinates but excludes indirect descendants of them', () => {
+    const u = seed();
+    // Deleting E-1: direct subs E-2,E-4,E-6 are allowed; indirect descendants E-3,E-5 are not
+    assert.deepEqual(ids(u.run('empDeleteCandidates("E-1")')), ['E-2', 'E-4', 'E-6']);
+    // Deleting E-2: only sub E-3 (a leaf) → no indirect exclusion, all others allowed
+    assert.deepEqual(ids(u.run('empDeleteCandidates("E-2")')), ['E-1', 'E-3', 'E-4', 'E-5', 'E-6']);
+    // Deleting a card that doesn't exist as manager still excludes itself
+    assert.ok(!ids(u.run('empDeleteCandidates("E-3")')).includes('E-3'));
+  });
+});
+
+describe('UI employees: UA_CITIES', () => {
+  it('is a non-empty list with no duplicates', () => {
+    const u = createUiSandbox();
+    const cities = JSON.parse(JSON.stringify(u.run('UA_CITIES')));
+    assert.ok(Array.isArray(cities));
+    assert.ok(cities.length >= 450 && cities.length <= 460, 'expected 450–460 cities, got ' + cities.length);
+    assert.equal(new Set(cities).size, cities.length, 'UA_CITIES must not contain duplicates');
+    cities.forEach(c => assert.equal(c, String(c).trim(), 'city must be trimmed'));
+    cities.forEach(c => assert.ok(c, 'city must be non-empty'));
+  });
+
+  it('contains key Ukrainian cities with current names', () => {
+    const u = createUiSandbox();
+    const cities = JSON.parse(JSON.stringify(u.run('UA_CITIES')));
+    const set = new Set(cities);
+    ['Київ', 'Львів', 'Одеса', 'Харків', 'Дніпро', 'Кропивницький', 'Кам\'янське',
+      'Звягель', 'Самар', 'Шептицький', 'Чорноморськ', 'Південне', 'Маріуполь', 'Кривий Ріг', 'Вінниця'
+    ].forEach(c => assert.ok(set.has(c), 'UA_CITIES missing: ' + c));
+  });
+
+  it('is sorted by the Ukrainian alphabet', () => {
+    const u = createUiSandbox();
+    const cities = JSON.parse(JSON.stringify(u.run('UA_CITIES')));
+    const sorted = cities.slice().sort((a, b) => a.localeCompare(b, 'uk'));
+    assert.deepEqual(cities, sorted);
+  });
+});
+
 // ── loadEmployees request lifecycle ───────────────────────────────────────────
 // Спільний каркас: мок google.script.run із ручним керуванням відповідями,
 // щоб відтворити порядок надходження запитів (включно зі зворотним).

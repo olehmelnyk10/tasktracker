@@ -372,3 +372,75 @@ describe('UI employees: loadEmployees request lifecycle', () => {
     assert.equal(u.elements.empTableCard.style.display, '');
   });
 });
+
+// ── Phase 5: employee photo upload transport, demo API, form photo state ─────
+describe('UI employees: uploadEmployeePhoto transport & form state', () => {
+  it('_argsToParams maps uploadEmployeePhoto to { fileName, base64, mimeType, caller }', () => {
+    const u = createUiSandbox();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(u.api._argsToParams('uploadEmployeePhoto', ['avatar.jpg', 'AAAA', 'image/jpeg', 'admin']))),
+      { fileName: 'avatar.jpg', base64: 'AAAA', mimeType: 'image/jpeg', caller: 'admin' }
+    );
+  });
+
+  it('uploadEmployeePhoto uses POST via FILE_FNS in GitHub Pages mode', () => {
+    const u = createUiSandbox();
+    const fetchCalls = [];
+    u.sandbox.AbortController = globalThis.AbortController;
+    u.sandbox.fetch = (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return Promise.resolve({ text: () => Promise.resolve(JSON.stringify({ ok: true, url: 'https://drive.google.com/thumbnail?id=F1&sz=w400', fileId: 'F1' })) });
+    };
+    u.api._callAPI('uploadEmployeePhoto', ['photo.jpg', 'AAAA', 'image/jpeg', 'admin'], () => {}, () => {});
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(fetchCalls[0].opts.method, 'POST');
+    const body = JSON.parse(fetchCalls[0].opts.body);
+    assert.equal(body.fn, 'uploadEmployeePhoto');
+    assert.deepEqual(body.p, { fileName: 'photo.jpg', base64: 'AAAA', mimeType: 'image/jpeg', caller: 'admin' });
+  });
+
+  it('_demoAPI uploadEmployeePhoto validates HR rights, MIME and size', () => {
+    const u = createUiSandbox();
+    u.sandbox.setTimeout = (fn) => { fn(); return 0; };
+    u.run('GAS_API_URL = "";');
+
+    let res = null;
+    u.run('DEMO.me = { login:"ann", role:"Співробітник", hrAccess:false };');
+    u.api._demoAPI('uploadEmployeePhoto', ['a.jpg', 'AAAA', 'image/jpeg', 'ann'], r => { res = r; });
+    assert.equal(res.ok, false);
+    assert.equal(res.err, 'Недостатньо прав');
+
+    u.run('DEMO.me = { login:"admin", role:"Адмін", hrAccess:true };');
+    u.api._demoAPI('uploadEmployeePhoto', ['a.svg', 'AAAA', 'image/svg+xml', 'admin'], r => { res = r; });
+    assert.equal(res.ok, false);
+
+    u.api._demoAPI('uploadEmployeePhoto', ['a.jpg', 'AAAA', 'image/jpeg', 'admin'], r => { res = r; });
+    assert.equal(res.ok, true);
+    assert.equal(res.url, 'data:image/jpeg;base64,AAAA');
+    assert.match(res.fileId, /^demo-photo-/);
+  });
+
+  it('_readEmpForm omits photoUrl when clean on edit and includes it when dirty or new with photo', () => {
+    const u = createUiSandbox();
+    ['efName', 'efDept', 'efPos', 'efPhone', 'efEmail', 'efCity', 'efSched', 'efMgr', 'efTopics', 'efBirth', 'efStart',
+      'efPhotoPreview', 'efPhotoInp', 'efPhotoUploadBtn', 'efPhotoRemoveBtn', 'efSaveBtn'].forEach(id => u.setElement(id));
+    u.elements.efName.value = 'Іван Петренко';
+    u.elements.efDept.value = 'IT';
+    u.elements.efPos.value = 'Dev';
+
+    // Editing with untouched photo → photoUrl omitted (undefined)
+    u.run('editEmpId = "E-1"; _efPhotoUrl = "https://drive.google.com/thumbnail?id=X&sz=w400"; _efPhotoDirty = false;');
+    const cleanEdit = JSON.parse(JSON.stringify(u.api._readEmpForm()));
+    assert.equal('photoUrl' in cleanEdit, false);
+
+    // Removing photo marks dirty and sends photoUrl: ""
+    u.api.removeEmpPhoto();
+    const afterRemove = JSON.parse(JSON.stringify(u.api._readEmpForm()));
+    assert.equal(afterRemove.photoUrl, '');
+
+    // Creating new card with uploaded photo sends photoUrl
+    u.run('editEmpId = null; _efPhotoUrl = "https://drive.google.com/thumbnail?id=Y&sz=w400"; _efPhotoDirty = false;');
+    const newWithPhoto = JSON.parse(JSON.stringify(u.api._readEmpForm()));
+    assert.equal(newWithPhoto.photoUrl, 'https://drive.google.com/thumbnail?id=Y&sz=w400');
+  });
+});

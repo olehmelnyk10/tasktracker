@@ -573,3 +573,171 @@ describe('GAS initSheets: аркуш Employees', () => {
     assert.equal(t2.rows('Employees').length, 5, 'замісний керівник збережений, бо відкат підлеглих неповний');
   });
 });
+
+describe('GAS uploadEmployeePhoto та очищення фото в saveEmployee/deleteEmployee', () => {
+  const TINY_JPG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]).toString('base64');
+
+  it('відмовляє без HR-прав, для неавторизованого та деактивованого', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    for (const login of ['ann', 'boss', 'gone', 'nobody']) {
+      const res = t.api.uploadEmployeePhoto('photo.jpg', TINY_JPG_B64, 'image/jpeg', login);
+      assert.equal(res.ok, false, 'should reject ' + login);
+      assert.equal(res.err, 'Недостатньо прав');
+    }
+    assert.equal(t.calls.drive.length, 0);
+  });
+
+  it('відхиляє невалідні MIME-типи (зокрема image/svg+xml та application/pdf)', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    for (const badMime of ['image/svg+xml', 'application/pdf', 'text/html', '']) {
+      const res = t.api.uploadEmployeePhoto('a.svg', TINY_JPG_B64, badMime, 'admin');
+      assert.equal(res.ok, false, 'should reject mime ' + badMime);
+      assert.match(res.err, /JPEG, PNG або WebP/);
+    }
+    assert.equal(t.calls.drive.length, 0);
+  });
+
+  it('відхиляє порожні дані та файл розміром > 2 МБ', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    assert.equal(t.api.uploadEmployeePhoto('a.jpg', '', 'image/jpeg', 'admin').ok, false);
+    assert.equal(t.api.uploadEmployeePhoto('a.jpg', '   ', 'image/jpeg', 'admin').ok, false);
+
+    const tooBig = Buffer.alloc(2 * 1024 * 1024 + 1, 0x41).toString('base64');
+    const bigRes = t.api.uploadEmployeePhoto('big.jpg', tooBig, 'image/jpeg', 'admin');
+    assert.equal(bigRes.ok, false);
+    assert.match(bigRes.err, /2 МБ/);
+    assert.equal(t.calls.drive.length, 0);
+  });
+
+  it('успішно завантажує фото в RamPuls_EmployeePhotos із thumbnail URL та аудитом', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    const res1 = t.api.uploadEmployeePhoto('../evil photo!.png', TINY_JPG_B64, 'image/png', 'hrboss');
+    assert.equal(res1.ok, true);
+    assert.ok(res1.fileId);
+    assert.equal(res1.url, 'https://drive.google.com/thumbnail?id=' + res1.fileId + '&sz=w400');
+
+    const createdFolder = t.calls.drive.filter(c => c.op === 'createFolder');
+    assert.equal(createdFolder.length, 1);
+    assert.equal(createdFolder[0].name, 'RamPuls_EmployeePhotos');
+
+    const createdFile = t.calls.drive.find(c => c.op === 'createFile' && c.id === res1.fileId);
+    assert.ok(createdFile);
+    assert.equal(createdFile.folder, 'RamPuls_EmployeePhotos');
+    assert.match(createdFile.name, /^[A-Za-z0-9]/);
+
+    // Повторне завантаження використовує вже створену папку та fallback-ім'я
+    const res2 = t.api.uploadEmployeePhoto('...', TINY_JPG_B64, 'image/webp', 'admin');
+    assert.equal(res2.ok, true);
+    assert.equal(t.calls.drive.filter(c => c.op === 'createFolder').length, 1);
+    const createdFile2 = t.calls.drive.find(c => c.op === 'createFile' && c.id === res2.fileId);
+    assert.equal(createdFile2.name, 'emp_photo.jpg');
+
+    const auditUpload = t.rows('AuditLog').find(r => r[2] === 'EMP_PHOTO_UPLOAD' && r[3] === res1.fileId);
+    assert.ok(auditUpload);
+  });
+
+  it('saveEmployee відхиляє невалідний photoUrl (javascript:/data:) без запису', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    for (const badUrl of ['javascript:alert(1)', 'data:image/png;base64,AAAA', 'ftp://files.x/a.jpg']) {
+      const res = t.api.saveEmployee({
+        id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: badUrl
+      }, 'admin');
+      assert.equal(res.ok, false, 'should reject ' + badUrl);
+      assert.match(res.err, /посилання на фото/i);
+    }
+    assert.equal(rowById(t, 'E-1')[12], '');
+  });
+
+  it('saveEmployee переміщує старе фото з RamPuls_EmployeePhotos у кошик при заміні та видаленні', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    const up1 = t.api.uploadEmployeePhoto('p1.jpg', TINY_JPG_B64, 'image/jpeg', 'admin');
+    const up2 = t.api.uploadEmployeePhoto('p2.jpg', TINY_JPG_B64, 'image/jpeg', 'admin');
+    assert.equal(up1.ok, true);
+    assert.equal(up2.ok, true);
+
+    // Прив'язуємо перше фото до E-1
+    const s1 = t.api.saveEmployee({
+      id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: up1.url
+    }, 'admin');
+    assert.equal(s1.ok, true);
+    assert.equal(t.sandbox.DriveApp.getFileById(up1.fileId).isTrashed(), false);
+
+    // Заміна фото на up2 → up1 має піти в кошик, up2 лишається
+    const s2 = t.api.saveEmployee({
+      id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: up2.url
+    }, 'admin');
+    assert.equal(s2.ok, true);
+    assert.equal(t.sandbox.DriveApp.getFileById(up1.fileId).isTrashed(), true);
+    assert.equal(t.sandbox.DriveApp.getFileById(up2.fileId).isTrashed(), false);
+
+    // Видалення фото (photoUrl: '') → up2 має піти в кошик
+    const s3 = t.api.saveEmployee({
+      id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: ''
+    }, 'admin');
+    assert.equal(s3.ok, true);
+    assert.equal(rowById(t, 'E-1')[12], '');
+    assert.equal(t.sandbox.DriveApp.getFileById(up2.fileId).isTrashed(), true);
+  });
+
+  it('deleteEmployee переміщує фото з RamPuls_EmployeePhotos у кошик, але не чіпає сторонні файли/URL', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    const up = t.api.uploadEmployeePhoto('emp.jpg', TINY_JPG_B64, 'image/jpeg', 'admin');
+    assert.equal(up.ok, true);
+
+    // E-2 отримує фото з RamPuls_EmployeePhotos
+    assert.equal(t.api.saveEmployee({
+      id: 'E-2', fullName: 'Андрій Сидоренко', dept: 'IT', position: 'Розробник', managerId: 'E-1', photoUrl: up.url
+    }, 'admin').ok, true);
+
+    // E-3 отримує Drive thumbnail URL файлу з іншої папки (OtherFolder)
+    const foreignDriveUrl = 'https://drive.google.com/thumbnail?id=FOREIGN_999&sz=w400';
+    assert.equal(t.api.saveEmployee({
+      id: 'E-3', fullName: 'Богдан Коваль', dept: 'IT', position: 'Тестувальник', managerId: 'E-1', photoUrl: foreignDriveUrl
+    }, 'admin').ok, true);
+
+    // Видаляємо E-2 → його фото з RamPuls_EmployeePhotos іде в кошик
+    assert.equal(t.api.deleteEmployee('E-2', 'clear', '', null, 'admin').ok, true);
+    assert.equal(t.sandbox.DriveApp.getFileById(up.fileId).isTrashed(), true);
+
+    // Видаляємо E-3 → сторонній файл НЕ чіпається
+    const trashedBefore = t.calls.drive.filter(c => c.op === 'setTrashed').length;
+    assert.equal(t.api.deleteEmployee('E-3', 'clear', '', null, 'admin').ok, true);
+    assert.equal(t.calls.drive.filter(c => c.op === 'setTrashed').length, trashedBefore);
+    assert.equal(t.sandbox.DriveApp.getFileById('FOREIGN_999').isTrashed(), false);
+
+    // Зовнішній non-Drive URL на E-1 також не чіпається при заміні
+    assert.equal(t.api.saveEmployee({
+      id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: 'https://cdn.example.com/old.jpg'
+    }, 'admin').ok, true);
+    assert.equal(t.api.saveEmployee({
+      id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: ''
+    }, 'admin').ok, true);
+    assert.equal(t.calls.drive.filter(c => c.op === 'setTrashed').length, trashedBefore);
+  });
+
+  it('cleanupOrphanEmployeePhotos видаляє старі незбережені фото, лишаючи прив\'язані та свіжі в межах grace period', () => {
+    const now = Date.now();
+    const DAY = 24 * 60 * 60 * 1000;
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }), now: now - 3 * DAY });
+
+    // 1) Старе прив'язане фото (3 дні тому) — має залишитися
+    const saved = t.api.uploadEmployeePhoto('saved.jpg', TINY_JPG_B64, 'image/jpeg', 'admin');
+    assert.equal(t.api.saveEmployee({
+      id: 'E-1', fullName: 'Іван Петренко', dept: 'IT', position: 'Керівник', photoUrl: saved.url
+    }, 'admin').ok, true);
+
+    // 2) Старе сирітське фото (3 дні тому, не збережене в картку) — має піти в кошик
+    const oldOrphan = t.api.uploadEmployeePhoto('old_orphan.jpg', TINY_JPG_B64, 'image/jpeg', 'admin');
+
+    // 3) Свіже сирітське фото (1 година тому, в межах 24h grace period) — має залишитися
+    t.clock.set(now - 60 * 60 * 1000);
+    const freshOrphan = t.api.uploadEmployeePhoto('fresh_orphan.jpg', TINY_JPG_B64, 'image/jpeg', 'admin');
+
+    const res = t.api.cleanupOrphanEmployeePhotos();
+    assert.equal(res.ok, true);
+    assert.equal(res.trashed, 1);
+    assert.equal(t.sandbox.DriveApp.getFileById(saved.fileId).isTrashed(), false);
+    assert.equal(t.sandbox.DriveApp.getFileById(oldOrphan.fileId).isTrashed(), true);
+    assert.equal(t.sandbox.DriveApp.getFileById(freshOrphan.fileId).isTrashed(), false);
+  });
+});

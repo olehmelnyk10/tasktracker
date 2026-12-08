@@ -1207,7 +1207,18 @@ body.light .st-det .st-wt{color:#5b21b6;}
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
-      <div style="grid-column:span 2;"><label class="lbl" for="efName">ПІБ *</label><input id="efName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
+      <div style="grid-column:span 2;display:flex;align-items:center;gap:14px;padding:6px 0 4px;">
+        <div id="efPhotoPreview" style="width:64px;height:64px;flex-shrink:0;"></div>
+        <div style="display:flex;flex-direction:column;gap:6px;min-width:0;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="file" id="efPhotoInp" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="onEmpPhotoSelect(this)">
+            <button id="efPhotoUploadBtn" class="btn bgh bsm" type="button" onclick="var i=document.getElementById('efPhotoInp');if(i)i.click();">Завантажити фото</button>
+            <button id="efPhotoRemoveBtn" class="btn brd bsm" type="button" style="display:none;" onclick="removeEmpPhoto()">Видалити фото</button>
+          </div>
+          <div style="font-size:11px;color:var(--t3);">JPEG, PNG або WebP · авто-стиснення до 400×400px</div>
+        </div>
+      </div>
+      <div style="grid-column:span 2;"><label class="lbl" for="efName">ПІБ *</label><input id="efName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові" oninput="renderEmpPhotoPreview()"></div>
       <div><label class="lbl" for="efDept">Відділ *</label><select id="efDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
       <div><label class="lbl" for="efPos">Посада *</label><input id="efPos" type="text" class="inp" list="empPosList" placeholder="Наприклад: Менеджер з постачання"></div>
       <div><label class="lbl" for="efPhone">Телефон</label><input id="efPhone" type="tel" class="inp" placeholder="+380 XX XXX XX XX"></div>
@@ -1563,6 +1574,20 @@ function _demoAPI(fn, params, onSuccess) {
           onSuccess({ ok:true, id:sId });
         }
         break;
+      case 'uploadEmployeePhoto':
+        var upCan = Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true));
+        if (!upCan) { onSuccess({ ok:false, err:'Недостатньо прав' }); break; }
+        var upMime = String(p[2] || '').toLowerCase().trim();
+        if (['image/jpeg','image/png','image/webp'].indexOf(upMime) === -1) {
+          onSuccess({ ok:false, err:'Дозволені лише зображення JPEG, PNG або WebP' }); break;
+        }
+        var upB64 = String(p[1] || '').trim();
+        var upPad = upB64.slice(-2) === '==' ? 2 : (upB64.slice(-1) === '=' ? 1 : 0);
+        var upBytes = Math.floor(upB64.length * 3 / 4) - upPad;
+        if (!upB64 || upBytes <= 0) { onSuccess({ ok:false, err:'Порожній файл зображення' }); break; }
+        if (upBytes > 2 * 1024 * 1024) { onSuccess({ ok:false, err:'Файл занадто великий (макс. 2 МБ)' }); break; }
+        onSuccess({ ok:true, url:'data:' + upMime + ';base64,' + upB64, fileId:'demo-photo-' + Date.now() });
+        break;
       case 'deleteEmployee':
         var dCan = Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true));
         if (!dCan) { onSuccess({ ok:false, err:'Недостатньо прав' }); break; }
@@ -1773,7 +1798,7 @@ function _callAPI(fn, params, onSuccess, onFailure) {
   var timeout = setTimeout(function(){ controller.abort(); }, 30000);
 
   // Файлові функції використовують POST (base64 занадто великий для GET URL)
-  var FILE_FNS = ['uploadTaskFile','uploadInfoFile'];
+  var FILE_FNS = ['uploadTaskFile','uploadInfoFile','uploadEmployeePhoto'];
   var usePost = FILE_FNS.indexOf(fn) !== -1;
 
   var fetchOpts;
@@ -1818,6 +1843,7 @@ function _argsToParams(fn, args) {
     'getEmployees':       { caller:a[0] },
     'saveEmployee':       { data:a[0], caller:a[1] },
     'deleteEmployee':     { id:a[0], reassignMode:a[1]||'clear', reassignToId:a[2]||'', newManager:a[3]||null, caller:a[4] },
+    'uploadEmployeePhoto':{ fileName:a[0], base64:a[1], mimeType:a[2], caller:a[3] },
     'createTask':         { data:a[0], caller:a[1] },
     'updateTaskStatus':   { taskId:a[0], status:a[1], caller:a[2], revComment:a[3]||'', waitReason:a[4]||'' },
     'editTask':           { taskId:a[0], data:a[1], caller:a[2] },
@@ -2185,6 +2211,8 @@ function logout() {
   var empForm=document.getElementById('mEmpForm'); if (empForm) empForm.style.display='none';
   var empDel=document.getElementById('mEmpDelete'); if (empDel) empDel.style.display='none';
   editEmpId=null; _empSaveBusy=false; _empDelBusy=false;
+  _empFormSeq++; _efPhotoUrl=''; _efPhotoDirty=false; _empPhotoBusy=false;
+  var empPhotoInp=document.getElementById('efPhotoInp'); if (empPhotoInp) empPhotoInp.value='';
   curEmpViewId='';
   if (autoT) clearInterval(autoT);
   _syncTgUI(false);
@@ -5609,6 +5637,144 @@ function closeEmpView() {
 
 // ── Модалка створення / редагування картки ──────────────────────────────────
 var _empFormSeq = 0;
+var _efPhotoUrl = '';
+var _efPhotoDirty = false;
+var _empPhotoBusy = false;
+
+function renderEmpPhotoPreview() {
+  var prev = document.getElementById('efPhotoPreview');
+  if (!prev) return;
+  var nameEl = document.getElementById('efName');
+  var name = nameEl ? String(nameEl.value || '').trim() : '';
+  prev.innerHTML = _empAvatarHtml({ fullName: name, photoUrl: _efPhotoUrl }, 64, 22);
+}
+
+function _syncEmpPhotoControls() {
+  renderEmpPhotoPreview();
+  var upBtn = document.getElementById('efPhotoUploadBtn');
+  var rmBtn = document.getElementById('efPhotoRemoveBtn');
+  var saveBtn = document.getElementById('efSaveBtn');
+  if (upBtn) {
+    upBtn.disabled = _empPhotoBusy;
+    upBtn.textContent = _empPhotoBusy ? 'Завантаження…' : 'Завантажити фото';
+  }
+  if (rmBtn) {
+    rmBtn.style.display = _efPhotoUrl ? '' : 'none';
+    rmBtn.disabled = _empPhotoBusy;
+  }
+  if (saveBtn) saveBtn.disabled = _empSaveBusy || _empPhotoBusy;
+}
+
+function _resizeEmpPhoto(file, maxDim, quality, cb) {
+  var reader = new FileReader();
+  reader.onerror = function() { cb(new Error('Не вдалося прочитати файл')); };
+  reader.onload = function() {
+    var img = new Image();
+    img.onerror = function() { cb(new Error('Не вдалося декодувати зображення')); };
+    img.onload = function() {
+      try {
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        if (!w || !h) { cb(new Error('Порожнє зображення')); return; }
+        var scale = Math.min(1, maxDim / Math.max(w, h));
+        var tw = Math.max(1, Math.round(w * scale));
+        var th = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) { cb(new Error('Canvas недоступний')); return; }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, 0, 0, tw, th);
+        var dataUrl = canvas.toDataURL('image/jpeg', quality);
+        var comma = dataUrl.indexOf(',');
+        var b64 = comma !== -1 ? dataUrl.slice(comma + 1) : '';
+        if (!b64) { cb(new Error('Не вдалося стиснути зображення')); return; }
+        cb(null, b64, 'image/jpeg');
+      } catch(e) {
+        cb(e);
+      }
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function onEmpPhotoSelect(inp) {
+  if (!canEditEmployees() || _empPhotoBusy) return;
+  var file = inp && inp.files && inp.files[0];
+  if (inp) inp.value = '';
+  if (!file) return;
+
+  var mime = String(file.type || '').toLowerCase().trim();
+  if (['image/jpeg', 'image/png', 'image/webp'].indexOf(mime) === -1) {
+    toast('Дозволені лише зображення JPEG, PNG або WebP', 'err');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    toast('Файл занадто великий (макс. 10 МБ)', 'err');
+    return;
+  }
+
+  var seq = sessionSeq;
+  var formSeq = _empFormSeq;
+  _empPhotoBusy = true;
+  _syncEmpPhotoControls();
+  barOn();
+
+  _resizeEmpPhoto(file, 400, 0.85, function(err, b64, outMime) {
+    if (seq !== sessionSeq) return;
+    if (formSeq !== _empFormSeq) {
+      _empPhotoBusy = false;
+      _syncEmpPhotoControls();
+      barOff();
+      return;
+    }
+    if (err || !b64) {
+      _empPhotoBusy = false;
+      _syncEmpPhotoControls();
+      barOff();
+      toast((err && err.message) || 'Не вдалося обробити фото', 'err');
+      return;
+    }
+    var baseName = String(file.name || 'emp_photo').replace(/\.[^.]+$/, '') + '.jpg';
+    google.script.run
+      .withSuccessHandler(function(r) {
+        if (seq !== sessionSeq) return;
+        _empPhotoBusy = false;
+        barOff();
+        if (formSeq !== _empFormSeq) { _syncEmpPhotoControls(); return; }
+        if (r && r.ok && r.url) {
+          _efPhotoUrl = r.url;
+          _efPhotoDirty = true;
+          _syncEmpPhotoControls();
+          toast('Фото завантажено', 'ok');
+        } else {
+          _syncEmpPhotoControls();
+          toast((r && r.err) || 'Помилка завантаження фото', 'err');
+        }
+      })
+      .withFailureHandler(function(e) {
+        if (seq !== sessionSeq) return;
+        _empPhotoBusy = false;
+        barOff();
+        if (formSeq === _empFormSeq) _syncEmpPhotoControls();
+        toast((e && e.message) || 'Помилка завантаження фото', 'err');
+      })
+      .uploadEmployeePhoto(baseName, b64, outMime, me.login);
+  });
+}
+
+function removeEmpPhoto() {
+  if (_empPhotoBusy) return;
+  _efPhotoUrl = '';
+  _efPhotoDirty = true;
+  var inp = document.getElementById('efPhotoInp');
+  if (inp) inp.value = '';
+  _syncEmpPhotoControls();
+}
+
 function openEmpForm(id) {
   if (!canEditEmployees()) return;
   var emp = id ? employeesList.find(function(x) { return x.id === id; }) : null;
@@ -5644,6 +5810,13 @@ function openEmpForm(id) {
   if (startEl) startEl.value = emp ? (emp.startDate || '') : '';
   if (idEl) idEl.value = id || '';
 
+  _efPhotoUrl = emp ? (emp.photoUrl || '') : '';
+  _efPhotoDirty = false;
+  _empPhotoBusy = false;
+  var photoInp = document.getElementById('efPhotoInp');
+  if (photoInp) photoInp.value = '';
+  _syncEmpPhotoControls();
+
   // Кандидати в керівники: без самої картки та її нащадків.
   if (mgrEl) {
     mgrEl.innerHTML = '';
@@ -5666,11 +5839,17 @@ function closeEmpForm() {
   if (m) m.style.display = 'none';
   document.body.style.overflow = '';
   editEmpId = null;
+  _efPhotoUrl = '';
+  _efPhotoDirty = false;
+  _empPhotoBusy = false;
+  var photoInp = document.getElementById('efPhotoInp');
+  if (photoInp) photoInp.value = '';
+  _syncEmpPhotoControls();
 }
 
 function _readEmpForm() {
   var val = function(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
-  return {
+  var data = {
     id: editEmpId || '',
     fullName: val('efName'),
     dept: val('efDept'),
@@ -5684,11 +5863,15 @@ function _readEmpForm() {
     birthDate: val('efBirth'),
     startDate: val('efStart')
   };
+  if (_efPhotoDirty || (!editEmpId && _efPhotoUrl)) {
+    data.photoUrl = _efPhotoUrl;
+  }
+  return data;
 }
 
 function submitEmpForm() {
   if (!canEditEmployees()) return;
-  if (_empSaveBusy) return;
+  if (_empSaveBusy || _empPhotoBusy) return;
   var data = _readEmpForm();
   var err = validateEmpForm(data);
   if (err) { toast(err, 'err'); return; }
@@ -5705,7 +5888,7 @@ function submitEmpForm() {
     .withSuccessHandler(function(r) {
       if (seq !== sessionSeq) return;
       _empSaveBusy = false;
-      if (saveBtn) saveBtn.disabled = false;
+      if (saveBtn) saveBtn.disabled = _empPhotoBusy;
       barOff();
       if (r && r.ok) {
         if (formSeq === _empFormSeq) closeEmpForm();
@@ -5725,7 +5908,7 @@ function submitEmpForm() {
     .withFailureHandler(function(e) {
       if (seq !== sessionSeq) return;
       _empSaveBusy = false;
-      if (saveBtn) saveBtn.disabled = false;
+      if (saveBtn) saveBtn.disabled = _empPhotoBusy;
       barOff();
       toast((e && e.message) || 'Помилка збереження', 'err');
     })

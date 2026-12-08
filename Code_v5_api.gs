@@ -87,6 +87,7 @@ function _route(fn, p) {
     case "getEmployees":       return _ok(getEmployees(p.caller));
     case "saveEmployee":       return _ok(saveEmployee(p.data, p.caller));
     case "deleteEmployee":     return _ok(deleteEmployee(p.id, p.reassignMode||"clear", p.reassignToId||"", p.newManager||null, p.caller));
+    case "uploadEmployeePhoto":return _ok(uploadEmployeePhoto(p.fileName, p.base64, p.mimeType, p.caller));
     default:                   return _err("Unknown function: " + fn);
   }
 }
@@ -2731,6 +2732,7 @@ function weeklyBackup() {
       if (f.getId() !== copy.getId() && f.getDateCreated() < cutoff) f.setTrashed(true);
     }
     Logger.log("✅ Backup: " + copy.getUrl());
+    cleanupOrphanEmployeePhotos();
   } catch(e) { Logger.log("weeklyBackup: " + e.message); }
 }
 
@@ -2877,6 +2879,11 @@ function _notifyAllUsers(subject, body, fromLogin) {
 
 // ─── СПІВРОБІТНИКИ (довідник) ────────────────────
 const EMPLOYEES_HEADERS = ["id","fullName","dept","position","phone","email","birthDate","managerId","city","workSchedule","startDate","topics","photoUrl","createdAt","updatedAt","updatedBy"];
+const EMP_PHOTO_FOLDER          = "RamPuls_EmployeePhotos";
+const EMP_PHOTO_MIMES           = ["image/jpeg", "image/png", "image/webp"];
+const EMP_PHOTO_MAX_BYTES       = 2 * 1024 * 1024; // 2 МБ
+const EMP_PHOTO_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000; // 24 год
+const EMP_PHOTO_URL_RX          = /^https:\/\/drive\.google\.com\/thumbnail\?id=([A-Za-z0-9_-]+)(?:&|$)/;
 
 // Екранування тексту від інтерпретації як формули: Google Sheets споживає рівно
 // один провідний апостроф як текстовий префікс при читанні getValues(), тому
@@ -3101,6 +3108,14 @@ function saveEmployee(data, callerLogin) {
       startDate = _empDate(d.startDate);
     } catch(e) { return { ok: false, err: e.message }; }
 
+    let photoUrlParam;
+    if (d.photoUrl !== undefined) {
+      photoUrlParam = String(d.photoUrl === null ? "" : d.photoUrl).trim();
+      if (photoUrlParam && !/^https?:\/\//i.test(photoUrlParam)) {
+        return { ok: false, err: "Некоректне посилання на фото" };
+      }
+    }
+
     try { lock.waitLock(30000); locked = true; } catch(_) {
       return { ok: false, err: "Система зайнята, спробуйте ще раз" };
     }
@@ -3147,7 +3162,7 @@ function saveEmployee(data, callerLogin) {
       sheet.appendRow([
         newId, _empText(fullName), _empText(dept), _empText(position), _empText(phone),
         _empText(email), birthDate, _empText(managerId), _empText(city), _empText(workSchedule),
-        startDate, _empText(topics), _empText(d.photoUrl), now, now, _empText(freshCaller.login)
+        startDate, _empText(topics), _empText(photoUrlParam || ""), now, now, _empText(freshCaller.login)
       ]);
       const flushErr = _flushCommitted();
       if (flushErr) return flushErr;
@@ -3164,7 +3179,8 @@ function saveEmployee(data, callerLogin) {
 
     const cur = rows[targetRow - 1];
     const createdAt = (cur[13] === undefined || cur[13] === "") ? now : cur[13];
-    const photoUrl = (d.photoUrl === undefined) ? _empRead(cur[12]) : d.photoUrl;
+    const prevPhotoUrl = _empRead(cur[12]);
+    const photoUrl = (photoUrlParam === undefined) ? prevPhotoUrl : photoUrlParam;
 
     // Колонку A (id) не перезаписуємо при редагуванні профілю.
     sheet.getRange(targetRow, 2, 1, 15).setValues([[
@@ -3174,6 +3190,9 @@ function saveEmployee(data, callerLogin) {
     ]]);
     const flushErr = _flushCommitted();
     if (flushErr) return flushErr;
+    if (prevPhotoUrl && prevPhotoUrl !== photoUrl) {
+      _trashEmpPhotoByUrl(prevPhotoUrl);
+    }
     audit(freshCaller.login, "EMP_UPDATE", empId, fullName);
     return { ok: true, id: empId };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -3217,6 +3236,7 @@ function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin)
 
     let targetRow = -1;
     let targetName = "";
+    let targetPhotoUrl = "";
     const managerOf = new Map();
     for (let i = 0; i < rows.length; i++) {
       const rid = _empRead(rows[i][0]);
@@ -3225,6 +3245,7 @@ function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin)
       if (rid === empId) {
         targetRow = i + 1;
         targetName = _empRead(rows[i][1]);
+        targetPhotoUrl = _empRead(rows[i][12]);
       }
     }
     if (targetRow === -1) return { ok: false, err: "Співробітника не знайдено" };
@@ -3319,6 +3340,8 @@ function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin)
     const flushErr = _flushCommitted();
     if (flushErr) return flushErr;
 
+    if (targetPhotoUrl) _trashEmpPhotoByUrl(targetPhotoUrl);
+
     audit(freshCaller.login, "EMP_DELETE", empId,
       targetName + " (mode=" + mode + ", subs=" + subRows.length + ")");
     return { ok: true, reassignedCount: subRows.length, newManagerId: newManagerId };
@@ -3375,6 +3398,144 @@ function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin)
     if (locked) {
       try { lock.releaseLock(); } catch(_) {}
     }
+  }
+}
+
+function _trashEmpPhotoByUrl(photoUrl) {
+  try {
+    const url = String(photoUrl || "").trim();
+    if (!url) return false;
+    const m = EMP_PHOTO_URL_RX.exec(url);
+    if (!m) return false;
+    const fileId = m[1];
+    const file = DriveApp.getFileById(fileId);
+    if (!file) return false;
+    const parents = file.getParents();
+    let inEmpFolder = false;
+    while (parents && parents.hasNext()) {
+      const parent = parents.next();
+      if (parent && parent.getName() === EMP_PHOTO_FOLDER) {
+        inEmpFolder = true;
+        break;
+      }
+    }
+    if (!inEmpFolder) return false;
+    file.setTrashed(true);
+    return true;
+  } catch(e) {
+    try { Logger.log("_trashEmpPhotoByUrl: " + e.message); } catch(_) {}
+    return false;
+  }
+}
+
+// Періодичне очищення «сирітських» фото (завантажених у форму, але так і не збережених у картку).
+// Викликається з weeklyBackup(); чіпає лише файли в EMP_PHOTO_FOLDER, старіші за graceMs,
+// ID яких немає в жодному photoUrl аркуша Employees.
+function cleanupOrphanEmployeePhotos(graceMs) {
+  try {
+    const empSheet = sh("Employees");
+    if (!empSheet) return { ok: true, trashed: 0 };
+
+    const fl = DriveApp.getFoldersByName(EMP_PHOTO_FOLDER);
+    if (!fl || !fl.hasNext()) return { ok: true, trashed: 0 };
+
+    const referencedIds = new Set();
+    const rows = empSheet.getDataRange().getValues();
+    for (let i = 0; i < rows.length; i++) {
+      const rid = _empRead(rows[i][0]);
+      if (!rid || rid === "id") continue;
+      const m = EMP_PHOTO_URL_RX.exec(_empRead(rows[i][12]));
+      if (m) referencedIds.add(m[1]);
+    }
+
+    const grace = (typeof graceMs === "number" && graceMs >= 0) ? graceMs : EMP_PHOTO_ORPHAN_GRACE_MS;
+    const cutoffMs = Date.now() - grace;
+    let trashed = 0;
+
+    while (fl.hasNext()) {
+      const folder = fl.next();
+      const files = folder.getFiles();
+      while (files && files.hasNext()) {
+        const f = files.next();
+        if (!f) continue;
+        if (typeof f.isTrashed === "function" && f.isTrashed()) continue;
+        if (referencedIds.has(f.getId())) continue;
+        const created = typeof f.getDateCreated === "function" ? f.getDateCreated() : null;
+        if (!created || created.getTime() >= cutoffMs) continue;
+        f.setTrashed(true);
+        trashed++;
+      }
+    }
+    if (trashed > 0) Logger.log("cleanupOrphanEmployeePhotos: trashed=" + trashed);
+    return { ok: true, trashed };
+  } catch(e) {
+    try { Logger.log("cleanupOrphanEmployeePhotos: " + e.message); } catch(_) {}
+    return { ok: false, err: e.message };
+  }
+}
+
+function uploadEmployeePhoto(fileName, base64Data, mimeType, callerLogin) {
+  try {
+    const caller = getUser(callerLogin);
+    if (!caller || !caller.active || !hasHrAccess(caller)) {
+      return { ok: false, err: "Недостатньо прав" };
+    }
+
+    const mime = String(mimeType || "").toLowerCase().trim();
+    if (EMP_PHOTO_MIMES.indexOf(mime) === -1) {
+      return { ok: false, err: "Дозволені лише зображення JPEG, PNG або WebP" };
+    }
+
+    if (typeof base64Data !== "string" || !base64Data.trim()) {
+      return { ok: false, err: "Порожній файл зображення" };
+    }
+    const b64 = base64Data.trim();
+    if (b64.length > Math.ceil(EMP_PHOTO_MAX_BYTES * 4 / 3) + 16) {
+      return { ok: false, err: "Файл занадто великий (макс. 2 МБ)" };
+    }
+
+    let bytes;
+    try {
+      bytes = Utilities.base64Decode(b64);
+    } catch(_) {
+      return { ok: false, err: "Некоректні дані зображення" };
+    }
+    if (!bytes || bytes.length === 0) {
+      return { ok: false, err: "Порожній файл зображення" };
+    }
+    if (bytes.length > EMP_PHOTO_MAX_BYTES) {
+      return { ok: false, err: "Файл занадто великий (макс. 2 МБ)" };
+    }
+
+    const rawName = String(fileName || "").trim();
+    const cleaned = rawName.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[._-]+/, "").substring(0, 80);
+    const safeName = cleaned || "emp_photo.jpg";
+
+    const folderLock = LockService.getScriptLock();
+    let folderLocked = false;
+    let folder;
+    try {
+      try { folderLock.waitLock(30000); folderLocked = true; } catch(_) {
+        return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+      }
+      const fl = DriveApp.getFoldersByName(EMP_PHOTO_FOLDER);
+      folder = fl.hasNext() ? fl.next() : DriveApp.createFolder(EMP_PHOTO_FOLDER);
+      folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } finally {
+      if (folderLocked) { try { folderLock.releaseLock(); } catch(_) {} }
+    }
+
+    const blob = Utilities.newBlob(bytes, mime, safeName);
+    const file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const fileId = file.getId();
+    const url = "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w400";
+
+    audit(caller.login, "EMP_PHOTO_UPLOAD", fileId, safeName);
+    return { ok: true, url, fileId };
+  } catch(e) {
+    Logger.log("uploadEmployeePhoto: " + e.message);
+    return { ok: false, err: e.message };
   }
 }
 

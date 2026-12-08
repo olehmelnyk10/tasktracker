@@ -100,6 +100,12 @@ function makeSheet(rows) {
           }
           return out;
         },
+        // Як у Sheets: порожній рядок, якщо у клітинці немає формули.
+        getFormula() {
+          const row = data[r - 1] || [];
+          const cell = row[c - 1];
+          return (typeof cell === 'string' && cell.charAt(0) === '=') ? cell : '';
+        },
         // setValue записує в усі клітинки діапазону (як у Sheets), не лише в першу
         setValue(v) {
           for (let i = 0; i < nr; i++) {

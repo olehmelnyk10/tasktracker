@@ -1132,9 +1132,14 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div style="grid-column:span 2;"><label class="lbl">ПІБ</label><input id="uNm" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
       <div><label class="lbl">Логін (email)</label><input id="uLg" type="email" class="inp" placeholder="email@gmail.com"></div>
       <div><label class="lbl">Пароль</label><input id="uPs" type="text" class="inp"></div>
-      <div><label class="lbl">Роль</label><select id="uRl" class="inp"><option>Співробітник</option><option>Керівник</option><option>Дирекція</option><option>Адмін</option></select></div>
+      <div><label class="lbl">Роль</label><select id="uRl" class="inp" onchange="syncHrRoleState()"><option>Співробітник</option><option>Керівник</option><option>Дирекція</option><option>Адмін</option></select></div>
       <div><label class="lbl">Відділ</label><select id="uDp" class="inp"></select></div>
       <div style="grid-column:span 2;"><label class="lbl">Email для сповіщень</label><input id="uEm" type="email" class="inp" placeholder="real@email.com (якщо відрізняється від логіну)"></div>
+      <div style="grid-column:span 2;display:flex;align-items:center;gap:8px;">
+        <input id="uHr" type="checkbox" style="width:16px;height:16px;accent-color:var(--ac);cursor:pointer;">
+        <label for="uHr" class="lbl" style="margin:0;cursor:pointer;">HR-доступ (редагування довідника «Співробітники» та перегляд дат)</label>
+      </div>
+      <div id="uHrHint" style="grid-column:span 2;font-size:10px;color:var(--tx3);display:none;">Адмін завжди має HR-доступ</div>
       <input type="hidden" id="uEL">
       <button style="grid-column:span 2;" class="btn bp bfl" onclick="submitUser()">Зберегти →</button>
     </div>
@@ -1261,17 +1266,17 @@ function saveApiUrlFromModal() {
 //  Жодні дані нікуди не відправляються, все зберігається лише в пам'яті вкладки.
 // ══════════════════════════════════════════
 var DEMO = {
-  me: { login:'demo', name:'Демо Користувач', dept:'Відділ маркетингу', role:'Адмін', tg:'', notifPrefs:{ newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } },
+  me: { login:'demo', name:'Демо Користувач', dept:'Відділ маркетингу', role:'Адмін', tg:'', hrAccess:true, notifPrefs:{ newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } },
   users: [
-    { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com' },
-    { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com' },
-    { login:'melnyk',  name:'Оксана Мельник',    dept:'Технологічний відділ', role:'Керівник', email:'melnyk@example.com' },
-    { login:'koval',   name:'Марія Коваль',      dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Співробітник', email:'koval@example.com' },
-    { login:'tkach',   name:'Андрій Ткаченко',   dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Керівник', email:'tkach@example.com' },
-    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Співробітник',  email:'shevch@example.com' },
-    { login:'bondar',  name:'Наталія Бондар',    dept:'Відділ постачання', role:'Співробітник',  email:'bondar@example.com' },
-    { login:'savch',   name:'Віктор Савченко',   dept:'Юридичний відділ',  role:'Керівник',      email:'savch@example.com' },
-    { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com' }
+    { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com', hrAccess:true },
+    { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com', hrAccess:true },
+    { login:'melnyk',  name:'Оксана Мельник',    dept:'Технологічний відділ', role:'Керівник', email:'melnyk@example.com', hrAccess:false },
+    { login:'koval',   name:'Марія Коваль',      dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Співробітник', email:'koval@example.com', hrAccess:false },
+    { login:'tkach',   name:'Андрій Ткаченко',   dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Керівник', email:'tkach@example.com', hrAccess:false },
+    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Співробітник',  email:'shevch@example.com', hrAccess:false },
+    { login:'bondar',  name:'Наталія Бондар',    dept:'Відділ постачання', role:'Співробітник',  email:'bondar@example.com', hrAccess:false },
+    { login:'savch',   name:'Віктор Савченко',   dept:'Юридичний відділ',  role:'Керівник',      email:'savch@example.com', hrAccess:false },
+    { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com', hrAccess:false }
   ],
   tasks: [
     { id:'T-1001', title:'Підготувати квартальний звіт', desc:'Зібрати дані по відділах і оформити презентацію.', status:'В роботі', priority:'Важливий', deadline:'2026-07-15', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'2026-07-01', closedAt:'', type:'Задача' },
@@ -1298,9 +1303,9 @@ function _demoAPI(fn, params, onSuccess) {
       case 'loginUser':
         onSuccess({ ok:true, user: DEMO.me }); break;
       case 'getAppData':
-        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
+        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
       case 'getRawUsers':
-        var rows=[['h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':''];}));
+        var rows=[['h','h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];}));
         onSuccess({ rows: rows }); break;
       case 'getAnalytics':
         var dDept=p[1]||'', dEmp=(p[3]||'').toLowerCase().trim(), dFrom=p[4]||'', dTo=p[5]||'';
@@ -1407,7 +1412,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'deleteAnnouncement':
         DEMO.ann = DEMO.ann.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'addUser':
-        var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||'',active:true}); onSuccess({ ok:true }); break;
+        var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||'',hrAccess:!!nu.hrAccess,active:true}); onSuccess({ ok:true }); break;
       case 'updateUser':
         var uOl=String(p[0]||'').toLowerCase().trim(), uD=p[1]||{};
         var uNl=(uD.login!==undefined)?String(uD.login||'').toLowerCase().trim():uOl;
@@ -1419,6 +1424,7 @@ function _demoAPI(fn, params, onSuccess) {
           if(DEMO.users.some(function(x){return x!==ou && x.login===uNl;})){ onSuccess({ ok:false, err:'Логін вже існує: '+uNl }); break; }
         }
         Object.assign(ou,uD,{login:uNl});
+        if (uD.hrAccess !== undefined) ou.hrAccess = !!uD.hrAccess;
         onSuccess({ ok:true, renamedFrom:uOl, renamedTo:uNl }); break;
       case 'deleteUser':
         var delCl=String(p[0]||'').toLowerCase().trim();
@@ -2044,10 +2050,13 @@ function startAutoRefresh() {
         allTasks = r.tasks||[];
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
+        if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
+          me.hrAccess = r.meHrAccess; try { _updateSession(me); } catch(_) {}
+        }
         if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
         if (r.users && r.users.length) {
-          rawUsers = [['h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
-            return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':''];
+          rawUsers = [['h','h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
+            return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];
           }));
           try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
         }
@@ -2084,10 +2093,13 @@ function refresh() {
       allTasks = r.tasks||[];
       tasksLoadState='loaded';
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
+      if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
+        me.hrAccess = r.meHrAccess; try { _updateSession(me); } catch(_) {}
+      }
       if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
       if (r.users && r.users.length) {
-        rawUsers = [['h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
-          return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':''];
+        rawUsers = [['h','h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
+          return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];
         }));
         try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
       }
@@ -3054,6 +3066,31 @@ function _validUsers() {
 
 function _isUserRowActive(r) {
   return String((r && r[8]) || '').toLowerCase().trim() !== 'деактивований';
+}
+
+// Прапорець HR-доступу з 10-ї колонки Users (J). Порожнє/невалідне — false.
+function _isHrFlag(val) {
+  if (val === true) return true;
+  var s = String(val === null || val === undefined ? '' : val).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'так';
+}
+
+// Чи може поточний користувач керувати довідником «Співробітники»:
+// активний Адмін або активний користувач із hrAccess === true (будь-яка роль).
+function canEditEmployees() {
+  return Boolean(me && (me.role === 'Адмін' || me.hrAccess === true));
+}
+
+// Роль «Адмін» завжди має HR-доступ: чекбокс позначений і заблокований.
+function syncHrRoleState() {
+  var rl = document.getElementById('uRl');
+  var hr = document.getElementById('uHr');
+  var hint = document.getElementById('uHrHint');
+  if (!rl || !hr) return;
+  var isAdmin = rl.value === 'Адмін';
+  if (isAdmin) { hr.checked = true; hr.disabled = true; }
+  else { hr.disabled = false; }
+  if (hint) hint.style.display = isAdmin ? 'block' : 'none';
 }
 
 function _activeUsers() {
@@ -4489,6 +4526,7 @@ function renderUsers() {
       for (var i=1;i<rows.length;i++) {
         if (!rows[i][0]) continue;
         var lg=String(rows[i][0]),nm=String(rows[i][1]),dp=String(rows[i][2]),rl=String(rows[i][3]),ps=String(rows[i][4]||''),em=String(rows[i][7]||'');
+        var hrAcc = _isHrFlag(rows[i][9]);
         var isAct = _isUserRowActive(rows[i]);
         var isSelf = me && lg.toLowerCase().trim() === String(me.login||'').toLowerCase().trim();
         var rc2={'Адмін':'color:var(--rd);','Дирекція':'color:var(--pu);','Керівник':'color:var(--ac);','Працівник':'color:var(--gr);','Співробітник':'color:var(--gr);'};
@@ -4498,7 +4536,7 @@ function renderUsers() {
         var btnRed=document.createElement('button');
         btnRed.textContent='Ред';
         btnRed.style.cssText='font-size:10px;font-weight:700;color:var(--ac);background:none;border:none;cursor:pointer;margin-right:6px;font-family:inherit;';
-        (function(a,b,c,d,f,g){ btnRed.onclick=function(){ openUserEdit(a,b,c,d,f,g); }; })(lg,nm,dp,rl,ps,em);
+        (function(a,b,c,d,f,g,k){ btnRed.onclick=function(){ openUserEdit(a,b,c,d,f,g,k); }; })(lg,nm,dp,rl,ps,em,hrAcc);
 
         var tdAct=document.createElement('td'); tdAct.style.textAlign='center'; tdAct.style.whiteSpace='nowrap';
         tdAct.appendChild(btnRed);
@@ -4539,11 +4577,15 @@ function renderUsers() {
           ? '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(34,197,94,.14);color:var(--gr);">Активний</span>'
           : '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(148,163,184,.16);color:var(--tx3);">Деактивований</span>';
 
+        var hrBadge = (hrAcc && rl !== 'Адмін')
+          ? '<span style="font-size:9px;font-weight:700;padding:1px 6px;border-radius:99px;background:rgba(245,158,11,.16);color:var(--am);margin-left:5px;vertical-align:middle;">HR</span>'
+          : '';
+
         tr.innerHTML=
           '<td style="color:var(--tx);font-weight:600;">'+h(nm)+'</td>' +
           '<td style="font-family:monospace;font-size:10px;color:var(--ac);">'+h(lg)+'</td>' +
           '<td style="color:var(--tx3);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+h(dp)+'">'+h(dp.substring(0,18))+'</td>' +
-          '<td style="font-weight:700;'+(rc2[rl]||'color:var(--tx2);')+'">'+h(rl)+'</td>' +
+          '<td style="font-weight:700;'+(rc2[rl]||'color:var(--tx2);')+'">'+h(rl)+hrBadge+'</td>' +
           '<td style="font-size:9px;color:var(--tx3);font-family:monospace;" title="'+h(em)+'">'+h(em?em.substring(0,18):'—')+'</td>' +
           '<td>'+stBadge+'</td>' +
           '<td></td>';
@@ -4559,18 +4601,23 @@ function openUserForm() {
   editUId=null; document.getElementById('mUT').textContent='Новий співробітник';
   ['uNm','uLg','uPs'].forEach(function(id){document.getElementById(id).value='';});
   document.getElementById('uRl').value='Співробітник'; document.getElementById('uDp').value='';
+  var hrEl=document.getElementById('uHr'); if(hrEl) hrEl.checked=false;
+  syncHrRoleState();
   document.getElementById('uEL').value=''; openM('mUser');
 }
-function openUserEdit(lg,nm,dp,rl,ps,em) {
+function openUserEdit(lg,nm,dp,rl,ps,em,hrAccess) {
   editUId=lg; document.getElementById('mUT').textContent='Редагувати';
   document.getElementById('uNm').value=nm; document.getElementById('uLg').value=lg;
   document.getElementById('uPs').value=ps; document.getElementById('uRl').value=rl;
   document.getElementById('uDp').value=dp; document.getElementById('uEL').value=lg;
   var emEl=document.getElementById('uEm'); if(emEl) emEl.value=em||'';
+  var hrEl=document.getElementById('uHr'); if(hrEl) hrEl.checked=!!hrAccess;
+  syncHrRoleState();
   openM('mUser');
 }
 function submitUser() {
-  var d={name:document.getElementById('uNm').value.trim(),login:document.getElementById('uLg').value.trim(),password:document.getElementById('uPs').value.trim(),dept:document.getElementById('uDp').value,role:document.getElementById('uRl').value,email:(document.getElementById('uEm')?document.getElementById('uEm').value.trim():'')};
+  var hrEl=document.getElementById('uHr');
+  var d={name:document.getElementById('uNm').value.trim(),login:document.getElementById('uLg').value.trim(),password:document.getElementById('uPs').value.trim(),dept:document.getElementById('uDp').value,role:document.getElementById('uRl').value,email:(document.getElementById('uEm')?document.getElementById('uEm').value.trim():''),hrAccess:Boolean(hrEl && hrEl.checked)};
   if (!d.name||!d.login){toast("ПІБ та Логін обов'язкові",'err');return;}
   if (editUId) {
     var prevLogin = String(editUId);

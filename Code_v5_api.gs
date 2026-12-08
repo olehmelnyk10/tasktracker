@@ -105,6 +105,28 @@ function getOrCreate(name, headers) {
   return s;
 }
 
+// Безпечна міграція наявного аркуша: дописує заголовок у конкретну колонку,
+// лише якщо там порожньо. Наявні заголовки/дані не перезаписуються.
+// Формулу або інше непорожнє значення в клітинці не чіпаємо — повідомляємо про конфлікт.
+function _ensureHeaderCell(sheet, col, header) {
+  if (!sheet) throw new Error("Аркуш для заголовка «" + header + "» не знайдено");
+  const range = sheet.getRange(1, col);
+  const formula = range.getFormula();
+  if (formula) {
+    throw new Error("Клітинка заголовка «" + header + "» (стовпець " + col +
+      ") містить формулу " + formula + " — заголовок не встановлено, щоб не перезаписати її");
+  }
+  const raw = range.getValues()[0][0];
+  const cur = String(raw === null || raw === undefined ? "" : raw).trim();
+  if (!cur) {
+    range.setValue(header); // порожньо — пишемо; помилка запису (напр. захист) прокидається далі
+  } else if (cur !== header) {
+    throw new Error("Клітинка заголовка «" + header + "» (стовпець " + col +
+      ") містить інше значення «" + cur + "» — заголовок не змінено");
+  }
+  // cur === header — уже правильний заголовок, нічого не робимо
+}
+
 const NOTIF_KEYS = ["newTask", "comments", "status", "deadline", "executors", "reminders"];
 
 function getNotifPrefs(login) {
@@ -319,6 +341,19 @@ function _isUserActive(statusVal) {
   return String(statusVal || "").toLowerCase().trim() !== "деактивований";
 }
 
+// Прапорець HR-доступу з 10-ї колонки Users (J). Порожнє/невалідне — false.
+function _isHrFlag(val) {
+  if (val === true) return true;
+  const s = String(val === null || val === undefined ? "" : val).trim().toLowerCase();
+  return s === "true" || s === "1" || s === "так";
+}
+
+// Чи може користувач керувати довідником «Співробітники»:
+// активний Адмін або активний користувач із hrAccess === true (будь-яка роль).
+function hasHrAccess(u) {
+  return Boolean(u && u.active && (u.role === "Адмін" || u.hrAccess === true));
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -335,6 +370,7 @@ function getUser(login) {
           tgId:   _normTgId(rows[i][5]),
           email:  String(rows[i][7]||""),   // окреме поле email (col 8)
           active: _isUserActive(rows[i][8]),
+          hrAccess: _isHrFlag(rows[i][9]),
           row:    i + 1
         };
     }
@@ -376,6 +412,7 @@ function loginUser(login, password) {
           dept:  String(rows[i][2]||""),
           role:  String(rows[i][3]||""),
           tg:    !!_normTgId(rows[i][5]),
+          hrAccess: _isHrFlag(rows[i][9]),
           notifPrefs: getNotifPrefs(cl)
         }
       };
@@ -405,8 +442,9 @@ function getAppData(callerLogin) {
       const uDept = String(userRows[i][2]||"").trim();
       const uRole = String(userRows[i][3]||"").trim();
       const uActive = _isUserActive(userRows[i][8]);
+      const uHr = _isHrFlag(userRows[i][9]);
       uMap[ul] = { name: uName, dept: uDept, role: uRole, active: uActive };
-      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive });
+      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive, hrAccess: uHr });
     }
 
     const tasks = [];
@@ -462,7 +500,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), notifPrefs: getNotifPrefs(myLogin) };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), notifPrefs: getNotifPrefs(myLogin) };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -1571,7 +1609,7 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
-    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, ""]);
+    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "", (data && data.hrAccess) ? "TRUE" : ""]);
     audit(callerLogin, "USER_ADD", nl, data.role);
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -1624,6 +1662,7 @@ function updateUser(oldLogin, data, callerLogin) {
     // Спершу незалежні поля; колонки F/G (Telegram-привʼязка) не чіпаємо взагалі
     if (data && data.password) sheet.getRange(row,5).setValue(data.password);
     if (data && data.email !== undefined) sheet.getRange(row,8).setValue(String(data.email||"").trim());
+    if (data && data.hrAccess !== undefined) sheet.getRange(row,10).setValue(data.hrAccess ? "TRUE" : "");
 
     // Останнім — атомарно логін+імʼя+відділ+роль, щоб роль і логін змінились разом
     if (nl !== ol) {
@@ -2810,8 +2849,18 @@ function _notifyAllUsers(subject, body, fromLogin) {
 
 // ─── ІНІЦІАЛІЗАЦІЯ ───────────────────────────────
 function initSheets() {
-  // Users — додано поле email (col 8) та status (col 9)
-  getOrCreate("Users",        ["login","name","dept","role","password","tgId","note","email","status"]);
+  // Users — додано поле email (col 8), status (col 9) та hrAccess (col 10)
+  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess"]);
+  // Наявний 9-колонковий аркуш: дописуємо лише заголовок J, дані не чіпаємо.
+  // Помилку/конфлікт не ковтаємо — повідомляємо, щоб оператор міг виправити й повторити.
+  let usersHeaderOk = true;
+  try {
+    _ensureHeaderCell(usersSheet, 10, "hrAccess");
+  } catch (e) {
+    usersHeaderOk = false;
+    Logger.log("❌ Заголовок Users!J «hrAccess» не встановлено: " + e.message +
+      " — усуньте причину (захист/формула) та повторіть initSheets()");
+  }
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);
@@ -2824,7 +2873,9 @@ function initSheets() {
   getOrCreate("TaskFiles",    TASK_FILES_HEADERS.slice());
   // Оголошення
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);
-  Logger.log("✅ Всі листи ініціалізовано (v5)");
+  Logger.log(usersHeaderOk
+    ? "✅ Всі листи ініціалізовано (v5)"
+    : "⚠️ Листи ініціалізовано (v5), але заголовок Users!J «hrAccess» відсутній — див. повідомлення вище та повторіть initSheets()");
 }
 
 function setupTriggers() {

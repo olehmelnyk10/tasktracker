@@ -1,0 +1,10 @@
+{
+  "name": "tasktracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RamPuls TaskTracker unit tests",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.js",
+    "test:unit": "node --test tests/unit/*.test.js"
+  }
+}

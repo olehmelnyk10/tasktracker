@@ -265,6 +265,7 @@ body.light .wait-preset.on{background:rgba(124,58,237,.12);border-color:rgba(124
 .task-search-clear[hidden]{display:none;}
 .task-loading,.task-load-error{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;color:var(--tx2);font-size:12px;}
 .task-spinner{width:22px;height:22px;border:2px solid var(--bd2);border-top-color:var(--ac);border-radius:50%;animation:task-spin .75s linear infinite;}
+.btn-spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:task-spin .75s linear infinite;flex-shrink:0;}
 @keyframes task-spin{to{transform:rotate(360deg);}}
 /* ════════════════ STATS ════════════════ */
 .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;}
@@ -1717,7 +1718,7 @@ function _demoAPI(fn, params, onSuccess) {
         coArr=coArr.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && exArr.indexOf(x)===-1; });
         var coNms=coArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
         var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
-        DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id }); break;
+        DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id, task:nt }); break;
       case 'editTask':
         var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
         if(t){
@@ -4170,21 +4171,41 @@ function submitTask() {
   var token = ++_taskSaveSeq;
   _taskSavePending = token;
   var isEdit = !!editTId;
-  var sb=document.getElementById('fSBtn'); if (sb) sb.disabled=true;
-  closeM('mTask'); barOn();
-  function done(ok, err) {
+  var origBtnText = isEdit ? 'Зберегти зміни' : 'Поставити задачу';
+  var sb=document.getElementById('fSBtn');
+  var mCl=document.querySelector('#mTask .mcl');
+  if (sb) {
+    sb.disabled=true;
+    sb.innerHTML='<span class="btn-spin" aria-hidden="true"></span><span>'+(isEdit?'Збереження…':'Створення…')+'</span>';
+  }
+  if (mCl) mCl.disabled=true;
+  barOn();
+  function done(ok, err, createdTask) {
     if (_taskSavePending !== token) return;  // це відповідь попередньої сесії/запиту
     _taskSavePending = 0;
-    if (sb) sb.disabled=false;
+    if (sb) { sb.disabled=false; sb.textContent=origBtnText; }
+    if (mCl) mCl.disabled=false;
     barOff();
-    if (ok) { toast(isEdit?'Збережено':'Задачу створено','ok'); refresh(); }
-    else toast(err||'Помилка','err');
+    if (ok) {
+      closeM('mTask');
+      toast(isEdit?'Збережено':'Задачу створено','ok');
+      if (!isEdit && createdTask && createdTask.id) {
+        if (!allTasks.some(function(x){ return x.id === createdTask.id; })) allTasks.push(createdTask);
+        tasksLoadState='loaded';
+        taskDataReady=true;
+        buildViews(); updateBadges();
+      } else {
+        refresh();
+      }
+    } else {
+      toast(err||'Помилка','err');
+    }
   }
   if (isEdit) {
     data.status=document.getElementById('fSt').value;
     google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err); }).withFailureHandler(function(){ done(false,'Помилка'); }).editTask(editTId,data,me.login);
   } else {
-    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err); }).withFailureHandler(function(){ done(false,'Помилка'); }).createTask(data,me.login);
+    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err, r && r.task); }).withFailureHandler(function(){ done(false,'Помилка'); }).createTask(data,me.login);
   }
 }
 
@@ -6305,6 +6326,7 @@ function checkApiUrlCard() {
 // ══════════════════════════════════════════
 function openM(id){ document.getElementById(id).style.display='flex'; document.body.style.overflow='hidden'; }
 function closeM(id){
+  if (id==='mTask' && _taskSavePending) return;
   document.getElementById(id).style.display='none';
   document.body.style.overflow='';
   if (id==='mDet') { curDetId=''; detViewSeq++; detActSeq++; if (getTaskHash()!==null) updateTaskUrl('', true); }

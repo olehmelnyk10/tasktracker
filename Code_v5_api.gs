@@ -173,15 +173,27 @@ function saveNotifPrefs(prefs, callerLogin) {
       }
     }
     if (!updated) sheet.appendRow([key, JSON.stringify(clean)]);
+    _invalidateCfgCache();
     return { ok: true, prefs: clean };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
+let _cfgCache = null;
+function _invalidateCfgCache() { _cfgCache = null; }
 function cfg(key) {
   try {
-    const rows = sh("Settings").getDataRange().getValues();
-    for (const r of rows) if (String(r[0]).trim() === key) return String(r[1]).trim();
-    return "";
+    if (!_cfgCache) {
+      const s = sh("Settings");
+      if (!s) return "";
+      const map = new Map();
+      const rows = s.getDataRange().getValues();
+      for (const r of rows) {
+        const k = String(r[0]).trim();
+        if (k && !map.has(k)) map.set(k, String(r[1]).trim());
+      }
+      _cfgCache = map;
+    }
+    return _cfgCache.get(String(key).trim()) || "";
   } catch(_) { return ""; }
 }
 
@@ -366,32 +378,44 @@ function hasHrAccess(u) {
   return Boolean(u && u.active && (u.role === "Адмін" || u.hrAccess === true));
 }
 
-function getUser(login) {
-  if (!login) return null;
-  const cl = String(login).toLowerCase().trim();
+let _usersCache = null;
+function _invalidateUsersCache() { _usersCache = null; }
+function _getUsersMap(fresh) {
+  if (_usersCache && !fresh) return _usersCache;
+  const map = new Map();
   try {
     const rows = sh("Users").getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       if (_isSkipUserRow(rows[i])) continue;
-      if (String(rows[i][0]).toLowerCase().trim() === cl)
-        return {
-          login:  cl,
-          name:   String(rows[i][1]||"").trim(),
-          dept:   String(rows[i][2]||"").trim(),
-          role:   String(rows[i][3]||"").trim(),
-          tgId:   _normTgId(rows[i][5]),
-          email:  String(rows[i][7]||""),   // окреме поле email (col 8)
-          active: _isUserActive(rows[i][8]),
-          hrAccess: _isHrFlag(rows[i][9]),
-          row:    i + 1
-        };
+      const ul = String(rows[i][0]).toLowerCase().trim();
+      if (!ul || map.has(ul)) continue;
+      map.set(ul, {
+        login:    ul,
+        name:     String(rows[i][1]||"").trim(),
+        dept:     String(rows[i][2]||"").trim(),
+        role:     String(rows[i][3]||"").trim(),
+        tgId:     _normTgId(rows[i][5]),
+        email:    String(rows[i][7]||""),   // окреме поле email (col 8)
+        active:   _isUserActive(rows[i][8]),
+        hrAccess: _isHrFlag(rows[i][9]),
+        row:      i + 1
+      });
     }
-  } catch(_) {}
-  return null;
+  } catch(_) {
+    return map;
+  }
+  _usersCache = map;
+  return map;
 }
 
-function checkRole(login, allowed) {
-  const u = getUser(login);
+function getUser(login, fresh) {
+  if (!login) return null;
+  const cl = String(login).toLowerCase().trim();
+  return _getUsersMap(fresh).get(cl) || null;
+}
+
+function checkRole(login, allowed, fresh) {
+  const u = getUser(login, fresh);
   if (!u) throw new Error("Не авторизовано");
   if (!u.active) throw new Error("Акаунт деактивовано");
   if (!allowed.includes(u.role)) throw new Error("Недостатньо прав: " + u.role);
@@ -526,7 +550,7 @@ function getRawUsers() {
 // ─── ЗАДАЧІ ──────────────────────────────────────
 function createTask(data, authorLogin) {
   try {
-    checkRole(authorLogin, ROLE_MGR);
+    const caller = checkRole(authorLogin, ROLE_MGR);
     if (!data.title || !String(data.title).trim()) return { ok: false, err: "Введіть назву" };
 
     let execs = [];
@@ -598,7 +622,6 @@ function createTask(data, authorLogin) {
     audit(authorLogin, "CREATE", taskId, data.title);
     logTaskHistory(taskId, authorLogin, "CREATE", "", "", "", "Створив задачу");
 
-    const caller = getUser(authorLogin);
     const callerName = caller ? caller.name : authorLogin;
     const all = [...new Set([...execs, ...coExecs])];
     _notifyMany(all,
@@ -610,7 +633,36 @@ function createTask(data, authorLogin) {
       "newTask"
     );
 
-    return { ok: true, taskId };
+    const authorNorm = authorLogin.toLowerCase().trim();
+    const execNames  = execs.map(l => { const u = getUser(l); return (u && u.name) ? u.name : l; }).join(", ");
+    const coNames    = coExecs.map(l => { const u = getUser(l); return (u && u.name) ? u.name : l; }).join(", ");
+    const taskObj = {
+      id:          taskId,
+      title:       String(data.title).trim(),
+      desc:        String(data.desc||"").trim(),
+      type:        String(data.type||"Операційна"),
+      status:      "Нова",
+      dept:        String(data.dept||"").trim(),
+      executors:   execs,
+      execNames:   execNames,
+      coExec:      coExecs[0] || "",
+      coExecs:     coExecs,
+      coExecName:  coNames,
+      coExecNames: coNames,
+      author:      authorNorm,
+      authorName:  callerName,
+      deadline:    deadlineIso,
+      startedAt:   "",
+      closedAt:    "",
+      meetLink:    meetLink,
+      priority:    String(data.priority||"Середній"),
+      revComment:  "",
+      waitReason:  "",
+      isExec:      execs.includes(authorNorm) || coExecs.includes(authorNorm),
+      isAuthor:    true
+    };
+
+    return { ok: true, taskId, task: taskObj };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
@@ -1622,6 +1674,7 @@ function addUser(data, callerLogin) {
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
     sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "", (data && data.hrAccess) ? "TRUE" : ""]);
+    _invalidateUsersCache();
     audit(callerLogin, "USER_ADD", nl, data.role);
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -1637,7 +1690,7 @@ function updateUser(oldLogin, data, callerLogin) {
       try { lock.waitLock(30000); locked = true; } catch(_) {
         return { ok: false, err: "Система зайнята, спробуйте ще раз" };
       }
-      checkRole(callerLogin, ["Адмін"]);
+      checkRole(callerLogin, ["Адмін"], true);
     }
     const sheet = sh("Users");
     const rows  = sheet.getDataRange().getValues();
@@ -1692,6 +1745,7 @@ function updateUser(oldLogin, data, callerLogin) {
       // Профіль без зміни логіна — колонку A не чіпаємо
       sheet.getRange(row,2,1,3).setValues([[nm, dp, rl]]);
     }
+    _invalidateUsersCache();
 
     if (nl !== ol) {
       audit(callerLogin, "USER_UPDATE", nl, ol + " -> " + nl + (data && data.role ? " (" + data.role + ")" : ""));
@@ -1868,6 +1922,7 @@ function _renameUserReferences(oldLogin, newLogin) {
           sSh.deleteRow(oldRowIdxs[j] + 1);
         }
       }
+      _invalidateCfgCache();
     }
   }
 }
@@ -1904,6 +1959,7 @@ function deleteUser(login, callerLogin) {
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0]).toLowerCase().trim() !== cl) continue;
       sheet.deleteRow(i+1);
+      _invalidateUsersCache();
       audit(callerLogin, "USER_DELETE", cl, "");
       return { ok: true };
     }
@@ -1996,6 +2052,7 @@ function deactivateUser(login, transferTo, callerLogin) {
     // Статус деактивації записуємо лише після успішного перенесення всіх задач,
     // щоб при частковому збої запису повторний виклик міг продовжити з решти задач.
     sh("Users").getRange(targetUser.row, 9).setValue("деактивований");
+    _invalidateUsersCache();
 
     const detail = toCl ? ("transferTo:" + toCl + ", transferred:" + transferred) : "no_transfer";
     audit(callerLogin, "USER_DEACTIVATE", cl, detail);
@@ -2022,6 +2079,7 @@ function reactivateUser(login, callerLogin) {
     const u = getUser(cl);
     if (!u) return { ok: false, err: "Користувача не знайдено" };
     sh("Users").getRange(u.row, 9).setValue("");
+    _invalidateUsersCache();
     audit(callerLogin, "USER_REACTIVATE", cl, "");
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -2124,6 +2182,7 @@ function disconnectTg(callerLogin) {
       }
     }
     if (!found) return { ok: false, err: "Користувача не знайдено" };
+    _invalidateUsersCache();
     audit(cl, "TG_DISCONNECT", "", "");
     return { ok: true };
   } catch(e) {
@@ -2365,6 +2424,7 @@ function _tgBind(token, chatId, code) {
       }
 
       s.deleteRow(i+1);
+      _invalidateUsersCache();
       const u = getUser(login);
       audit(login, "TG_BIND", "", "chatId:" + cleanChat);
 
@@ -2480,6 +2540,7 @@ function _clearBlockedTgId(chatId, reason) {
       if (!_isUserActive(rows[i][8])) continue;
       if (_normTgId(rows[i][5]) === target) {
         uSh.getRange(i + 1, 6).setValue("");
+        _invalidateUsersCache();
         audit(String(rows[i][0]).toLowerCase().trim(), reason || "TG_UNBOUND_403", "", "chatId:" + target);
       }
     }
@@ -2535,6 +2596,57 @@ function _tgSendWithLog(token, chatId, text, keyboard) {
   return null;
 }
 
+function _tgSendBatchWithLog(token, items) {
+  if (!items || !items.length) return;
+  if (items.length === 1 || typeof UrlFetchApp.fetchAll !== "function") {
+    items.forEach(it => _tgSendWithLog(token, it.chatId, it.text, it.keyboard));
+    return;
+  }
+  const url = "https://api.telegram.org/bot" + token + "/sendMessage";
+  const reqs = items.map(it => {
+    const payload = {
+      chat_id:                  _normTgId(it.chatId),
+      text:                     String(it.text).substring(0, 4096),
+      parse_mode:               "HTML",
+      disable_web_page_preview: true
+    };
+    if (it.keyboard) payload.reply_markup = JSON.stringify(it.keyboard);
+    return {
+      url:                url,
+      method:             "post",
+      contentType:        "application/json",
+      payload:            JSON.stringify(payload),
+      muteHttpExceptions: true
+    };
+  });
+  let responses;
+  try {
+    responses = UrlFetchApp.fetchAll(reqs);
+  } catch(e) {
+    Logger.log("_tgSendBatchWithLog fetchAll error, fallback to sequential: " + e.message);
+    items.forEach(it => _tgSendWithLog(token, it.chatId, it.text, it.keyboard));
+    return;
+  }
+  for (let i = 0; i < responses.length; i++) {
+    const chatId = _normTgId(items[i].chatId);
+    try {
+      const response     = responses[i];
+      const responseText = response.getContentText();
+      let result = null;
+      try { result = JSON.parse(responseText); } catch(_) {}
+      if (result && result.ok) continue;
+      const errCode = result ? Number(result.error_code || 0) : response.getResponseCode();
+      const errDesc = (result && result.description) ? result.description : String(responseText).substring(0, 200);
+      Logger.log("TG sendMessage FAILED: " + errCode + " " + errDesc);
+      audit("system", "TG_SEND_FAIL", chatId, (errCode ? errCode + ": " : "") + errDesc);
+      if (errCode === 403) _clearBlockedTgId(chatId, "TG_UNBOUND_403");
+    } catch(e) {
+      Logger.log("_tgSendBatchWithLog response parse error: " + e.message);
+      audit("system", "TG_SEND_ERROR", chatId, e.message);
+    }
+  }
+}
+
 function _tgAnswerCb(id) {
   try {
     UrlFetchApp.fetch(
@@ -2584,21 +2696,18 @@ function _notifyOne(login, subject, body, type) {
 
 // Отримати email користувача: спочатку поле email (col 8), потім login якщо це @
 function _getUserEmail(u) {
-  // Читаємо поле email з таблиці (col 8, індекс 7)
-  try {
-    const rows = sh("Users").getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++) {
-      if (!rows[i][0]) continue;
-      if (String(rows[i][0]).toLowerCase().trim() !== u.login) continue;
-      // Col 8 (index 7) — окреме поле email
-      const dedicatedEmail = String(rows[i][7]||"").trim();
-      if (dedicatedEmail && dedicatedEmail.includes("@")) return dedicatedEmail;
-      // Fallback: login якщо містить @
-      if (u.login.includes("@")) return u.login;
-      return null;
-    }
-  } catch(_) {}
-  if (u.login.includes("@")) return u.login;
+  if (!u) return null;
+  if (typeof u.email === "string") {
+    const dedicated = u.email.trim();
+    if (dedicated && dedicated.includes("@")) return dedicated;
+    return (u.login && u.login.includes("@")) ? u.login : null;
+  }
+  const found = getUser(u.login);
+  if (found) {
+    const dedicated = String(found.email || "").trim();
+    if (dedicated && dedicated.includes("@")) return dedicated;
+  }
+  if (u.login && u.login.includes("@")) return u.login;
   return null;
 }
 
@@ -2609,7 +2718,40 @@ function _notifyMany(logins, subject, body, type) {
     recipients = recipients.filter(l => getNotifPrefs(l)[type] !== false);
   }
   if (!recipients.length) return;
-  recipients.forEach(l => _notifyOne(l, subject, body, type));
+
+  const users = [];
+  recipients.forEach(l => {
+    const u = getUser(l);
+    if (u && u.active) users.push(u);
+  });
+  if (!users.length) return;
+
+  // Telegram: паралельно через UrlFetchApp.fetchAll якщо більше 1 отримувача
+  const token = cfg("TG_TOKEN");
+  if (token) {
+    const tgUsers = users.filter(u => u.tgId);
+    const tgText  = "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body);
+    if (tgUsers.length === 1) {
+      _tgSendWithLog(token, tgUsers[0].tgId, tgText);
+    } else if (tgUsers.length > 1) {
+      _tgSendBatchWithLog(token, tgUsers.map(u => ({ chatId: u.tgId, text: tgText })));
+    }
+  }
+
+  // Email
+  users.forEach(u => {
+    try {
+      const emailAddr = _getUserEmail(u);
+      if (emailAddr) {
+        MailApp.sendEmail({ to: emailAddr, subject, htmlBody: _emailHtml(subject, body, u.name) });
+        Logger.log("Email sent to: " + emailAddr + " (" + u.name + ")");
+      } else {
+        Logger.log("No email for user: " + u.login);
+      }
+    } catch(e) {
+      Logger.log("Email failed to " + u.login + ": " + e.message);
+    }
+  });
 }
 
 function _emailHtml(subject, body, recipientName) {
@@ -3121,7 +3263,7 @@ function saveEmployee(data, callerLogin) {
     }
 
     // Повторна перевірка прав після взяття лока (захист від TOCTOU при відкликанні HR-доступу).
-    const freshCaller = getUser(callerLogin);
+    const freshCaller = getUser(callerLogin, true);
     if (!freshCaller) return { ok: false, err: "Не авторизовано" };
     if (!hasHrAccess(freshCaller)) return { ok: false, err: "Недостатньо прав" };
 
@@ -3227,7 +3369,7 @@ function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin)
     }
 
     // Повторна перевірка прав після взяття лока (захист від TOCTOU).
-    const freshCaller = getUser(callerLogin);
+    const freshCaller = getUser(callerLogin, true);
     if (!freshCaller) return { ok: false, err: "Не авторизовано" };
     if (!hasHrAccess(freshCaller)) return { ok: false, err: "Недостатньо прав" };
 

@@ -134,4 +134,33 @@ describe('GAS tasks-core: parseExecs, createTask, updateTaskStatus, editTask, de
     const bob = t.api.getAppData('bob');
     assert.deepEqual(Array.from(bob.tasks.map(x => x.id)), ['T-2']);
   });
+
+  it('createTask returns full task object matching getAppData shape', () => {
+    const t = makeEnv();
+    const res = t.api.createTask({
+      title: 'Швидка задача',
+      desc: 'Детальний опис',
+      type: 'Проєктна',
+      priority: 'Важливий',
+      dept: 'Sales',
+      executors: ['ann'],
+      coExecs: ['bob'],
+      deadline: '2026-12-30'
+    }, 'mgr');
+
+    assert.equal(res.ok, true);
+    assert.ok(res.task);
+    assert.equal(res.task.id, res.taskId);
+    assert.equal(res.task.title, 'Швидка задача');
+    assert.equal(res.task.status, 'Нова');
+    assert.deepEqual(Array.from(res.task.executors), ['ann']);
+    assert.equal(res.task.execNames, 'Анна');
+    assert.deepEqual(Array.from(res.task.coExecs), ['bob']);
+    assert.equal(res.task.coExecNames, 'Боб');
+    assert.equal(res.task.author, 'mgr');
+    assert.equal(res.task.authorName, 'Керівник');
+    assert.equal(res.task.deadline, '2026-12-30');
+    assert.equal(res.task.isAuthor, true);
+    assert.equal(res.task.isExec, false);
+  });
 });

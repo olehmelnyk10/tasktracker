@@ -395,6 +395,7 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
 .emp-del-opt{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--tx);cursor:pointer;line-height:1.4;}
 .emp-del-opt input[type=radio]{margin-top:2px;flex-shrink:0;accent-color:var(--ac);}
 #empSr{width:260px;max-width:100%;}
+.req{color:var(--rd);font-size:12px;font-weight:800;line-height:1;margin-left:2px;vertical-align:-1px;}
 .st-row{cursor:pointer;}
 .st-row .st-ttl{display:flex;align-items:center;gap:7px;color:var(--tx);font-weight:600;}
 .st-row .st-ttl .st-tt{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -1224,13 +1225,13 @@ body.light .st-det .st-wt{color:#5b21b6;}
           <div style="font-size:11px;color:var(--tx3);">JPEG, PNG або WebP</div>
         </div>
       </div>
-      <div style="grid-column:span 2;"><label class="lbl" for="efName">ПІБ *</label><input id="efName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові" oninput="renderEmpPhotoPreview()"></div>
-      <div><label class="lbl" for="efDept">Відділ *</label><select id="efDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
-      <div><label class="lbl" for="efPos">Посада *</label><input id="efPos" type="text" class="inp" list="empPosList" placeholder="Наприклад: Менеджер з постачання"></div>
+      <div style="grid-column:span 2;"><label class="lbl" for="efName">ПІБ <span class="req">*</span></label><input id="efName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові" oninput="renderEmpPhotoPreview()"></div>
+      <div><label class="lbl" for="efDept">Відділ <span class="req">*</span></label><select id="efDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
+      <div><label class="lbl" for="efPos">Посада <span class="req">*</span></label><input id="efPos" type="text" class="inp" list="empPosList" placeholder="Наприклад: Менеджер"></div>
       <div><label class="lbl" for="efPhone">Телефон</label><input id="efPhone" type="tel" class="inp" placeholder="+380 XX XXX XX XX"></div>
       <div><label class="lbl" for="efEmail">Корпоративна пошта</label><input id="efEmail" type="email" class="inp" placeholder="name@ramedas.com"></div>
       <div><label class="lbl" for="efCity">Місто роботи</label><input id="efCity" type="text" class="inp" list="uaCitiesList" placeholder="Місто або селище"></div>
-      <div><label class="lbl" for="efSched">Графік роботи</label><input id="efSched" type="text" class="inp" placeholder="Пн–Пт, 09:00–18:00 або 2/2, 08:00–20:00"></div>
+      <div><label class="lbl" for="efSched">Графік роботи</label><input id="efSched" type="text" class="inp" placeholder="Пн–Пт, 09:00–18:00"></div>
       <div style="grid-column:span 2;"><label class="lbl" for="efMgr">Функціональний керівник</label><select id="efMgr" class="inp"><option value="">Не вказано</option></select></div>
       <div style="grid-column:span 2;"><label class="lbl" for="efTopics">З яких питань звертатися</label><textarea id="efTopics" rows="3" class="inp" style="resize:vertical;" placeholder="Заявки на закупівлю, погодження замовлень..."></textarea></div>
       <div><label class="lbl" for="efBirth">Дата народження</label><input id="efBirth" type="date" class="inp"></div>
@@ -1272,9 +1273,9 @@ body.light .st-det .st-wt{color:#5b21b6;}
             <span>Створити нового керівника і перенести під нього</span>
           </label>
           <div id="edNewBlock" style="display:none;margin:6px 0 10px 24px;flex-direction:column;gap:7px;">
-            <div><label class="lbl" for="edNewName">ПІБ *</label><input id="edNewName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
-            <div><label class="lbl" for="edNewDept">Відділ *</label><select id="edNewDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
-            <div><label class="lbl" for="edNewPos">Посада *</label><input id="edNewPos" type="text" class="inp" placeholder="Наприклад: Керівник відділу"></div>
+            <div><label class="lbl" for="edNewName">ПІБ <span class="req">*</span></label><input id="edNewName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
+            <div><label class="lbl" for="edNewDept">Відділ <span class="req">*</span></label><select id="edNewDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
+            <div><label class="lbl" for="edNewPos">Посада <span class="req">*</span></label><input id="edNewPos" type="text" class="inp" placeholder="Наприклад: Керівник відділу"></div>
             <div><label class="lbl" for="edNewEmail">Корпоративна пошта</label><input id="edNewEmail" type="email" class="inp" placeholder="name@ramedas.com"></div>
           </div>
           <label class="emp-del-opt">

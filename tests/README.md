@@ -41,4 +41,4 @@ npx playwright install chromium
 - `unit/ui-*.test.js` — тести клієнтських утиліт із `index.html` (`helpers/ui-sandbox.js`).
 - `e2e/*.spec.js` — бізнес-сценарії у реальному Chromium проти `index.html` на локальному статичному сервері (`127.0.0.1:4173`).
 - `e2e/helpers/e2e-harness.js` — адаптер бекенду: перехоплює запити до GAS API через `page.route()` і маршрутизує їх у `gas-sandbox.js`.
-- `e2e/pages/` — Page Objects (`AuthPage`, `TasksPage`, `AdminPage`, `AnalyticsPage`, `WorkloadPage`, `InfoPage`, `AnnouncementsSettingsPage`), які інкапсулюють локатори та типові дії.
+- `e2e/pages/` — Page Objects (`AuthPage`, `TasksPage`, `AdminPage`, `AnalyticsPage`, `WorkloadPage`, `InfoPage`, `AnnouncementsSettingsPage`, `EmployeesPage`), які інкапсулюють локатори та типові дії.

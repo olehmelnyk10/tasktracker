@@ -2,9 +2,13 @@
   "name": "tasktracker",
   "version": "1.0.0",
   "private": true,
-  "description": "RamPuls TaskTracker unit tests",
+  "description": "RamPuls TaskTracker unit and E2E tests",
   "scripts": {
-    "test": "node --test tests/unit/*.test.js",
-    "test:unit": "node --test tests/unit/*.test.js"
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1"
   }
 }

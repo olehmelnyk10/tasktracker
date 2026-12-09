@@ -2,8 +2,17 @@
 
 const { createSandbox } = require('../../helpers/gas-sandbox');
 
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
+
 const SHEET_HEADERS = {
-  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status'],
+  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status', 'hrAccess'],
+  Employees: [
+    'id', 'fullName', 'dept', 'position', 'phone', 'email', 'birthDate', 'managerId',
+    'city', 'workSchedule', 'startDate', 'topics', 'photoUrl', 'createdAt', 'updatedAt', 'updatedBy',
+  ],
   Tasks: [
     'id', 'title', 'desc', 'type', 'status', 'dept',
     'executors', 'coExec', 'author', 'deadline',
@@ -36,6 +45,28 @@ function mapUser(u) {
     u.note || '',
     u.email !== undefined ? u.email : `${u.login}`,
     status,
+    u.hrAccess ? 'TRUE' : '',
+  ];
+}
+
+function mapEmployee(e) {
+  return [
+    e.id,
+    e.fullName || '',
+    e.dept || '',
+    e.position || '',
+    e.phone || '',
+    e.email || '',
+    e.birthDate || '',
+    e.managerId || '',
+    e.city || '',
+    e.workSchedule || '',
+    e.startDate || '',
+    e.topics || '',
+    e.photoUrl || '',
+    e.createdAt || '2024-01-01 10:00:00',
+    e.updatedAt || '2024-01-01 10:00:00',
+    e.updatedBy || 'admin@x',
   ];
 }
 
@@ -69,6 +100,7 @@ function mapTask(t) {
 function buildSheets(seed = {}) {
   const sheets = {
     Users: [SHEET_HEADERS.Users, ...(seed.users || []).map(mapUser)],
+    Employees: [SHEET_HEADERS.Employees, ...(seed.employees || []).map(mapEmployee)],
     Tasks: [SHEET_HEADERS.Tasks, ...(seed.tasks || []).map(mapTask)],
     Comments: [
       SHEET_HEADERS.Comments,
@@ -141,6 +173,14 @@ async function attachHarness(page, seed = {}) {
   });
 
   const nextFailures = new Map();
+
+  await page.route('https://drive.google.com/thumbnail**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: TINY_PNG,
+    });
+  });
 
   await page.route('https://script.google.com/**', async (route) => {
     const req = route.request();

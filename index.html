@@ -138,6 +138,11 @@ body.light .stats-loading-overlay{background:rgba(247,242,234,.84);}
 .bdn{background:linear-gradient(135deg,#f4731c,#ec5c0d);color:#fff;box-shadow:0 3px 12px rgba(244,115,28,.26);}
 .bgh{background:var(--sf2);color:var(--tx2);border:1px solid var(--bd);}
 .bgh:hover{color:var(--tx);border-color:var(--bd2);}
+body.light .bgh{color:var(--tx);border-color:var(--bd2);}
+.brd{background:rgba(238,106,78,.15);color:var(--rd);border:1px solid rgba(238,106,78,.35);}
+.brd:hover{background:var(--rd);color:#fff;border-color:var(--rd);}
+body.light .brd{background:rgba(217,74,47,.12);color:#b91c1c;border-color:rgba(217,74,47,.35);}
+body.light .brd:hover{background:#dc2626;color:#fff;border-color:#dc2626;}
 .bwait{background:rgba(139,92,246,.14);color:#c4b5fd;border:1px solid rgba(139,92,246,.3);}
 .bwait:hover{background:rgba(139,92,246,.22);border-color:rgba(139,92,246,.5);color:#ede9fe;}
 body.light .bwait{background:rgba(124,58,237,.1);color:#6d28d9;border-color:rgba(124,58,237,.28);}
@@ -367,6 +372,30 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
 .tbl td{padding:8px 9px;border-bottom:1px solid var(--bd);color:var(--tx2);}
 .tbl tr:last-child td{border:none;}
 .tbl tr:hover td{background:var(--sf2);}
+/* ════════════════ EMPLOYEES ════════════════ */
+.emp-av{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;font-weight:800;font-family:'Geologica',sans-serif;flex-shrink:0;letter-spacing:.02em;}
+.emp-link{background:none;border:none;padding:0;font-family:inherit;font-size:11px;font-weight:700;color:var(--tx);cursor:pointer;text-align:left;line-height:1.4;}
+.emp-link:hover{color:var(--ac);}
+.emp-card{display:flex;flex-direction:column;gap:14px;}
+.emp-head{display:flex;align-items:center;gap:13px;}
+.emp-name{font-family:'Geologica',sans-serif;font-size:15px;font-weight:800;color:var(--tx);line-height:1.3;}
+.emp-sub{font-size:11px;color:var(--tx2);margin-top:2px;}
+.emp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.emp-lbl{font-size:8px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3);margin-bottom:3px;}
+.emp-val{font-size:12px;font-weight:600;color:var(--tx);line-height:1.4;word-break:break-word;}
+.emp-a{color:var(--ac);text-decoration:none;font-weight:600;}
+.emp-a:hover{text-decoration:underline;}
+.emp-topics{background:var(--sf2);border:1px solid var(--bd);border-radius:10px;padding:11px 13px;}
+.emp-topics-tx{font-size:12px;color:var(--tx2);line-height:1.55;white-space:pre-wrap;word-break:break-word;}
+.emp-hr{background:rgba(247,132,17,.06);border:1px solid rgba(247,132,17,.2);border-radius:10px;padding:11px 13px;}
+.emp-hr-t{font-size:8px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--ac);margin-bottom:8px;}
+.emp-view-ftr{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;padding-top:14px;border-top:1px solid var(--bd);}
+.emp-del-subs{max-height:120px;overflow-y:auto;background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 11px;font-size:11px;color:var(--tx2);line-height:1.6;margin-bottom:11px;}
+.emp-del-opts{display:flex;flex-direction:column;gap:6px;}
+.emp-del-opt{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--tx);cursor:pointer;line-height:1.4;}
+.emp-del-opt input[type=radio]{margin-top:2px;flex-shrink:0;accent-color:var(--ac);}
+#empSr{width:260px;max-width:100%;}
+.req{color:var(--rd);font-size:12px;font-weight:800;line-height:1;margin-left:2px;vertical-align:-1px;}
 .st-row{cursor:pointer;}
 .st-row .st-ttl{display:flex;align-items:center;gap:7px;color:var(--tx);font-weight:600;}
 .st-row .st-ttl .st-tt{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -515,6 +544,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <button id="pc-stats"    class="sbn"     onclick="goTab('stats')"   style="display:none;"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M4 20h16"/><rect x="5" y="11" width="3.2" height="7" rx="1"/><rect x="10.4" y="6" width="3.2" height="12" rx="1"/><rect x="15.8" y="14" width="3.2" height="4" rx="1"/></svg></span> Аналітика</button>
       <button id="pc-info"     class="sbn"     onclick="goTab('info')"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M12 6c-2-1.4-5-1.4-7 0v12c2-1.4 5-1.4 7 0 2-1.4 5-1.4 7 0V6c-2-1.4-5-1.4-7 0z"/><path d="M12 6v12"/></svg></span> База знань</button>
       <button id="pc-ann"      class="sbn"     onclick="goTab('ann')"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M4 10v4a1 1 0 001 1h2l4 4V5L7 9H5a1 1 0 00-1 1z"/><path d="M16 8.5a4 4 0 010 7"/></svg></span> Оголошення <span id="bdg-ann" class="bdg" style="display:none;background:var(--pu);">0</span></button>
+      <button id="pc-employees" class="sbn"    onclick="goTab('employees')"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1.5a3 3 0 013-3h6a3 3 0 013 3V20"/><path d="M17 11a3 3 0 100-6"/><path d="M17.5 20v-1a3 3 0 013-3h.5a2.5 2.5 0 012.5 2.5V20"/></svg></span> Співробітники</button>
       <div class="sb-sep"></div>
       <button id="pc-settings" class="sbn"     onclick="goTab('settings')"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2.2"/><circle cx="9" cy="16" r="2.2"/></svg></span> Налаштування</button>
       <button id="pc-admin"    class="sbn"     onclick="goTab('admin')"   style="display:none;"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M12 3l7 3v6c0 4.8-3.4 7.4-7 8.8C8.4 19.4 5 16.8 5 12V6l7-3z"/></svg></span> Адмін</button>
@@ -800,6 +830,36 @@ body.light .st-det .st-wt{color:#5b21b6;}
         <div id="annEmpty" style="display:none;text-align:center;padding:40px;color:var(--tx2);">
           <div style="font-size:36px;margin-bottom:10px;"></div>
           <div style="font-size:13px;font-weight:600;">Оголошень ще немає</div>
+        </div>
+      </section>
+
+      <!-- ╔══ СПІВРОБІТНИКИ ══╗ -->
+      <section id="tab-employees" style="display:none;" class="fi">
+        <div class="ph">
+          <div><div class="pt">Співробітники</div><div class="ps" id="empCount"></div></div>
+          <div style="display:flex;gap:7px;align-items:center;">
+            <button id="addEmpBtn" class="btn bp bsm" onclick="onAddEmployee()" style="display:none;">+ Додати співробітника</button>
+            <button class="btn bgh bsm" onclick="loadEmployees(true)" title="Оновити список" aria-label="Оновити список"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2 5"/><path d="M20 5v6h-6"/></svg></button>
+          </div>
+        </div>
+        <div class="fbar">
+          <span class="task-search"><input class="sinp" id="empSr" type="text" placeholder="Пошук за ПІБ, посадою, питаннями..." oninput="renderEmployees()"><button type="button" id="empClearSearch" class="task-search-clear" aria-label="Очистити пошук" title="Очистити пошук" onclick="clearEmpSearch()" hidden>✕</button></span>
+          <select class="inp" id="empFD" onchange="renderEmployees()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі відділи</option></select>
+          <select class="inp" id="empFC" onchange="renderEmployees()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі міста</option></select>
+        </div>
+        <div id="empLoading" style="display:none;text-align:center;padding:36px;color:var(--tx2);font-size:12px;">Завантаження…</div>
+        <div class="card" id="empTableCard" style="overflow-x:auto;display:none;">
+          <table class="tbl">
+            <thead><tr>
+              <th>ПІБ</th><th>Посада</th><th>Відділ</th><th>Місто роботи</th>
+            </tr></thead>
+            <tbody id="empList"></tbody>
+          </table>
+        </div>
+        <div id="empEmpty" style="display:none;text-align:center;padding:44px 0;color:var(--tx2);">
+          <div style="font-size:13px;font-weight:600;">Співробітників не знайдено</div>
+          <div style="font-size:11px;color:var(--tx3);margin-top:4px;">Спробуйте змінити умови пошуку</div>
+          <button class="btn bgh bsm" onclick="resetEmpFilters()" style="margin-top:12px;" id="empResetBtn">Скинути фільтри</button>
         </div>
       </section>
 
@@ -1124,6 +1184,118 @@ body.light .st-det .st-wt{color:#5b21b6;}
   </div>
 </div>
 
+<!-- Перегляд картки співробітника -->
+<div id="mEmpView" class="ovl" style="display:none;z-index:210;" onclick="if(event.target===this)closeEmpView()">
+  <div class="mdl su">
+    <div class="mhdr">
+      <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+        <button id="empBackBtn" class="mcl" type="button" onclick="empViewBack()" title="Назад" aria-label="Назад" style="display:none;">←</button>
+        <div class="mttl">Картка співробітника</div>
+      </div>
+      <div class="mhdr-actions">
+        <button class="mcl" onclick="closeEmpView()" title="Закрити" aria-label="Закрити">×</button>
+      </div>
+    </div>
+    <div id="empViewBody" class="emp-card"></div>
+    <div id="empViewFooter" class="emp-view-ftr" style="display:none;">
+      <button id="empEditBtn" class="btn bgh" type="button" onclick="onEmpViewEdit()">Редагувати</button>
+      <button id="empDeleteBtn" class="btn brd" type="button" onclick="onEmpViewDelete()">Видалити</button>
+    </div>
+  </div>
+</div>
+
+<!-- Створення / редагування картки співробітника -->
+<div id="mEmpForm" class="ovl" style="display:none;z-index:220;" onclick="if(event.target===this)closeEmpForm()">
+  <div class="mdl su">
+    <div class="mhdr">
+      <div class="mttl" id="efTitle">Новий співробітник</div>
+      <div class="mhdr-actions">
+        <button class="mcl" type="button" onclick="closeEmpForm()" title="Закрити" aria-label="Закрити">×</button>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
+      <div style="grid-column:span 2;display:flex;align-items:center;gap:14px;padding:6px 0 4px;">
+        <div id="efPhotoPreview" style="width:64px;height:64px;flex-shrink:0;"></div>
+        <div style="display:flex;flex-direction:column;gap:6px;min-width:0;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="file" id="efPhotoInp" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="onEmpPhotoSelect(this)">
+            <button id="efPhotoUploadBtn" class="btn bgh bsm" type="button" onclick="var i=document.getElementById('efPhotoInp');if(i)i.click();">Завантажити фото</button>
+            <button id="efPhotoRemoveBtn" class="btn brd bsm" type="button" style="display:none;" onclick="removeEmpPhoto()">Видалити фото</button>
+          </div>
+          <div style="font-size:11px;color:var(--tx3);">JPEG, PNG або WebP</div>
+        </div>
+      </div>
+      <div style="grid-column:span 2;"><label class="lbl" for="efName">ПІБ <span class="req">*</span></label><input id="efName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові" oninput="renderEmpPhotoPreview()"></div>
+      <div><label class="lbl" for="efDept">Відділ <span class="req">*</span></label><select id="efDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
+      <div><label class="lbl" for="efPos">Посада <span class="req">*</span></label><input id="efPos" type="text" class="inp" list="empPosList" placeholder="Наприклад: Менеджер"></div>
+      <div><label class="lbl" for="efPhone">Телефон</label><input id="efPhone" type="tel" class="inp" placeholder="+380 XX XXX XX XX"></div>
+      <div><label class="lbl" for="efEmail">Корпоративна пошта</label><input id="efEmail" type="email" class="inp" placeholder="name@ramedas.com"></div>
+      <div><label class="lbl" for="efCity">Місто роботи</label><input id="efCity" type="text" class="inp" list="uaCitiesList" placeholder="Місто або селище"></div>
+      <div><label class="lbl" for="efSched">Графік роботи</label><input id="efSched" type="text" class="inp" placeholder="Пн–Пт, 09:00–18:00"></div>
+      <div style="grid-column:span 2;"><label class="lbl" for="efMgr">Функціональний керівник</label><select id="efMgr" class="inp"><option value="">Не вказано</option></select></div>
+      <div style="grid-column:span 2;"><label class="lbl" for="efTopics">З яких питань звертатися</label><textarea id="efTopics" rows="3" class="inp" style="resize:vertical;" placeholder="Заявки на закупівлю, погодження замовлень..."></textarea></div>
+      <div><label class="lbl" for="efBirth">Дата народження</label><input id="efBirth" type="date" class="inp"></div>
+      <div><label class="lbl" for="efStart">Дата початку роботи</label><input id="efStart" type="date" class="inp"></div>
+      <input type="hidden" id="efId">
+      <div style="grid-column:span 2;display:flex;gap:8px;justify-content:flex-end;margin-top:4px;">
+        <button class="btn bgh" type="button" onclick="closeEmpForm()">Скасувати</button>
+        <button id="efSaveBtn" class="btn bp" type="button" onclick="submitEmpForm()">Зберегти</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Видалення картки співробітника з перенесенням підлеглих -->
+<div id="mEmpDelete" class="ovl" style="display:none;z-index:230;" onclick="if(event.target===this)closeEmpDelete()">
+  <div class="mdl su" style="max-width:480px;">
+    <div class="mhdr">
+      <div class="mttl">Видалення картки</div>
+      <div class="mhdr-actions">
+        <button class="mcl" type="button" onclick="closeEmpDelete()" title="Закрити" aria-label="Закрити">×</button>
+      </div>
+    </div>
+    <div id="edBody">
+      <div id="edSimple" style="display:none;font-size:13px;color:var(--tx);line-height:1.55;"></div>
+      <div id="edComplex" style="display:none;">
+        <div id="edWarn" style="font-size:12px;color:var(--tx);line-height:1.55;margin-bottom:9px;"></div>
+        <div id="edSubsList" class="emp-del-subs"></div>
+        <div class="emp-del-opts">
+          <label class="emp-del-opt" id="edOptExistingLbl">
+            <input type="radio" name="edMode" value="existing" onchange="syncEmpDeleteMode()">
+            <span>Перенести під іншого співробітника</span>
+          </label>
+          <div style="margin:0 0 8px 24px;">
+            <label class="lbl" for="edReassignTo">Новий керівник для підлеглих</label>
+            <select id="edReassignTo" class="inp"><option value="">Оберіть керівника…</option></select>
+          </div>
+          <label class="emp-del-opt">
+            <input type="radio" name="edMode" value="new" onchange="syncEmpDeleteMode()">
+            <span>Створити нового керівника і перенести під нього</span>
+          </label>
+          <div id="edNewBlock" style="display:none;margin:6px 0 10px 24px;flex-direction:column;gap:7px;">
+            <div><label class="lbl" for="edNewName">ПІБ <span class="req">*</span></label><input id="edNewName" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
+            <div><label class="lbl" for="edNewDept">Відділ <span class="req">*</span></label><select id="edNewDept" class="inp"><option value="">Оберіть відділ…</option></select></div>
+            <div><label class="lbl" for="edNewPos">Посада <span class="req">*</span></label><input id="edNewPos" type="text" class="inp" placeholder="Наприклад: Керівник відділу"></div>
+            <div><label class="lbl" for="edNewEmail">Корпоративна пошта</label><input id="edNewEmail" type="email" class="inp" placeholder="name@ramedas.com"></div>
+          </div>
+          <label class="emp-del-opt">
+            <input type="radio" name="edMode" value="clear" onchange="syncEmpDeleteMode()">
+            <span>Очистити поле «Функціональний керівник» у підлеглих</span>
+          </label>
+        </div>
+      </div>
+      <input type="hidden" id="edId">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button class="btn bgh" type="button" onclick="closeEmpDelete()">Скасувати</button>
+        <button id="edConfirmBtn" class="btn brd" type="button" onclick="confirmEmpDelete()">Видалити</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<datalist id="uaCitiesList"></datalist>
+<datalist id="empPosList"></datalist>
+
 <!-- Персонал -->
 <div id="mUser" class="ovl" style="display:none;">
   <div class="mdl su">
@@ -1132,9 +1304,14 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div style="grid-column:span 2;"><label class="lbl">ПІБ</label><input id="uNm" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
       <div><label class="lbl">Логін (email)</label><input id="uLg" type="email" class="inp" placeholder="email@gmail.com"></div>
       <div><label class="lbl">Пароль</label><input id="uPs" type="text" class="inp"></div>
-      <div><label class="lbl">Роль</label><select id="uRl" class="inp"><option>Співробітник</option><option>Керівник</option><option>Дирекція</option><option>Адмін</option></select></div>
+      <div><label class="lbl">Роль</label><select id="uRl" class="inp" onchange="syncHrRoleState()"><option>Співробітник</option><option>Керівник</option><option>Дирекція</option><option>Адмін</option></select></div>
       <div><label class="lbl">Відділ</label><select id="uDp" class="inp"></select></div>
       <div style="grid-column:span 2;"><label class="lbl">Email для сповіщень</label><input id="uEm" type="email" class="inp" placeholder="real@email.com (якщо відрізняється від логіну)"></div>
+      <div style="grid-column:span 2;display:flex;align-items:center;gap:8px;">
+        <input id="uHr" type="checkbox" style="width:16px;height:16px;accent-color:var(--ac);cursor:pointer;">
+        <label for="uHr" class="lbl" style="margin:0;cursor:pointer;">HR-доступ (редагування довідника «Співробітники» та перегляд дат)</label>
+      </div>
+      <div id="uHrHint" style="grid-column:span 2;font-size:10px;color:var(--tx3);display:none;">Адмін завжди має HR-доступ</div>
       <input type="hidden" id="uEL">
       <button style="grid-column:span 2;" class="btn bp bfl" onclick="submitUser()">Зберегти →</button>
     </div>
@@ -1261,17 +1438,17 @@ function saveApiUrlFromModal() {
 //  Жодні дані нікуди не відправляються, все зберігається лише в пам'яті вкладки.
 // ══════════════════════════════════════════
 var DEMO = {
-  me: { login:'demo', name:'Демо Користувач', dept:'Відділ маркетингу', role:'Адмін', tg:'', notifPrefs:{ newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } },
+  me: { login:'demo', name:'Демо Користувач', dept:'Відділ маркетингу', role:'Адмін', tg:'', hrAccess:true, notifPrefs:{ newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } },
   users: [
-    { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com' },
-    { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com' },
-    { login:'melnyk',  name:'Оксана Мельник',    dept:'Технологічний відділ', role:'Керівник', email:'melnyk@example.com' },
-    { login:'koval',   name:'Марія Коваль',      dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Співробітник', email:'koval@example.com' },
-    { login:'tkach',   name:'Андрій Ткаченко',   dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Керівник', email:'tkach@example.com' },
-    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Співробітник',  email:'shevch@example.com' },
-    { login:'bondar',  name:'Наталія Бондар',    dept:'Відділ постачання', role:'Співробітник',  email:'bondar@example.com' },
-    { login:'savch',   name:'Віктор Савченко',   dept:'Юридичний відділ',  role:'Керівник',      email:'savch@example.com' },
-    { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com' }
+    { login:'demo',    name:'Демо Користувач',  dept:'Відділ маркетингу', role:'Адмін',       email:'demo@example.com', hrAccess:true },
+    { login:'ivanov',  name:'Іван Петренко',     dept:'Технологічний відділ', role:'Керівник', email:'ivanov@example.com', hrAccess:true },
+    { login:'melnyk',  name:'Оксана Мельник',    dept:'Технологічний відділ', role:'Керівник', email:'melnyk@example.com', hrAccess:false },
+    { login:'koval',   name:'Марія Коваль',      dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Співробітник', email:'koval@example.com', hrAccess:false },
+    { login:'tkach',   name:'Андрій Ткаченко',   dept:'Відділ фінансового забезпечення та бухгалтерського обліку', role:'Керівник', email:'tkach@example.com', hrAccess:false },
+    { login:'shevch',  name:'Олег Шевченко',     dept:'Відділ постачання', role:'Співробітник',  email:'shevch@example.com', hrAccess:false },
+    { login:'bondar',  name:'Наталія Бондар',    dept:'Відділ постачання', role:'Співробітник',  email:'bondar@example.com', hrAccess:false },
+    { login:'savch',   name:'Віктор Савченко',   dept:'Юридичний відділ',  role:'Керівник',      email:'savch@example.com', hrAccess:false },
+    { login:'kravch',  name:'Олена Кравчук',     dept:'Юридичний відділ',  role:'Співробітник',  email:'kravch@example.com', hrAccess:false }
   ],
   tasks: [
     { id:'T-1001', title:'Підготувати квартальний звіт', desc:'Зібрати дані по відділах і оформити презентацію.', status:'В роботі', priority:'Важливий', deadline:'2026-07-15', dept:'Відділ маркетингу', author:'demo', authorName:'Демо Користувач', authorDept:'Відділ маркетингу', executor:'Іван Петренко', executors:['ivanov'], execNames:'Іван Петренко', execDepts:'Технологічний відділ', coExec:'', coExecs:[], coExecName:'', coExecNames:'', isAuthor:true, isExec:false, meetLink:'', revComment:'', startedAt:'2026-07-01', closedAt:'', type:'Задача' },
@@ -1289,6 +1466,15 @@ var DEMO = {
   ann: [
     { id:'A-1', category:'Важливо', title:'Оновлення дизайну задачника', body:'Найближчим часом плануємо оновити інтерфейс системи.', author:'Демо Користувач', createdAt:'2026-07-08', pinned:true },
     { id:'A-2', category:'Подія', title:'Корпоративна зустріч', body:'Запрошуємо всіх на квартальну зустріч команди.', author:'Марія Коваль', createdAt:'2026-07-05', pinned:false }
+  ],
+  employees: [
+    { id:'E-1', fullName:'Петренко Іван Олегович', dept:'Технологічний відділ', position:'Технічний директор', phone:'+380501234567', email:'ivan.petrenko@ramedas.ua', managerId:'', city:'Київ', workSchedule:'Пн–Пт, 09:00–18:00', topics:'Погодження архітектури рішень, технічні стандарти, бюджет на інфраструктуру.', birthDate:'1984-03-12', startDate:'2016-02-01', photoUrl:'' },
+    { id:'E-2', fullName:'Мельник Оксана Вікторівна', dept:'Технологічний відділ', position:'Керівник відділу розробки', phone:'+380671112233', email:'oksana.melnyk@ramedas.ua', managerId:'E-1', city:'Київ', workSchedule:'Пн–Пт, 10:00–19:00', topics:'Доступ до репозиторіїв, релізний графік, відпустки команди розробки.', birthDate:'1988-11-04', startDate:'2018-06-11', photoUrl:'' },
+    { id:'E-3', fullName:'Ковальчук Тарас Андрійович', dept:'Технологічний відділ', position:'Провідний інженер з якості', phone:'+380932223344', email:'taras.kovalchuk@ramedas.ua', managerId:'E-2', city:'Київ', workSchedule:'Пн–Пт, 08:00–17:00', topics:'Приймання релізів, звіти про дефекти, тестові середовища.', birthDate:'1991-07-23', startDate:'2019-09-02', photoUrl:'' },
+    { id:'E-4', fullName:'Бондаренко Наталія Петрівна', dept:'Відділ кадрів', position:'HR-директор', phone:'+380503334455', email:'natalia.bondarenko@ramedas.ua', managerId:'', city:'Львів', workSchedule:'Пн–Пт, 09:00–18:00', topics:'Найм, адаптація нових співробітників, кадрові пільги, політика відпусток.', birthDate:'1980-01-30', startDate:'2014-04-14', photoUrl:'' },
+    { id:'E-5', fullName:'Шевченко Олег Миколайович', dept:'Відділ постачання', position:'Менеджер з постачання', phone:'+380674445566', email:'oleg.shevchenko@ramedas.ua', managerId:'E-4', city:'Львів', workSchedule:'Пн–Пт, 09:30–18:30', topics:'Договори з постачальниками, закупівлі обладнання, складські ліміти.', birthDate:'1986-05-17', startDate:'2020-01-20', photoUrl:'' },
+    { id:'E-6', fullName:'Ткаченко Андрій Сергійович', dept:'Відділ фінансового забезпечення та бухгалтерського обліку', position:'Головний бухгалтер', phone:'+380995556677', email:'andrii.tkachenko@ramedas.ua', managerId:'', city:'Дніпро', workSchedule:'Пн–Пт, 08:30–17:30', topics:'Закриття періоду, нарахування премій, бухгалтерські довідки.', birthDate:'1979-09-09', startDate:'2012-11-05', photoUrl:'' },
+    { id:'E-7', fullName:'Савченко Віктор Ігорович', dept:'Юридичний відділ', position:'', phone:'+380772667788', email:'viktor.savchenko@ramedas.ua', managerId:'', city:'Одеса', workSchedule:'Пн–Чт, 10:00–18:00', topics:'Перевірка договорів, юридичні консультації, претензійна робота.', birthDate:'1993-12-01', startDate:'2022-03-15', photoUrl:'' }
   ]
 };
 function _demoAPI(fn, params, onSuccess) {
@@ -1298,9 +1484,9 @@ function _demoAPI(fn, params, onSuccess) {
       case 'loginUser':
         onSuccess({ ok:true, user: DEMO.me }); break;
       case 'getAppData':
-        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
+        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
       case 'getRawUsers':
-        var rows=[['h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':''];}));
+        var rows=[['h','h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];}));
         onSuccess({ rows: rows }); break;
       case 'getAnalytics':
         var dDept=p[1]||'', dEmp=(p[3]||'').toLowerCase().trim(), dFrom=p[4]||'', dTo=p[5]||'';
@@ -1327,6 +1513,144 @@ function _demoAPI(fn, params, onSuccess) {
         onSuccess({ ok:true, records: DEMO.info }); break;
       case 'getAnnouncements':
         onSuccess({ ok:true, items: DEMO.ann }); break;
+      case 'getEmployees':
+        var eCanEdit = Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true));
+        var eSrc = DEMO.employees || [];
+        var eById = {}; eSrc.forEach(function(emp){ eById[emp.id] = emp; });
+        var eSubs = {}; eSrc.forEach(function(emp){ if (emp.managerId) eSubs[emp.managerId] = (eSubs[emp.managerId] || 0) + 1; });
+        var eItems = eSrc.map(function(emp){
+          var mgr = emp.managerId ? eById[emp.managerId] : null;
+          var it = {
+            id:emp.id, fullName:emp.fullName, dept:emp.dept, position:emp.position,
+            phone:emp.phone, email:emp.email, managerId:emp.managerId,
+            managerName: mgr ? mgr.fullName : '',
+            city:emp.city, workSchedule:emp.workSchedule, topics:emp.topics,
+            photoUrl:emp.photoUrl || '', subordinatesCount: eSubs[emp.id] || 0
+          };
+          if (eCanEdit) { it.birthDate = emp.birthDate || ''; it.startDate = emp.startDate || ''; }
+          return it;
+        });
+        eItems.sort(function(x,y){ return String(x.fullName||'').localeCompare(String(y.fullName||''), 'uk'); });
+        onSuccess({ ok:true, items:eItems, canEdit:eCanEdit }); break;
+      case 'saveEmployee':
+        var sCan = Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true));
+        if (!sCan) { onSuccess({ ok:false, err:'Недостатньо прав' }); break; }
+        var sd = p[0] || {};
+        var sId = String(sd.id || '').trim();
+        var sName = String(sd.fullName || '').trim();
+        var sDept = String(sd.dept || '').trim();
+        var sPos  = String(sd.position || '').trim();
+        if (!sName) { onSuccess({ ok:false, err:'Вкажіть ПІБ' }); break; }
+        if (!sDept) { onSuccess({ ok:false, err:'Вкажіть відділ' }); break; }
+        if (!sPos)  { onSuccess({ ok:false, err:'Вкажіть посаду' }); break; }
+        var sMgr = String(sd.managerId || '').trim();
+        if (sId && sMgr === sId) { onSuccess({ ok:false, err:'Співробітник не може бути керівником сам собі' }); break; }
+        var sById = new Map();
+        DEMO.employees.forEach(function(x){ sById.set(x.id, x); });
+        if (sMgr && !sById.has(sMgr)) { onSuccess({ ok:false, err:'Керівника не знайдено' }); break; }
+        if (sId && sMgr) {
+          var seenS = new Set(); var curS = sMgr; var cycleS = false;
+          while (curS && !seenS.has(curS)) {
+            if (curS === sId) { cycleS = true; break; }
+            seenS.add(curS);
+            curS = (sById.has(curS) && sById.get(curS).managerId) || '';
+          }
+          if (cycleS) { onSuccess({ ok:false, err:'Неможливо: утворюється цикл підпорядкування' }); break; }
+        }
+        var sFields = {
+          fullName:sName, dept:sDept, position:sPos,
+          phone:String(sd.phone || '').trim(), email:String(sd.email || '').trim(),
+          managerId:sMgr, city:String(sd.city || '').trim(),
+          workSchedule:String(sd.workSchedule || '').trim(), topics:String(sd.topics || '').trim(),
+          birthDate:String(sd.birthDate || '').trim(), startDate:String(sd.startDate || '').trim()
+        };
+        if (!sId) {
+          var maxN = 0;
+          DEMO.employees.forEach(function(x){ var mId = /^E-(\d+)$/.exec(x.id); if (mId) maxN = Math.max(maxN, Number(mId[1])); });
+          var newId = 'E-' + (maxN + 1);
+          var newEmp = { id:newId };
+          Object.keys(sFields).forEach(function(k){ newEmp[k] = sFields[k]; });
+          newEmp.photoUrl = sd.photoUrl || '';
+          DEMO.employees.push(newEmp);
+          onSuccess({ ok:true, id:newId });
+        } else {
+          var existS = sById.get(sId);
+          if (!existS) { onSuccess({ ok:false, err:'Співробітника не знайдено' }); break; }
+          Object.keys(sFields).forEach(function(k){ existS[k] = sFields[k]; });
+          if (sd.photoUrl !== undefined) existS.photoUrl = sd.photoUrl;
+          onSuccess({ ok:true, id:sId });
+        }
+        break;
+      case 'uploadEmployeePhoto':
+        var upCan = Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true));
+        if (!upCan) { onSuccess({ ok:false, err:'Недостатньо прав' }); break; }
+        var upMime = String(p[2] || '').toLowerCase().trim();
+        if (['image/jpeg','image/png','image/webp'].indexOf(upMime) === -1) {
+          onSuccess({ ok:false, err:'Дозволені лише зображення JPEG, PNG або WebP' }); break;
+        }
+        var upB64 = String(p[1] || '').trim();
+        var upPad = upB64.slice(-2) === '==' ? 2 : (upB64.slice(-1) === '=' ? 1 : 0);
+        var upBytes = Math.floor(upB64.length * 3 / 4) - upPad;
+        if (!upB64 || upBytes <= 0) { onSuccess({ ok:false, err:'Порожній файл зображення' }); break; }
+        if (upBytes > 2 * 1024 * 1024) { onSuccess({ ok:false, err:'Файл занадто великий (макс. 2 МБ)' }); break; }
+        onSuccess({ ok:true, url:'data:' + upMime + ';base64,' + upB64, fileId:'demo-photo-' + Date.now() });
+        break;
+      case 'deleteEmployee':
+        var dCan = Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true));
+        if (!dCan) { onSuccess({ ok:false, err:'Недостатньо прав' }); break; }
+        var delId = String(p[0] || '').trim();
+        var delMode = String(p[1] || 'clear').trim();
+        var delToId = String(p[2] || '').trim();
+        var delNew = p[3] || null;
+        if (['clear','existing','new'].indexOf(delMode) === -1) { onSuccess({ ok:false, err:'Некоректний режим перенесення' }); break; }
+        var delById = new Map();
+        DEMO.employees.forEach(function(x){ delById.set(x.id, x); });
+        if (!delId || !delById.has(delId)) { onSuccess({ ok:false, err:'Співробітника не знайдено' }); break; }
+        var delSubs = DEMO.employees.filter(function(x){ return x.managerId === delId; });
+        var delSubIds = new Set(); delSubs.forEach(function(x){ delSubIds.add(x.id); });
+        var delNewMgrId = '';
+        var delTargetMgr = '';
+        var delPromotedId = '';
+        if (delSubs.length > 0) {
+          if (delMode === 'existing') {
+            if (!delToId) { onSuccess({ ok:false, err:'Вкажіть нового керівника' }); break; }
+            if (delToId === delId) { onSuccess({ ok:false, err:'Не можна призначити керівником самого себе' }); break; }
+            if (!delById.has(delToId)) { onSuccess({ ok:false, err:'Керівника не знайдено' }); break; }
+            if (delSubIds.has(delToId)) { delPromotedId = delToId; }
+            else {
+              var seenD = new Set(); var curD = (delById.has(delToId) && delById.get(delToId).managerId) || ''; var cycleD = false;
+              while (curD && !seenD.has(curD)) {
+                if (delSubIds.has(curD)) { cycleD = true; break; }
+                seenD.add(curD);
+                curD = (delById.has(curD) && delById.get(curD).managerId) || '';
+              }
+              if (cycleD) { onSuccess({ ok:false, err:'Неможливо: обраний керівник підпорядковується одному з перенесених співробітників (утворюється цикл)' }); break; }
+            }
+            delTargetMgr = delToId;
+          } else if (delMode === 'new') {
+            var nm = delNew || {};
+            var nmName = String(nm.fullName || '').trim();
+            var nmDept = String(nm.dept || '').trim();
+            var nmPos  = String(nm.position || '').trim();
+            if (!nmName) { onSuccess({ ok:false, err:'Вкажіть ПІБ нового керівника' }); break; }
+            if (!nmDept) { onSuccess({ ok:false, err:'Вкажіть відділ нового керівника' }); break; }
+            if (!nmPos)  { onSuccess({ ok:false, err:'Вкажіть посаду нового керівника' }); break; }
+            var maxDN = 0;
+            DEMO.employees.forEach(function(x){ var mId = /^E-(\d+)$/.exec(x.id); if (mId) maxDN = Math.max(maxDN, Number(mId[1])); });
+            delNewMgrId = 'E-' + (maxDN + 1);
+            DEMO.employees.push({
+              id:delNewMgrId, fullName:nmName, dept:nmDept, position:nmPos, phone:'',
+              email:String(nm.email || '').trim(), managerId:'', city:'', workSchedule:'', topics:'',
+              birthDate:String(nm.birthDate || '').trim(), startDate:'', photoUrl:''
+            });
+            delTargetMgr = delNewMgrId;
+          }
+          delSubs.forEach(function(sub){
+            sub.managerId = (sub.id === delPromotedId) ? '' : delTargetMgr;
+          });
+        }
+        DEMO.employees = DEMO.employees.filter(function(x){ return x.id !== delId; });
+        onSuccess({ ok:true, reassignedCount:delSubs.length, newManagerId:delNewMgrId }); break;
       case 'getComments':
         onSuccess([ { author:'ivanov', name:'Іван Петренко', time:'10:24', text:'Прошу пришвидшити виконання.' }, { author:'demo', name:'Демо Користувач', time:'10:31', text:'Добре, зроблю до кінця дня.' } ]); break;
       case 'getTaskActivity':
@@ -1407,7 +1731,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'deleteAnnouncement':
         DEMO.ann = DEMO.ann.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'addUser':
-        var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||'',active:true}); onSuccess({ ok:true }); break;
+        var nu=p[0]||{}; DEMO.users.push({login:nu.login,name:nu.name,dept:nu.dept,role:nu.role,email:nu.email||'',hrAccess:!!nu.hrAccess,active:true}); onSuccess({ ok:true }); break;
       case 'updateUser':
         var uOl=String(p[0]||'').toLowerCase().trim(), uD=p[1]||{};
         var uNl=(uD.login!==undefined)?String(uD.login||'').toLowerCase().trim():uOl;
@@ -1419,6 +1743,7 @@ function _demoAPI(fn, params, onSuccess) {
           if(DEMO.users.some(function(x){return x!==ou && x.login===uNl;})){ onSuccess({ ok:false, err:'Логін вже існує: '+uNl }); break; }
         }
         Object.assign(ou,uD,{login:uNl});
+        if (uD.hrAccess !== undefined) ou.hrAccess = !!uD.hrAccess;
         onSuccess({ ok:true, renamedFrom:uOl, renamedTo:uNl }); break;
       case 'deleteUser':
         var delCl=String(p[0]||'').toLowerCase().trim();
@@ -1480,7 +1805,7 @@ function _callAPI(fn, params, onSuccess, onFailure) {
   var timeout = setTimeout(function(){ controller.abort(); }, 30000);
 
   // Файлові функції використовують POST (base64 занадто великий для GET URL)
-  var FILE_FNS = ['uploadTaskFile','uploadInfoFile'];
+  var FILE_FNS = ['uploadTaskFile','uploadInfoFile','uploadEmployeePhoto'];
   var usePost = FILE_FNS.indexOf(fn) !== -1;
 
   var fetchOpts;
@@ -1522,6 +1847,10 @@ function _argsToParams(fn, args) {
     'loginUser':          { login:a[0], password:a[1] },
     'getAppData':         { caller:a[0] },
     'getRawUsers':        {},
+    'getEmployees':       { caller:a[0] },
+    'saveEmployee':       { data:a[0], caller:a[1] },
+    'deleteEmployee':     { id:a[0], reassignMode:a[1]||'clear', reassignToId:a[2]||'', newManager:a[3]||null, caller:a[4] },
+    'uploadEmployeePhoto':{ fileName:a[0], base64:a[1], mimeType:a[2], caller:a[3] },
     'createTask':         { data:a[0], caller:a[1] },
     'updateTaskStatus':   { taskId:a[0], status:a[1], caller:a[2], revComment:a[3]||'', waitReason:a[4]||'' },
     'editTask':           { taskId:a[0], data:a[1], caller:a[2] },
@@ -1605,6 +1934,67 @@ if (!isGAS()) {
 //  КОНСТАНТИ
 // ══════════════════════════════════════════
 var DEPTS = ['Керівництво','Юридичний відділ','Відділ фінансового забезпечення та бухгалтерського обліку','Відділ кадрів','Адміністративно-господарський','Технологічний відділ','Відділ контролю якості','Відділ постачання','Відділ інформаційних технологій','Відділ маркетингу','Відділ служби безпеки підприємства','Відділ з охорони праці','Складсько-логістичний'];
+// Повний перелік міст України (460 унікальних назв, станом на 2026 р.), відсортований за українським алфавітом.
+var UA_CITIES = [
+  "Авдіївка","Алмазна","Алупка","Алушта","Алчевськ","Амвросіївка","Ананьїв","Андрушівка",
+  "Антрацит","Апостолове","Армянськ","Арциз","Багачеве","Балаклія","Балта","Бар",
+  "Баранівка","Барвінкове","Батурин","Бахмач","Бахмут","Бахчисарай","Баштанка","Белз",
+  "Бердичів","Бердянськ","Берегове","Бережани","Березань","Березівка","Березне","Берестечко",
+  "Берестин","Берислав","Бершадь","Бібрка","Біла Церква","Білгород-Дністровський","Білицьке","Білогірськ",
+  "Білозерське","Білопілля","Біляївка","Благовіщенське","Бобринець","Бобровиця","Богодухів","Богуслав",
+  "Боково-Хрустальне","Болград","Болехів","Борзна","Борислав","Бориспіль","Борщів","Боярка",
+  "Бровари","Броди","Брянка","Бунге","Буринь","Бурштин","Буськ","Буча",
+  "Бучач","Валки","Вараш","Василівка","Васильків","Вашківці","Великі Мости","Верхівцеве",
+  "Верхньодніпровськ","Вижниця","Вилкове","Винники","Виноградів","Вишгород","Вишневе","Вільногірськ",
+  "Вільнянськ","Вінниця","Вовчанськ","Вознесенівка","Вознесенськ","Волноваха","Володимир","Волочиськ",
+  "Ворожба","Вуглегірськ","Вугледар","Гадяч","Гайворон","Гайсин","Галич","Генічеськ",
+  "Герца","Гірник","Гірське","Глиняни","Глобине","Глухів","Гнівань","Гола Пристань",
+  "Голубівка","Горішні Плавні","Горлівка","Городенка","Городище","Городня","Городок","Горохів",
+  "Гребінка","Гуляйполе","Дебальцеве","Деражня","Дергачі","Джанкой","Дніпро","Дніпрорудне",
+  "Добромиль","Добропілля","Довжанськ","Докучаєвськ","Долина","Долинська","Донецьк","Дрогобич",
+  "Дружківка","Дубляни","Дубно","Дубровиця","Дунаївці","Енергодар","Євпаторія","Єнакієве",
+  "Жашків","Жданівка","Жидачів","Житомир","Жмеринка","Жовква","Жовті Води","Заводське",
+  "Залізне","Заліщики","Запоріжжя","Заставна","Збараж","Зборів","Звенигородка","Звягель",
+  "Здолбунів","Зеленодольськ","Зимогір'я","Зіньків","Златопіль","Зміїв","Знам'янка","Золоте",
+  "Золотоноша","Золочів","Зоринськ","Зугрес","Івано-Франківськ","Ізмаїл","Ізюм","Ізяслав",
+  "Іллінці","Іловайськ","Інкерман","Ірміно","Ірпінь","Іршава","Ічня","Кагарлик",
+  "Кадіївка","Калинівка","Калуш","Кальміуське","Кам'янець-Подільський","Кам'янка","Кам'янка-Бузька","Кам'янка-Дніпровська",
+  "Кам'янське","Камінь-Каширський","Канів","Карлівка","Каховка","Керч","Київ","Кипуче",
+  "Ківерці","Кілія","Кіцмань","Кобеляки","Ковель","Кодима","Козятин","Коломия",
+  "Комарно","Конотоп","Копичинці","Корець","Коростень","Коростишів","Корсунь-Шевченківський","Корюківка",
+  "Косів","Костопіль","Костянтинівка","Краматорськ","Красилів","Красногорівка","Кременець","Кременчук",
+  "Кремінна","Кривий Ріг","Кролевець","Кропивницький","Куп'янськ","Курахове","Ладижин","Ланівці",
+  "Лебедин","Лиман","Липовець","Лисичанськ","Лозова","Лохвиця","Лубни","Луганськ",
+  "Лутугине","Луцьк","Львів","Любомль","Люботин","Макіївка","Мала Виска","Малин",
+  "Мар'їнка","Марганець","Маріуполь","Мелітополь","Мена","Мерефа","Миколаїв","Миколаївка",
+  "Миргород","Мирноград","Миронівка","Міусинськ","Могилів-Подільський","Молочанськ","Монастириська","Монастирище",
+  "Моршин","Моспине","Мостиська","Мукачево","Надвірна","Немирів","Нетішин","Ніжин",
+  "Нікополь","Нова Каховка","Нова Одеса","Новгород-Сіверський","Новий Буг","Новий Калинів","Новий Розділ","Новоазовськ",
+  "Нововолинськ","Новогродівка","Новодністровськ","Новодружеськ","Новомиргород","Новоселиця","Новоукраїнка","Новояворівськ",
+  "Носівка","Обухів","Овруч","Одеса","Олевськ","Олександрівськ","Олександрія","Олешки",
+  "Олика","Оріхів","Остер","Острог","Отаманівка","Охтирка","Очаків","П'ятихатки",
+  "Павлоград","Первомайськ","Перевальськ","Перемишляни","Перечин","Перещепине","Переяслав","Петрово-Красносілля",
+  "Пирятин","Південне","Південноукраїнськ","Підгайці","Підгороднє","Погребище","Подільськ","Покров",
+  "Покровськ","Пологи","Полонне","Полтава","Помічна","Попасна","Почаїв","Привілля",
+  "Прилуки","Приморськ","Прип'ять","Пустомити","Путивль","Рава-Руська","Радехів","Радивилів",
+  "Радомишль","Рахів","Рені","Решетилівка","Ржищів","Рівне","Ровеньки","Рогатин",
+  "Родинське","Рожище","Роздільна","Ромни","Рубіжне","Рудки","Саки","Самар",
+  "Самбір","Сарни","Свалява","Сватове","Світловодськ","Світлодарськ","Святогірськ","Севастополь",
+  "Селидове","Семенівка","Середина-Буда","Синельникове","Сіверськ","Сіверськодонецьк","Сімферополь","Скадовськ",
+  "Скалат","Сквира","Сколе","Славута","Славутич","Слобожанське","Слов'янськ","Сміла",
+  "Снігурівка","Сніжне","Сновськ","Снятин","Сокаль","Сокиряни","Сокологірськ","Соледар",
+  "Сорокине","Соснівка","Старий Крим","Старий Самбір","Старобільськ","Старокостянтинів","Стебник","Сторожинець",
+  "Стрий","Судак","Судова Вишня","Суми","Суходільськ","Таврійськ","Тальне","Тараща",
+  "Татарбунари","Теплодар","Теребовля","Тернівка","Тернопіль","Тетіїв","Тисмениця","Тлумач",
+  "Токмак","Торецьк","Тростянець","Трускавець","Тульчин","Турка","Тячів","Угнів",
+  "Ужгород","Узин","Українка","Українськ","Умань","Устилуг","Фастів","Феодосія",
+  "Харків","Харцизьк","Херсон","Хирів","Хмельницький","Хмільник","Ходорів","Хорол",
+  "Хоростків","Хотин","Хрестівка","Христинівка","Хрустальний","Хуст","Хутір-Михайлівський","Часів Яр",
+  "Черкаси","Чернівці","Чернігів","Чигирин","Чистякове","Чоп","Чорнобиль","Чорноморськ",
+  "Чортків","Чугуїв","Чуднів","Шаргород","Шахтарськ","Шахтарське","Шепетівка","Шептицький",
+  "Шостка","Шпола","Шумськ","Щастя","Щолкіне","Яворів","Яготин","Ялта",
+  "Ямпіль","Яни Капу","Яремче","Ясинувата"
+];
 var RMGR = ['Адмін','Дирекція','Керівник'];
 var SCH  = {'Нова':'ch cn','В роботі':'ch cw','Очікує':'ch cwait','На перевірці':'ch cr','На доопрацювання':'ch cf','Виконано':'ch cd','Скасовано':'ch cc'};
 var PCL  = {'Критичний':'tc pc','Важливий':'tc pi','Середній':'tc pm','Низький':'tc pl'};
@@ -1627,6 +2017,8 @@ var _statusBusy={}, _taskSaveSeq=0, _taskSavePending=0, _revBusy=false;
 var sessionSeq=0;  // зростає при виході: відповіді старих запитів ігноруються
 var selInfoFile=null, selectedTaskFiles=[], uploadingTaskFiles=false, activeTaskBatch=null;
 var execF='', wlTab='mine', autoT=null;
+var employeesList=[], employeesLoaded=false, empViewHistory=[], empLoadSeq=0, curEmpViewId='';
+var editEmpId=null, _empSaveBusy=false, _empDelBusy=false;
 var isLight=false;
 
 // ══════════════════════════════════════════
@@ -1687,11 +2079,19 @@ window.addEventListener('DOMContentLoaded', function() {
 
   // Заповнення select відділів
   DEPTS.forEach(function(d) {
-    ['fDp','uDp','iDp','alFD','infDF','stDep'].forEach(function(id) {
+    ['fDp','uDp','iDp','alFD','infDF','stDep','empFD','efDept','edNewDept'].forEach(function(id) {
       var el=document.getElementById(id); if(!el) return;
       var o=document.createElement('option'); o.value=d; o.textContent=d; el.appendChild(o);
     });
   });
+
+  // Заповнення списку міст (datalist) для поля «Місто роботи»
+  var citiesDl = document.getElementById('uaCitiesList');
+  if (citiesDl) {
+    var cityFrag = document.createDocumentFragment();
+    UA_CITIES.forEach(function(c) { var o=document.createElement('option'); o.value=c; cityFrag.appendChild(o); });
+    citiesDl.appendChild(cityFrag);
+  }
 
   // Сьогодні у графіку
   var wd=document.getElementById('wlDate');
@@ -1711,6 +2111,15 @@ window.addEventListener('DOMContentLoaded', function() {
 
   document.getElementById('aLg').addEventListener('keydown', function(e){ if(e.key==='Enter') doLogin(); });
   document.getElementById('aPs').addEventListener('keydown', function(e){ if(e.key==='Enter') doLogin(); });
+  document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Escape') return;
+    var mdel = document.getElementById('mEmpDelete');
+    if (mdel && mdel.style.display !== 'none') { e.preventDefault(); closeEmpDelete(); return; }
+    var mform = document.getElementById('mEmpForm');
+    if (mform && mform.style.display !== 'none') { e.preventDefault(); closeEmpForm(); return; }
+    var mv = document.getElementById('mEmpView');
+    if (mv && mv.style.display !== 'none') { e.preventDefault(); closeEmpView(); }
+  });
   document.addEventListener('click', function(e) {
     if (document.getElementById('exW') && !document.getElementById('exW').contains(e.target))
       closeExDrop();
@@ -1802,6 +2211,16 @@ function logout() {
   barOff();
   if (activeTaskBatch) { activeTaskBatch.stopped=true; activeTaskBatch=null; }
   selExecs=[]; selCoExecs=[]; filesId=''; selInfoFile=null; selectedTaskFiles=[]; uploadingTaskFiles=false;
+  employeesList=[]; employeesLoaded=false; empViewHistory=[]; empLoadSeq++;
+  var empV=document.getElementById('mEmpView'); if (empV) empV.style.display='none';
+  var empBody=document.getElementById('empViewBody'); if (empBody) empBody.innerHTML='';
+  var empFooter=document.getElementById('empViewFooter'); if (empFooter) empFooter.style.display='none';
+  var empForm=document.getElementById('mEmpForm'); if (empForm) empForm.style.display='none';
+  var empDel=document.getElementById('mEmpDelete'); if (empDel) empDel.style.display='none';
+  editEmpId=null; _empSaveBusy=false; _empDelBusy=false;
+  _empFormSeq++; _efPhotoUrl=''; _efPhotoDirty=false; _empPhotoBusy=false;
+  var empPhotoInp=document.getElementById('efPhotoInp'); if (empPhotoInp) empPhotoInp.value='';
+  curEmpViewId='';
   if (autoT) clearInterval(autoT);
   _syncTgUI(false);
   _notifPrefsDirty=false;
@@ -1941,12 +2360,13 @@ function buildMobileMore(roleType) {
     {tab:'stats', label:'Аналітика'},
     {tab:'info', label:'База знань'},
     {tab:'ann', label:'Оголошення'},
+    {tab:'employees', label:'Співробітники'},
     {tab:'admin', label:'Адмін'},
     {tab:'settings', label:'Налаштування'}
   ];
   if (roleType === 'manager') items = items.filter(function(item) { return item.tab !== 'admin'; });
   if (roleType === 'director') items = items.filter(function(item) { return item.tab !== 'archive' && item.tab !== 'admin' && item.tab !== 'all'; });
-  if (roleType === 'staff') items = items.filter(function(item) { return item.tab === 'info' || item.tab === 'ann' || item.tab === 'settings'; });
+  if (roleType === 'staff') items = items.filter(function(item) { return item.tab === 'info' || item.tab === 'ann' || item.tab === 'employees' || item.tab === 'settings'; });
   var list = document.getElementById('mobileMoreList'); if (!list) return;
   list.innerHTML = items.map(function(item) {
     return '<button class="mobile-more-item" type="button" data-mobile-tab="' + item.tab +
@@ -2021,6 +2441,7 @@ function goTab(t) {
   if (t==='workload'){ loadWorkload(); loadPlanSlots(); }
   if (t==='info')    renderInfo();
   if (t==='ann')     loadAnnouncements();
+  if (t==='employees') loadEmployees();
   if (t==='admin')   renderUsers();
 }
 
@@ -2044,10 +2465,13 @@ function startAutoRefresh() {
         allTasks = r.tasks||[];
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
+        if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
+          me.hrAccess = r.meHrAccess; try { _updateSession(me); } catch(_) {}
+        }
         if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
         if (r.users && r.users.length) {
-          rawUsers = [['h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
-            return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':''];
+          rawUsers = [['h','h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
+            return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];
           }));
           try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
         }
@@ -2084,10 +2508,13 @@ function refresh() {
       allTasks = r.tasks||[];
       tasksLoadState='loaded';
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
+      if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
+        me.hrAccess = r.meHrAccess; try { _updateSession(me); } catch(_) {}
+      }
       if (r.notifPrefs) { me.notifPrefs = r.notifPrefs; try { _updateSession(me); } catch(_) {} if (!_notifPrefsDirty) renderNotifPrefs(me.notifPrefs); }
       if (r.users && r.users.length) {
-        rawUsers = [['h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
-          return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':''];
+        rawUsers = [['h','h','h','h','h','h','h','h','h','h']].concat(r.users.map(function(u){
+          return [u.login,u.name,u.dept,u.role,'','','',u.email||'',u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];
         }));
         try { sessionStorage.setItem('tt_users', JSON.stringify(rawUsers)); } catch(_) {}
       }
@@ -3054,6 +3481,31 @@ function _validUsers() {
 
 function _isUserRowActive(r) {
   return String((r && r[8]) || '').toLowerCase().trim() !== 'деактивований';
+}
+
+// Прапорець HR-доступу з 10-ї колонки Users (J). Порожнє/невалідне — false.
+function _isHrFlag(val) {
+  if (val === true) return true;
+  var s = String(val === null || val === undefined ? '' : val).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'так';
+}
+
+// Чи може поточний користувач керувати довідником «Співробітники»:
+// активний Адмін або активний користувач із hrAccess === true (будь-яка роль).
+function canEditEmployees() {
+  return Boolean(me && (me.role === 'Адмін' || me.hrAccess === true));
+}
+
+// Роль «Адмін» завжди має HR-доступ: чекбокс позначений і заблокований.
+function syncHrRoleState() {
+  var rl = document.getElementById('uRl');
+  var hr = document.getElementById('uHr');
+  var hint = document.getElementById('uHrHint');
+  if (!rl || !hr) return;
+  var isAdmin = rl.value === 'Адмін';
+  if (isAdmin) { hr.checked = true; hr.disabled = true; }
+  else { hr.disabled = false; }
+  if (hint) hint.style.display = isAdmin ? 'block' : 'none';
 }
 
 function _activeUsers() {
@@ -4489,6 +4941,7 @@ function renderUsers() {
       for (var i=1;i<rows.length;i++) {
         if (!rows[i][0]) continue;
         var lg=String(rows[i][0]),nm=String(rows[i][1]),dp=String(rows[i][2]),rl=String(rows[i][3]),ps=String(rows[i][4]||''),em=String(rows[i][7]||'');
+        var hrAcc = _isHrFlag(rows[i][9]);
         var isAct = _isUserRowActive(rows[i]);
         var isSelf = me && lg.toLowerCase().trim() === String(me.login||'').toLowerCase().trim();
         var rc2={'Адмін':'color:var(--rd);','Дирекція':'color:var(--pu);','Керівник':'color:var(--ac);','Працівник':'color:var(--gr);','Співробітник':'color:var(--gr);'};
@@ -4498,7 +4951,7 @@ function renderUsers() {
         var btnRed=document.createElement('button');
         btnRed.textContent='Ред';
         btnRed.style.cssText='font-size:10px;font-weight:700;color:var(--ac);background:none;border:none;cursor:pointer;margin-right:6px;font-family:inherit;';
-        (function(a,b,c,d,f,g){ btnRed.onclick=function(){ openUserEdit(a,b,c,d,f,g); }; })(lg,nm,dp,rl,ps,em);
+        (function(a,b,c,d,f,g,k){ btnRed.onclick=function(){ openUserEdit(a,b,c,d,f,g,k); }; })(lg,nm,dp,rl,ps,em,hrAcc);
 
         var tdAct=document.createElement('td'); tdAct.style.textAlign='center'; tdAct.style.whiteSpace='nowrap';
         tdAct.appendChild(btnRed);
@@ -4539,11 +4992,15 @@ function renderUsers() {
           ? '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(34,197,94,.14);color:var(--gr);">Активний</span>'
           : '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(148,163,184,.16);color:var(--tx3);">Деактивований</span>';
 
+        var hrBadge = (hrAcc && rl !== 'Адмін')
+          ? '<span style="font-size:9px;font-weight:700;padding:1px 6px;border-radius:99px;background:rgba(245,158,11,.16);color:var(--am);margin-left:5px;vertical-align:middle;">HR</span>'
+          : '';
+
         tr.innerHTML=
           '<td style="color:var(--tx);font-weight:600;">'+h(nm)+'</td>' +
           '<td style="font-family:monospace;font-size:10px;color:var(--ac);">'+h(lg)+'</td>' +
           '<td style="color:var(--tx3);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+h(dp)+'">'+h(dp.substring(0,18))+'</td>' +
-          '<td style="font-weight:700;'+(rc2[rl]||'color:var(--tx2);')+'">'+h(rl)+'</td>' +
+          '<td style="font-weight:700;'+(rc2[rl]||'color:var(--tx2);')+'">'+h(rl)+hrBadge+'</td>' +
           '<td style="font-size:9px;color:var(--tx3);font-family:monospace;" title="'+h(em)+'">'+h(em?em.substring(0,18):'—')+'</td>' +
           '<td>'+stBadge+'</td>' +
           '<td></td>';
@@ -4559,18 +5016,23 @@ function openUserForm() {
   editUId=null; document.getElementById('mUT').textContent='Новий співробітник';
   ['uNm','uLg','uPs'].forEach(function(id){document.getElementById(id).value='';});
   document.getElementById('uRl').value='Співробітник'; document.getElementById('uDp').value='';
+  var hrEl=document.getElementById('uHr'); if(hrEl) hrEl.checked=false;
+  syncHrRoleState();
   document.getElementById('uEL').value=''; openM('mUser');
 }
-function openUserEdit(lg,nm,dp,rl,ps,em) {
+function openUserEdit(lg,nm,dp,rl,ps,em,hrAccess) {
   editUId=lg; document.getElementById('mUT').textContent='Редагувати';
   document.getElementById('uNm').value=nm; document.getElementById('uLg').value=lg;
   document.getElementById('uPs').value=ps; document.getElementById('uRl').value=rl;
   document.getElementById('uDp').value=dp; document.getElementById('uEL').value=lg;
   var emEl=document.getElementById('uEm'); if(emEl) emEl.value=em||'';
+  var hrEl=document.getElementById('uHr'); if(hrEl) hrEl.checked=!!hrAccess;
+  syncHrRoleState();
   openM('mUser');
 }
 function submitUser() {
-  var d={name:document.getElementById('uNm').value.trim(),login:document.getElementById('uLg').value.trim(),password:document.getElementById('uPs').value.trim(),dept:document.getElementById('uDp').value,role:document.getElementById('uRl').value,email:(document.getElementById('uEm')?document.getElementById('uEm').value.trim():'')};
+  var hrEl=document.getElementById('uHr');
+  var d={name:document.getElementById('uNm').value.trim(),login:document.getElementById('uLg').value.trim(),password:document.getElementById('uPs').value.trim(),dept:document.getElementById('uDp').value,role:document.getElementById('uRl').value,email:(document.getElementById('uEm')?document.getElementById('uEm').value.trim():''),hrAccess:Boolean(hrEl && hrEl.checked)};
   if (!d.name||!d.login){toast("ПІБ та Логін обов'язкові",'err');return;}
   if (editUId) {
     var prevLogin = String(editUId);
@@ -4790,6 +5252,860 @@ function saveNotifPrefsUI() {
       toast("Помилка з'єднання",'err');
     })
     .saveNotifPrefs(prefs, me.login);
+}
+
+// ══════════════════════════════════════════
+//  СПІВРОБІТНИКИ (довідник)
+// ══════════════════════════════════════════
+function _empInitials(name) {
+  var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return parts.slice(0, 2).map(function(w){ return w.charAt(0).toUpperCase(); }).join('') || '?';
+}
+
+// Дозволяємо лише безпечні схеми: https://, http://, а data:image/ — тільки в демо-режимі.
+function _safePhotoUrl(url) {
+  var s = String(url == null ? '' : url).trim();
+  if (!s) return '';
+  if (/^https:\/\//i.test(s) || /^http:\/\//i.test(s)) return s;
+  if (!isGAS() && !GAS_API_URL && /^data:image\//i.test(s)) return s;
+  return '';
+}
+
+function _empAvatarHtml(emp, px, fs) {
+  var safe = _safePhotoUrl(emp && emp.photoUrl);
+  var img = safe
+    ? '<img src="' + h(safe) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.remove()">'
+    : '';
+  return '<span class="emp-av" style="width:' + px + 'px;height:' + px + 'px;font-size:' + fs + 'px;position:relative;overflow:hidden;">' +
+    h(_empInitials(emp && emp.fullName)) + img + '</span>';
+}
+
+function _empMatches(emp, q, dept, city) {
+  if (!emp) return false;
+  var d = String(dept || '').trim();
+  if (d && String(emp.dept || '').trim() !== d) return false;
+  var c = String(city || '').trim();
+  if (c && String(emp.city || '').trim() !== c) return false;
+  var query = String(q || '').trim().toLowerCase();
+  if (!query) return true;
+  var hay = [emp.fullName, emp.position, emp.topics].map(function(x){ return String(x || ''); }).join(' ').toLowerCase();
+  var tokens = query.split(/\s+/).filter(Boolean);
+  for (var i = 0; i < tokens.length; i++) {
+    if (hay.indexOf(tokens[i]) === -1) return false;
+  }
+  return true;
+}
+
+function _empCityOptions(list) {
+  var seen = {}, out = [];
+  (list || []).forEach(function(emp) {
+    var c = String((emp && emp.city) || '').trim();
+    if (c && !seen[c]) { seen[c] = true; out.push(c); }
+  });
+  out.sort(function(a, b) { return a.localeCompare(b, 'uk'); });
+  return out;
+}
+
+function _empSearchValue() {
+  var inp = document.getElementById('empSr');
+  var val = inp ? inp.value : '';
+  var clr = document.getElementById('empClearSearch');
+  if (clr) clr.hidden = val.length === 0;
+  return val.toLowerCase();
+}
+
+function rebuildEmpCityFilter() {
+  var sel = document.getElementById('empFC');
+  if (!sel) return;
+  var prev = sel.value;
+  var cities = _empCityOptions(employeesList);
+  sel.innerHTML = '<option value="">Всі міста</option>';
+  var keep = false;
+  cities.forEach(function(c) {
+    var o = document.createElement('option');
+    o.value = c; o.textContent = c;
+    sel.appendChild(o);
+    if (c === prev) keep = true;
+  });
+  sel.value = keep ? prev : '';
+}
+
+function loadEmployees(force, onDone) {
+  if (!me) return;
+  if (employeesLoaded && !force) { renderEmployees(); if (onDone) onDone(); return; }
+  var seq = sessionSeq, reqSeq = ++empLoadSeq;
+  var loadingEl = document.getElementById('empLoading');
+  var cardEl = document.getElementById('empTableCard');
+  if (loadingEl) loadingEl.style.display = '';
+  if (cardEl) cardEl.style.display = 'none';
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (seq !== sessionSeq || reqSeq !== empLoadSeq) return;
+      if (!r || !r.ok) {
+        if (loadingEl) loadingEl.style.display = 'none';
+        if (employeesLoaded) renderEmployees();
+        toast((r && r.err) || 'Не вдалося завантажити довідник', 'err');
+        if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) logout();
+        return;
+      }
+      employeesList = (r.items || []).filter(function(e) { return e && e.id; });
+      employeesLoaded = true;
+      if (loadingEl) loadingEl.style.display = 'none';
+      rebuildEmpCityFilter();
+      rebuildEmpPosList();
+      renderEmployees();
+      if (onDone) onDone();
+    })
+    .withFailureHandler(function(e) {
+      if (seq !== sessionSeq || reqSeq !== empLoadSeq) return;
+      if (loadingEl) loadingEl.style.display = 'none';
+      if (employeesLoaded) renderEmployees();
+      toast((e && e.message) || 'Помилка завантаження', 'err');
+    })
+    .getEmployees(me.login);
+}
+
+function renderEmployees() {
+  var listEl = document.getElementById('empList');
+  if (!listEl) return;
+  var cardEl = document.getElementById('empTableCard');
+  var emptyEl = document.getElementById('empEmpty');
+  var cntEl = document.getElementById('empCount');
+  var resetBtn = document.getElementById('empResetBtn');
+  var addBtn = document.getElementById('addEmpBtn');
+  if (addBtn) addBtn.style.display = canEditEmployees() ? '' : 'none';
+
+  var q = _empSearchValue();
+  var deptEl = document.getElementById('empFD');
+  var cityEl = document.getElementById('empFC');
+  var dept = deptEl ? deptEl.value : '';
+  var city = cityEl ? cityEl.value : '';
+  var hasFilter = Boolean(q || dept || city);
+
+  var rows = employeesList.filter(function(e) { return _empMatches(e, q, dept, city); });
+  rows.sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
+
+  if (cntEl) cntEl.textContent = employeesLoaded ? ('Показано ' + rows.length + ' із ' + employeesList.length) : '';
+
+  if (!rows.length) {
+    listEl.innerHTML = '';
+    if (cardEl) cardEl.style.display = 'none';
+    if (emptyEl) emptyEl.style.display = '';
+    if (resetBtn) resetBtn.style.display = hasFilter ? '' : 'none';
+    return;
+  }
+
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (cardEl) cardEl.style.display = '';
+
+  var frag = document.createDocumentFragment();
+  rows.forEach(function(emp) {
+    var tr = document.createElement('tr');
+    var pos = String(emp.position || '').trim();
+    var dpt = String(emp.dept || '').trim();
+    var cty = String(emp.city || '').trim();
+    tr.innerHTML =
+      '<td><div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+        _empAvatarHtml(emp, 28, 11) +
+        '<button type="button" class="emp-link" onclick="openEmpView(\'' + h(e(emp.id)) + '\')">' + h(emp.fullName || '—') + '</button>' +
+      '</div></td>' +
+      '<td>' + (pos ? h(pos) : '—') + '</td>' +
+      '<td>' + (dpt ? h(dpt) : '—') + '</td>' +
+      '<td>' + (cty ? h(cty) : '—') + '</td>';
+    frag.appendChild(tr);
+  });
+  listEl.innerHTML = '';
+  listEl.appendChild(frag);
+}
+
+function clearEmpSearch() {
+  var inp = document.getElementById('empSr');
+  if (inp) { inp.value = ''; }
+  var clr = document.getElementById('empClearSearch');
+  if (clr) clr.hidden = true;
+  renderEmployees();
+  if (inp && typeof inp.focus === 'function') inp.focus();
+}
+
+function resetEmpFilters() {
+  var inp = document.getElementById('empSr'); if (inp) { inp.value = ''; inp.focus(); }
+  var clr = document.getElementById('empClearSearch'); if (clr) clr.hidden = true;
+  var deptEl = document.getElementById('empFD'); if (deptEl) deptEl.value = '';
+  var cityEl = document.getElementById('empFC'); if (cityEl) cityEl.value = '';
+  renderEmployees();
+}
+
+function onAddEmployee() {
+  if (!canEditEmployees()) return;
+  openEmpForm(null);
+}
+
+// Унікальні посади з наявних карток для datalist #empPosList.
+function rebuildEmpPosList() {
+  var dl = document.getElementById('empPosList');
+  if (!dl) return;
+  var seen = new Set(), out = [];
+  employeesList.forEach(function(emp) {
+    var p = String((emp && emp.position) || '').trim();
+    if (p && !seen.has(p)) { seen.add(p); out.push(p); }
+  });
+  out.sort(function(a, b) { return a.localeCompare(b, 'uk'); });
+  dl.innerHTML = '';
+  var frag = document.createDocumentFragment();
+  out.forEach(function(p) { var o = document.createElement('option'); o.value = p; frag.appendChild(o); });
+  dl.appendChild(frag);
+}
+
+// Усі нащадки картки id (для заборони циклів у виборі керівника).
+function _empDescendantIds(id) {
+  var kids = {};
+  employeesList.forEach(function(emp) {
+    var m = String(emp.managerId || '');
+    if (m) { (kids[m] = kids[m] || []).push(emp.id); }
+  });
+  var out = {}, stack = (kids[id] || []).slice();
+  while (stack.length) {
+    var cur = stack.pop();
+    if (out[cur]) continue;
+    out[cur] = true;
+    (kids[cur] || []).forEach(function(c) { stack.push(c); });
+  }
+  return out;
+}
+
+// Кандидати у функціональні керівники для форми редагування картки:
+// усі, крім самої картки та всіх її нащадків (щоб не утворити цикл).
+function empManagerCandidates(selfId) {
+  var blocked = selfId ? _empDescendantIds(selfId) : {};
+  var out = employeesList.filter(function(emp) {
+    if (!emp || !emp.id) return false;
+    if (selfId && emp.id === selfId) return false;
+    return !blocked[emp.id];
+  });
+  out.sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
+  return out;
+}
+
+// Кандидати для перенесення підлеглих при видаленні картки delId:
+// усі, крім видаленої та непрямих нащадків її підлеглих. Прямі підлеглі
+// дозволені (підвищення) — це відповідає логіці бекенду.
+function empDeleteCandidates(delId) {
+  var allDesc = _empDescendantIds(delId);
+  var directSubIds = new Set();
+  employeesList.forEach(function(emp) {
+    if (emp && emp.managerId === delId && emp.id) directSubIds.add(emp.id);
+  });
+  var out = employeesList.filter(function(emp) {
+    if (!emp || !emp.id) return false;
+    if (emp.id === delId) return false;
+    return !allDesc[emp.id] || directSubIds.has(emp.id);
+  });
+  out.sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
+  return out;
+}
+
+// Спільна перевірка корпоративної пошти: забороняє порожні доменні мітки (name@ramedas..com, name@.com, name@com.).
+function _isValidEmpEmail(email) {
+  return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(String(email || '').trim());
+}
+
+// Чиста валідація форми створення/редагування картки.
+function validateEmpForm(data) {
+  var d = data || {};
+  var fullName = String(d.fullName || '').trim();
+  var dept = String(d.dept || '').trim();
+  var position = String(d.position || '').trim();
+  if (!fullName) return 'Вкажіть ПІБ';
+  if (!dept) return 'Вкажіть відділ';
+  if (!position) return 'Вкажіть посаду';
+  var email = String(d.email || '').trim();
+  if (email && !_isValidEmpEmail(email)) return 'Некоректна пошта';
+  var phone = String(d.phone || '').trim();
+  if (phone) {
+    if (!/^[+\d\s()\-]+$/.test(phone)) return 'Некоректний телефон';
+    var digits = (phone.match(/\d/g) || []).length;
+    if (digits < 7) return 'Некоректний телефон';
+  }
+  return '';
+}
+
+function _empViewHtml(emp) {
+  var phone = String(emp.phone || '').trim();
+  var email = String(emp.email || '').trim();
+  var pos = String(emp.position || '').trim();
+  var dpt = String(emp.dept || '').trim();
+  var cty = String(emp.city || '').trim();
+  var sch = String(emp.workSchedule || '').trim();
+  var topics = String(emp.topics || '').trim();
+
+  var phoneHtml = phone
+    ? '<a class="emp-a" href="' + h('tel:' + phone.replace(/[\s()\-]/g, '')) + '">' + h(phone) + '</a>'
+    : '—';
+  var emailHtml = email
+    ? '<a class="emp-a" href="' + h('mailto:' + email) + '">' + h(email) + '</a>'
+    : '—';
+
+  var mgrEmp = emp.managerId ? employeesList.find(function(x) { return x.id === emp.managerId; }) : null;
+  var mgrHtml;
+  if (mgrEmp) mgrHtml = '<button type="button" class="emp-link" onclick="openEmpView(\'' + h(e(emp.managerId)) + '\', true)">' + h(mgrEmp.fullName || '—') + '</button>';
+  else if (String(emp.managerName || '').trim()) mgrHtml = '<span class="emp-val">' + h(emp.managerName) + '</span>';
+  else mgrHtml = '—';
+
+  var hr = '';
+  if (canEditEmployees()) {
+    hr =
+      '<div class="emp-hr"><div class="emp-hr-t">Кадрові дані (HR)</div>' +
+      '<div class="emp-grid">' +
+        '<div><div class="emp-lbl">Дата народження</div><div class="emp-val">' + h(fmtDate(emp.birthDate)) + '</div></div>' +
+        '<div><div class="emp-lbl">Дата початку роботи</div><div class="emp-val">' + h(fmtDate(emp.startDate)) + '</div></div>' +
+      '</div></div>';
+  }
+
+  return '<div class="emp-head">' +
+      _empAvatarHtml(emp, 72, 24) +
+      '<div style="min-width:0;">' +
+        '<div class="emp-name">' + h(emp.fullName || '—') + '</div>' +
+        '<div class="emp-sub">' + (pos ? h(pos) : '—') + '</div>' +
+        '<div class="emp-sub">' + (dpt ? h(dpt) : '—') + '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="emp-grid">' +
+      '<div><div class="emp-lbl">Телефон</div><div class="emp-val">' + phoneHtml + '</div></div>' +
+      '<div><div class="emp-lbl">Корпоративна пошта</div><div class="emp-val">' + emailHtml + '</div></div>' +
+      '<div><div class="emp-lbl">Місто роботи</div><div class="emp-val">' + (cty ? h(cty) : '—') + '</div></div>' +
+      '<div><div class="emp-lbl">Графік роботи</div><div class="emp-val">' + (sch ? h(sch) : '—') + '</div></div>' +
+      '<div style="grid-column:span 2;"><div class="emp-lbl">Функціональний керівник</div><div class="emp-val">' + mgrHtml + '</div></div>' +
+    '</div>' +
+    '<div class="emp-topics">' +
+      '<div class="emp-lbl">З яких питань звертатися</div>' +
+      '<div class="emp-topics-tx">' + (topics ? h(topics) : '—') + '</div>' +
+    '</div>' +
+    hr;
+}
+
+function _syncEmpViewFooter() {
+  var ftr = document.getElementById('empViewFooter');
+  if (ftr) ftr.style.display = (curEmpViewId && canEditEmployees()) ? 'flex' : 'none';
+}
+
+function openEmpView(id, pushHistory) {
+  var emp = employeesList.find(function(x) { return x.id === id; });
+  if (!emp) return;
+  if (pushHistory && curEmpViewId && curEmpViewId !== id) {
+    empViewHistory.push(curEmpViewId);
+  }
+  curEmpViewId = id;
+  var body = document.getElementById('empViewBody');
+  if (body) body.innerHTML = _empViewHtml(emp);
+  var back = document.getElementById('empBackBtn');
+  if (back) back.style.display = empViewHistory.length ? '' : 'none';
+  _syncEmpViewFooter();
+  openM('mEmpView');
+}
+
+// Перемалювати відкриту картку після оновлення даних (якщо вона ще існує).
+function refreshEmpViewIfOpen() {
+  var m = document.getElementById('mEmpView');
+  if (!m || m.style.display === 'none' || !curEmpViewId) return;
+  var emp = employeesList.find(function(x) { return x.id === curEmpViewId; });
+  if (!emp) { closeEmpView(); return; }
+  var body = document.getElementById('empViewBody');
+  if (body) body.innerHTML = _empViewHtml(emp);
+  _syncEmpViewFooter();
+}
+
+function onEmpViewEdit() {
+  if (!canEditEmployees()) return;
+  if (!curEmpViewId) return;
+  openEmpForm(curEmpViewId);
+}
+
+function onEmpViewDelete() {
+  if (!canEditEmployees()) return;
+  if (!curEmpViewId) return;
+  openEmpDelete(curEmpViewId);
+}
+
+function empViewBack() {
+  var prev = empViewHistory.pop();
+  if (!prev) { closeEmpView(); return; }
+  openEmpView(prev, false);
+}
+
+function closeEmpView() {
+  empViewHistory = [];
+  curEmpViewId = '';
+  var m = document.getElementById('mEmpView');
+  if (m) m.style.display = 'none';
+  _syncEmpViewFooter();
+  document.body.style.overflow = '';
+}
+
+// ── Модалка створення / редагування картки ──────────────────────────────────
+var _empFormSeq = 0;
+var _efPhotoUrl = '';
+var _efPhotoDirty = false;
+var _empPhotoBusy = false;
+
+function renderEmpPhotoPreview() {
+  var prev = document.getElementById('efPhotoPreview');
+  if (!prev) return;
+  var nameEl = document.getElementById('efName');
+  var name = nameEl ? String(nameEl.value || '').trim() : '';
+  prev.innerHTML = _empAvatarHtml({ fullName: name, photoUrl: _efPhotoUrl }, 64, 22);
+}
+
+function _syncEmpPhotoControls() {
+  renderEmpPhotoPreview();
+  var upBtn = document.getElementById('efPhotoUploadBtn');
+  var rmBtn = document.getElementById('efPhotoRemoveBtn');
+  var saveBtn = document.getElementById('efSaveBtn');
+  if (upBtn) {
+    upBtn.disabled = _empPhotoBusy;
+    upBtn.textContent = _empPhotoBusy ? 'Завантаження…' : 'Завантажити фото';
+  }
+  if (rmBtn) {
+    rmBtn.style.display = _efPhotoUrl ? '' : 'none';
+    rmBtn.disabled = _empPhotoBusy;
+  }
+  if (saveBtn) saveBtn.disabled = _empSaveBusy || _empPhotoBusy;
+}
+
+function _resizeEmpPhoto(file, maxDim, quality, cb) {
+  var reader = new FileReader();
+  reader.onerror = function() { cb(new Error('Не вдалося прочитати файл')); };
+  reader.onload = function() {
+    var img = new Image();
+    img.onerror = function() { cb(new Error('Не вдалося декодувати зображення')); };
+    img.onload = function() {
+      try {
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        if (!w || !h) { cb(new Error('Порожнє зображення')); return; }
+        var scale = Math.min(1, maxDim / Math.max(w, h));
+        var tw = Math.max(1, Math.round(w * scale));
+        var th = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) { cb(new Error('Canvas недоступний')); return; }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, 0, 0, tw, th);
+        var dataUrl = canvas.toDataURL('image/jpeg', quality);
+        var comma = dataUrl.indexOf(',');
+        var b64 = comma !== -1 ? dataUrl.slice(comma + 1) : '';
+        if (!b64) { cb(new Error('Не вдалося стиснути зображення')); return; }
+        cb(null, b64, 'image/jpeg');
+      } catch(e) {
+        cb(e);
+      }
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function onEmpPhotoSelect(inp) {
+  if (!canEditEmployees() || _empPhotoBusy) return;
+  var file = inp && inp.files && inp.files[0];
+  if (inp) inp.value = '';
+  if (!file) return;
+
+  var mime = String(file.type || '').toLowerCase().trim();
+  if (['image/jpeg', 'image/png', 'image/webp'].indexOf(mime) === -1) {
+    toast('Дозволені лише зображення JPEG, PNG або WebP', 'err');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    toast('Файл занадто великий (макс. 10 МБ)', 'err');
+    return;
+  }
+
+  var seq = sessionSeq;
+  var formSeq = _empFormSeq;
+  _empPhotoBusy = true;
+  _syncEmpPhotoControls();
+  barOn();
+
+  _resizeEmpPhoto(file, 400, 0.85, function(err, b64, outMime) {
+    if (seq !== sessionSeq) return;
+    if (formSeq !== _empFormSeq) {
+      _empPhotoBusy = false;
+      _syncEmpPhotoControls();
+      barOff();
+      return;
+    }
+    if (err || !b64) {
+      _empPhotoBusy = false;
+      _syncEmpPhotoControls();
+      barOff();
+      toast((err && err.message) || 'Не вдалося обробити фото', 'err');
+      return;
+    }
+    var baseName = String(file.name || 'emp_photo').replace(/\.[^.]+$/, '') + '.jpg';
+    google.script.run
+      .withSuccessHandler(function(r) {
+        if (seq !== sessionSeq) return;
+        _empPhotoBusy = false;
+        barOff();
+        if (formSeq !== _empFormSeq) { _syncEmpPhotoControls(); return; }
+        if (r && r.ok && r.url) {
+          _efPhotoUrl = r.url;
+          _efPhotoDirty = true;
+          _syncEmpPhotoControls();
+          toast('Фото завантажено', 'ok');
+        } else {
+          _syncEmpPhotoControls();
+          toast((r && r.err) || 'Помилка завантаження фото', 'err');
+        }
+      })
+      .withFailureHandler(function(e) {
+        if (seq !== sessionSeq) return;
+        _empPhotoBusy = false;
+        barOff();
+        if (formSeq === _empFormSeq) _syncEmpPhotoControls();
+        toast((e && e.message) || 'Помилка завантаження фото', 'err');
+      })
+      .uploadEmployeePhoto(baseName, b64, outMime, me.login);
+  });
+}
+
+function removeEmpPhoto() {
+  if (_empPhotoBusy) return;
+  _efPhotoUrl = '';
+  _efPhotoDirty = true;
+  var inp = document.getElementById('efPhotoInp');
+  if (inp) inp.value = '';
+  _syncEmpPhotoControls();
+}
+
+function openEmpForm(id) {
+  if (!canEditEmployees()) return;
+  var emp = id ? employeesList.find(function(x) { return x.id === id; }) : null;
+  if (id && !emp) return;
+  _empFormSeq++;
+  editEmpId = id || null;
+
+  var title = document.getElementById('efTitle');
+  if (title) title.textContent = id ? 'Редагувати картку' : 'Новий співробітник';
+
+  var nameEl = document.getElementById('efName');
+  var deptEl = document.getElementById('efDept');
+  var posEl = document.getElementById('efPos');
+  var phoneEl = document.getElementById('efPhone');
+  var emailEl = document.getElementById('efEmail');
+  var cityEl = document.getElementById('efCity');
+  var schedEl = document.getElementById('efSched');
+  var mgrEl = document.getElementById('efMgr');
+  var topicsEl = document.getElementById('efTopics');
+  var birthEl = document.getElementById('efBirth');
+  var startEl = document.getElementById('efStart');
+  var idEl = document.getElementById('efId');
+
+  if (nameEl) nameEl.value = emp ? (emp.fullName || '') : '';
+  if (deptEl) deptEl.value = emp ? (emp.dept || '') : '';
+  if (posEl) posEl.value = emp ? (emp.position || '') : '';
+  if (phoneEl) phoneEl.value = emp ? (emp.phone || '') : '';
+  if (emailEl) emailEl.value = emp ? (emp.email || '') : '';
+  if (cityEl) cityEl.value = emp ? (emp.city || '') : '';
+  if (schedEl) schedEl.value = emp ? (emp.workSchedule || '') : '';
+  if (topicsEl) topicsEl.value = emp ? (emp.topics || '') : '';
+  if (birthEl) birthEl.value = emp ? (emp.birthDate || '') : '';
+  if (startEl) startEl.value = emp ? (emp.startDate || '') : '';
+  if (idEl) idEl.value = id || '';
+
+  _efPhotoUrl = emp ? (emp.photoUrl || '') : '';
+  _efPhotoDirty = false;
+  _empPhotoBusy = false;
+  var photoInp = document.getElementById('efPhotoInp');
+  if (photoInp) photoInp.value = '';
+  _syncEmpPhotoControls();
+
+  // Кандидати в керівники: без самої картки та її нащадків.
+  if (mgrEl) {
+    mgrEl.innerHTML = '';
+    var none = document.createElement('option'); none.value = ''; none.textContent = 'Не вказано';
+    mgrEl.appendChild(none);
+    empManagerCandidates(id || null).forEach(function(c) {
+      var o = document.createElement('option'); o.value = c.id; o.textContent = c.fullName || c.id;
+      mgrEl.appendChild(o);
+    });
+    mgrEl.value = emp ? (emp.managerId || '') : '';
+  }
+
+  openM('mEmpForm');
+  if (nameEl && typeof nameEl.focus === 'function') setTimeout(function(){ nameEl.focus(); }, 120);
+}
+
+function closeEmpForm() {
+  _empFormSeq++;
+  var m = document.getElementById('mEmpForm');
+  if (m) m.style.display = 'none';
+  document.body.style.overflow = '';
+  editEmpId = null;
+  _efPhotoUrl = '';
+  _efPhotoDirty = false;
+  _empPhotoBusy = false;
+  var photoInp = document.getElementById('efPhotoInp');
+  if (photoInp) photoInp.value = '';
+  _syncEmpPhotoControls();
+}
+
+function _readEmpForm() {
+  var val = function(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+  var data = {
+    id: editEmpId || '',
+    fullName: val('efName'),
+    dept: val('efDept'),
+    position: val('efPos'),
+    phone: val('efPhone'),
+    email: val('efEmail'),
+    city: val('efCity'),
+    workSchedule: val('efSched'),
+    managerId: val('efMgr'),
+    topics: val('efTopics'),
+    birthDate: val('efBirth'),
+    startDate: val('efStart')
+  };
+  if (_efPhotoDirty || (!editEmpId && _efPhotoUrl)) {
+    data.photoUrl = _efPhotoUrl;
+  }
+  return data;
+}
+
+function submitEmpForm() {
+  if (!canEditEmployees()) return;
+  if (_empSaveBusy || _empPhotoBusy) return;
+  var data = _readEmpForm();
+  var err = validateEmpForm(data);
+  if (err) { toast(err, 'err'); return; }
+
+  var seq = sessionSeq;
+  var editingId = editEmpId;
+  var formSeq = _empFormSeq;
+  _empSaveBusy = true;
+  var saveBtn = document.getElementById('efSaveBtn');
+  if (saveBtn) saveBtn.disabled = true;
+  barOn();
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (seq !== sessionSeq) return;
+      _empSaveBusy = false;
+      if (saveBtn) saveBtn.disabled = _empPhotoBusy;
+      barOff();
+      if (r && r.ok) {
+        if (formSeq === _empFormSeq) closeEmpForm();
+        if (editingId && curEmpViewId === editingId) {
+          loadEmployees(true, function() { refreshEmpViewIfOpen(); });
+        } else {
+          loadEmployees(true);
+        }
+        toast('Картку збережено', 'ok');
+      } else if (r && r.uncertain) {
+        toast(r.err, 'err');
+        loadEmployees(true);
+      } else {
+        toast((r && r.err) || 'Помилка збереження', 'err');
+      }
+    })
+    .withFailureHandler(function(e) {
+      if (seq !== sessionSeq) return;
+      _empSaveBusy = false;
+      if (saveBtn) saveBtn.disabled = _empPhotoBusy;
+      barOff();
+      toast((e && e.message) || 'Помилка збереження', 'err');
+    })
+    .saveEmployee(data, me.login);
+}
+
+// ── Модалка видалення картки ────────────────────────────────────────────────
+function _selectedEdMode() {
+  var radios = document.getElementsByName ? document.getElementsByName('edMode') : [];
+  for (var i = 0; i < radios.length; i++) { if (radios[i].checked) return radios[i].value; }
+  return '';
+}
+
+function syncEmpDeleteMode() {
+  var mode = _selectedEdMode();
+  var block = document.getElementById('edNewBlock');
+  if (block) block.style.display = (mode === 'new') ? 'flex' : 'none';
+  var sel = document.getElementById('edReassignTo');
+  if (sel) sel.disabled = (mode !== 'existing');
+}
+
+var _empDelSubIdsKey = '';
+var _empDelSeq = 0;
+function _empSubIdsKey(subs) {
+  return subs.map(function(s) { return String(s && s.id || ''); }).sort().join('|');
+}
+
+function openEmpDelete(id) {
+  if (!canEditEmployees()) return;
+  var emp = employeesList.find(function(x) { return x.id === id; });
+  if (!emp) return;
+  _empDelSeq++;
+
+  var simpleEl = document.getElementById('edSimple');
+  var complexEl = document.getElementById('edComplex');
+  var idEl = document.getElementById('edId');
+  if (idEl) idEl.value = id;
+
+  var subs = employeesList.filter(function(x) { return x && x.managerId === id; });
+  _empDelSubIdsKey = _empSubIdsKey(subs);
+
+  // Скидаємо стан форми
+  var radios = (typeof document.getElementsByName === 'function') ? document.getElementsByName('edMode') : [];
+  for (var i = 0; i < radios.length; i++) { radios[i].checked = false; }
+  var reassignSel = document.getElementById('edReassignTo');
+  if (reassignSel) { reassignSel.innerHTML = ''; var op = document.createElement('option'); op.value = ''; op.textContent = 'Оберіть керівника…'; reassignSel.appendChild(op); }
+  var newName = document.getElementById('edNewName'); if (newName) newName.value = '';
+  var newPos = document.getElementById('edNewPos'); if (newPos) newPos.value = '';
+  var newEmail = document.getElementById('edNewEmail'); if (newEmail) newEmail.value = '';
+  var newDept = document.getElementById('edNewDept'); if (newDept) newDept.value = emp.dept || '';
+  var newBlock = document.getElementById('edNewBlock'); if (newBlock) newBlock.style.display = 'none';
+
+  if (!subs.length) {
+    if (complexEl) complexEl.style.display = 'none';
+    if (simpleEl) {
+      simpleEl.style.display = '';
+      simpleEl.innerHTML = 'Видалити картку «' + h(emp.fullName || '—') + '»?<br>Дію неможливо скасувати.';
+    }
+    openM('mEmpDelete');
+    return;
+  }
+
+  if (simpleEl) simpleEl.style.display = 'none';
+  if (complexEl) complexEl.style.display = '';
+
+  var warnEl = document.getElementById('edWarn');
+  if (warnEl) {
+    warnEl.innerHTML = 'У картки «' + h(emp.fullName || '—') + '» є підлеглі: <b>' + subs.length + '</b>. ' +
+      'Оберіть, що зробити з їхнім функціональним керівником перед видаленням.';
+  }
+  var subsListEl = document.getElementById('edSubsList');
+  if (subsListEl) {
+    subsListEl.innerHTML = '';
+    subs.forEach(function(s) {
+      var d = document.createElement('div');
+      d.textContent = s.fullName || s.id;
+      subsListEl.appendChild(d);
+    });
+  }
+
+  // Кандидати для перенесення
+  var candidates = empDeleteCandidates(id);
+  if (reassignSel) {
+    candidates.forEach(function(c) {
+      var o = document.createElement('option'); o.value = c.id; o.textContent = c.fullName || c.id;
+      reassignSel.appendChild(o);
+    });
+  }
+  var existingRadio = null;
+  for (var j = 0; j < radios.length; j++) { if (radios[j].value === 'existing') existingRadio = radios[j]; }
+  if (existingRadio) existingRadio.disabled = (candidates.length === 0);
+  var existingLbl = document.getElementById('edOptExistingLbl');
+  if (existingLbl) existingLbl.style.opacity = candidates.length ? '' : '.5';
+
+  // За замовчуванням обираємо перший доступний режим
+  var defaultMode = candidates.length ? 'existing' : 'clear';
+  for (var k = 0; k < radios.length; k++) { if (radios[k].value === defaultMode) radios[k].checked = true; }
+  syncEmpDeleteMode();
+
+  openM('mEmpDelete');
+}
+
+function closeEmpDelete() {
+  _empDelSeq++;
+  var m = document.getElementById('mEmpDelete');
+  if (m) m.style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+function confirmEmpDelete() {
+  if (!canEditEmployees()) return;
+  if (_empDelBusy) return;
+  var id = document.getElementById('edId') ? String(document.getElementById('edId').value || '').trim() : '';
+  if (!id) return;
+
+  var subs = employeesList.filter(function(x) { return x && x.managerId === id; });
+  if (_empSubIdsKey(subs) !== _empDelSubIdsKey) {
+    openEmpDelete(id);
+    toast('Список підлеглих оновився — підтвердіть видалення ще раз', 'err');
+    return;
+  }
+  var mode = 'clear';
+  var reassignToId = '';
+  var newManager = null;
+
+  if (subs.length === 0) {
+    // Просте підтвердження — режим clear без підлеглих (бекенд нічого не переносить).
+    mode = 'clear';
+  } else {
+    mode = _selectedEdMode();
+    if (mode === 'existing') {
+      reassignToId = document.getElementById('edReassignTo') ? String(document.getElementById('edReassignTo').value || '').trim() : '';
+      if (!reassignToId) { toast('Оберіть нового керівника', 'err'); return; }
+    } else if (mode === 'new') {
+      var nm = {
+        fullName: document.getElementById('edNewName') ? String(document.getElementById('edNewName').value || '').trim() : '',
+        dept: document.getElementById('edNewDept') ? String(document.getElementById('edNewDept').value || '').trim() : '',
+        position: document.getElementById('edNewPos') ? String(document.getElementById('edNewPos').value || '').trim() : '',
+        email: document.getElementById('edNewEmail') ? String(document.getElementById('edNewEmail').value || '').trim() : ''
+      };
+      if (!nm.fullName) { toast('Вкажіть ПІБ нового керівника', 'err'); return; }
+      if (!nm.dept) { toast('Вкажіть відділ нового керівника', 'err'); return; }
+      if (!nm.position) { toast('Вкажіть посаду нового керівника', 'err'); return; }
+      if (nm.email && !_isValidEmpEmail(nm.email)) { toast('Некоректна пошта', 'err'); return; }
+      newManager = nm;
+    } else if (mode !== 'clear') {
+      toast('Оберіть спосіб перенесення підлеглих', 'err');
+      return;
+    }
+  }
+
+  var seq = sessionSeq;
+  var delSeq = _empDelSeq;
+  _empDelBusy = true;
+  var btn = document.getElementById('edConfirmBtn');
+  if (btn) btn.disabled = true;
+  barOn();
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (seq !== sessionSeq) return;
+      _empDelBusy = false;
+      if (btn) btn.disabled = false;
+      barOff();
+      if (r && r.ok) {
+        if (delSeq === _empDelSeq) closeEmpDelete();
+        empViewHistory = empViewHistory.filter(function(x) { return x !== id; });
+        if (curEmpViewId === id) {
+          closeEmpView();
+          loadEmployees(true);
+        } else {
+          loadEmployees(true, function() { refreshEmpViewIfOpen(); });
+        }
+        toast('Картку видалено', 'ok');
+      } else if (r && r.uncertain) {
+        toast(r.err, 'err');
+        if (delSeq === _empDelSeq) closeEmpDelete();
+        loadEmployees(true);
+      } else {
+        toast((r && r.err) || 'Помилка видалення', 'err');
+      }
+    })
+    .withFailureHandler(function(e) {
+      if (seq !== sessionSeq) return;
+      _empDelBusy = false;
+      if (btn) btn.disabled = false;
+      barOff();
+      toast((e && e.message) || 'Помилка видалення', 'err');
+    })
+    .deleteEmployee(id, mode, reassignToId, newManager, me.login);
 }
 
 // ══════════════════════════════════════════

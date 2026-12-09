@@ -26,9 +26,12 @@ function cloneCell(v) {
   return (v instanceof Date) ? new Date(v.getTime()) : v;
 }
 
-// Порожні клітинки Sheets віддає як '' (не null/undefined)
+// Порожні клітинки Sheets віддає як '' (не null/undefined);
+// провідний одинарний апостроф Google Sheets споживає як текстовий префікс при читанні getValues().
 function cellValue(v) {
-  return (v === null || v === undefined) ? '' : cloneCell(v);
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string' && v.charAt(0) === "'") return v.slice(1);
+  return cloneCell(v);
 }
 
 function makeSheet(rows) {
@@ -99,6 +102,12 @@ function makeSheet(rows) {
             out.push(rr);
           }
           return out;
+        },
+        // Як у Sheets: порожній рядок, якщо у клітинці немає формули.
+        getFormula() {
+          const row = data[r - 1] || [];
+          const cell = row[c - 1];
+          return (typeof cell === 'string' && cell.charAt(0) === '=') ? cell : '';
         },
         // setValue записує в усі клітинки діапазону (як у Sheets), не лише в першу
         setValue(v) {
@@ -382,16 +391,63 @@ function createSandbox(opts) {
     sleep: () => {}
   };
 
-  const driveFolder = () => ({
-    createFile: () => ({ getUrl: () => 'https://drive.google.com/file/d/FILE_ID/view', setSharing() { return this; }, setTrashed() { return this; }, getId: () => 'FILE_ID' }),
-    setSharing() { return this; },
-    getName: () => 'MockFolder'
-  });
+  let driveFileSeq = 0;
+  const driveFolders = Object.create(null);
+  const driveFiles = Object.create(null);
+  const makeIter = (arr) => {
+    let idx = 0;
+    return { hasNext: () => idx < arr.length, next: () => arr[idx++] };
+  };
+  const makeDriveFile = (id, name, folder) => {
+    const rec = { id, name: name || 'file', folder, trashed: false, sharing: null, createdAt: clock.now() };
+    const fileObj = {
+      getId: () => rec.id,
+      getName: () => rec.name,
+      getUrl: () => 'https://drive.google.com/file/d/' + rec.id + '/view',
+      getDateCreated: () => new Date(rec.createdAt),
+      setSharing(access, perm) { rec.sharing = { access, perm }; return this; },
+      setTrashed(v) {
+        rec.trashed = Boolean(v);
+        calls.drive.push({ op: 'setTrashed', id: rec.id, trashed: rec.trashed });
+        return this;
+      },
+      isTrashed: () => rec.trashed,
+      getParents: () => makeIter(rec.folder ? [rec.folder] : [])
+    };
+    driveFiles[id] = { rec, fileObj };
+    return fileObj;
+  };
+  const makeDriveFolder = (name) => {
+    const folderName = name || 'MockFolder';
+    const folderFiles = [];
+    const folderObj = {
+      getName: () => folderName,
+      setSharing() { return this; },
+      getFiles: () => makeIter(folderFiles.slice()),
+      createFile: (blob) => {
+        const id = 'FILE_' + (++driveFileSeq);
+        const fname = (blob && typeof blob.getName === 'function') ? blob.getName() : 'file';
+        calls.drive.push({ op: 'createFile', id, name: fname, folder: folderName });
+        const f = makeDriveFile(id, fname, folderObj);
+        folderFiles.push(f);
+        return f;
+      }
+    };
+    return folderObj;
+  };
   const driveApp = {
-    getFoldersByName: () => ({ hasNext: () => false, next: () => driveFolder() }),
-    createFolder: (n) => { calls.drive.push({ op: 'createFolder', name: n }); return driveFolder(); },
-    getFolderById: () => driveFolder(),
-    getFileById: () => ({ getUrl: () => 'https://drive.mock/file', setSharing() { return this; }, setTrashed() { return this; } }),
+    getFoldersByName: (n) => makeIter(driveFolders[n] ? [driveFolders[n]] : []),
+    createFolder: (n) => {
+      calls.drive.push({ op: 'createFolder', name: n });
+      const f = makeDriveFolder(n);
+      driveFolders[n] = f;
+      return f;
+    },
+    getFolderById: () => makeDriveFolder('MockFolder'),
+    getFileById: (id) => {
+      if (driveFiles[id]) return driveFiles[id].fileObj;
+      return makeDriveFile(id || 'FILE_ID', 'external', makeDriveFolder('OtherFolder'));
+    },
     Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK', PRIVATE: 'PRIVATE' },
     Permission: { VIEW: 'VIEW', NONE: 'NONE' }
   };

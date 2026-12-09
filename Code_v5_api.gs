@@ -84,6 +84,10 @@ function _route(fn, p) {
     case "getAnnouncements":   return _ok(getAnnouncements());
     case "saveAnnouncement":   return _ok(saveAnnouncement(p.data, p.caller));
     case "deleteAnnouncement": return _ok(deleteAnnouncement(p.id, p.caller));
+    case "getEmployees":       return _ok(getEmployees(p.caller));
+    case "saveEmployee":       return _ok(saveEmployee(p.data, p.caller));
+    case "deleteEmployee":     return _ok(deleteEmployee(p.id, p.reassignMode||"clear", p.reassignToId||"", p.newManager||null, p.caller));
+    case "uploadEmployeePhoto":return _ok(uploadEmployeePhoto(p.fileName, p.base64, p.mimeType, p.caller));
     default:                   return _err("Unknown function: " + fn);
   }
 }
@@ -101,8 +105,32 @@ function getOrCreate(name, headers) {
   if (!s) {
     s = ss().insertSheet(name);
     if (headers && headers.length) s.appendRow(headers);
+  } else if (headers && headers.length && s.getLastRow() === 0) {
+    s.appendRow(headers);
   }
   return s;
+}
+
+// Безпечна міграція наявного аркуша: дописує заголовок у конкретну колонку,
+// лише якщо там порожньо. Наявні заголовки/дані не перезаписуються.
+// Формулу або інше непорожнє значення в клітинці не чіпаємо — повідомляємо про конфлікт.
+function _ensureHeaderCell(sheet, col, header) {
+  if (!sheet) throw new Error("Аркуш для заголовка «" + header + "» не знайдено");
+  const range = sheet.getRange(1, col);
+  const formula = range.getFormula();
+  if (formula) {
+    throw new Error("Клітинка заголовка «" + header + "» (стовпець " + col +
+      ") містить формулу " + formula + " — заголовок не встановлено, щоб не перезаписати її");
+  }
+  const raw = range.getValues()[0][0];
+  const cur = String(raw === null || raw === undefined ? "" : raw).trim();
+  if (!cur) {
+    range.setValue(header); // порожньо — пишемо; помилка запису (напр. захист) прокидається далі
+  } else if (cur !== header) {
+    throw new Error("Клітинка заголовка «" + header + "» (стовпець " + col +
+      ") містить інше значення «" + cur + "» — заголовок не змінено");
+  }
+  // cur === header — уже правильний заголовок, нічого не робимо
 }
 
 const NOTIF_KEYS = ["newTask", "comments", "status", "deadline", "executors", "reminders"];
@@ -177,25 +205,25 @@ function _cellIso(val, dateOnly) {
   }
   const str = String(val).trim().replace(/^'+/, "");
   if (!str || str === "—") return "";
-  let m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+  let m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
   if (m) {
     const d = m[1] + "-" + m[2] + "-" + m[3];
     if (dateOnly) return d;
     return (m[4] && m[4] !== "00:00") ? (d + " " + m[4]) : d;
   }
-  m = str.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+  m = str.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}:\d{2})(?::\d{2})?)?$/);
   if (m) {
     const d = m[3] + "-" + m[2] + "-" + m[1];
     if (dateOnly) return d;
     return (m[4] && m[4] !== "00:00") ? (d + " " + m[4]) : d;
   }
-  m = str.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+  m = str.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{2}:\d{2})(?::\d{2})?(?:\s+GMT[+-]\d{4}(?:\s+\([^)]+\))?)?)?$/);
   if (m && _EN_MONTHS[m[1]]) {
     const d = m[3] + "-" + _EN_MONTHS[m[1]] + "-" + String(m[2]).padStart(2, "0");
     if (dateOnly) return d;
     return (m[4] && m[4] !== "00:00") ? (d + " " + m[4]) : d;
   }
-  return dateOnly ? str.substring(0, 10) : str.substring(0, 16);
+  return "";
 }
 
 function _fmtDateUA(val) {
@@ -264,7 +292,13 @@ function serialCoExecs(arr) {
 function audit(actor, action, target, detail) {
   try {
     getOrCreate("AuditLog", ["timestamp","actor","action","targetId","detail"])
-      .appendRow([nowStr(), actor||"", action||"", target||"", String(detail||"").substring(0,400)]);
+      .appendRow([
+        nowStr(),
+        _litHistoryText(actor||"", 200),
+        _litHistoryText(action||"", 100),
+        _litHistoryText(target||"", 200),
+        _litHistoryText(detail||"", 400)
+      ]);
   } catch(_) {}
 }
 
@@ -319,6 +353,19 @@ function _isUserActive(statusVal) {
   return String(statusVal || "").toLowerCase().trim() !== "деактивований";
 }
 
+// Прапорець HR-доступу з 10-ї колонки Users (J). Порожнє/невалідне — false.
+function _isHrFlag(val) {
+  if (val === true) return true;
+  const s = String(val === null || val === undefined ? "" : val).trim().toLowerCase();
+  return s === "true" || s === "1" || s === "так";
+}
+
+// Чи може користувач керувати довідником «Співробітники»:
+// активний Адмін або активний користувач із hrAccess === true (будь-яка роль).
+function hasHrAccess(u) {
+  return Boolean(u && u.active && (u.role === "Адмін" || u.hrAccess === true));
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -335,6 +382,7 @@ function getUser(login) {
           tgId:   _normTgId(rows[i][5]),
           email:  String(rows[i][7]||""),   // окреме поле email (col 8)
           active: _isUserActive(rows[i][8]),
+          hrAccess: _isHrFlag(rows[i][9]),
           row:    i + 1
         };
     }
@@ -376,6 +424,7 @@ function loginUser(login, password) {
           dept:  String(rows[i][2]||""),
           role:  String(rows[i][3]||""),
           tg:    !!_normTgId(rows[i][5]),
+          hrAccess: _isHrFlag(rows[i][9]),
           notifPrefs: getNotifPrefs(cl)
         }
       };
@@ -405,8 +454,9 @@ function getAppData(callerLogin) {
       const uDept = String(userRows[i][2]||"").trim();
       const uRole = String(userRows[i][3]||"").trim();
       const uActive = _isUserActive(userRows[i][8]);
+      const uHr = _isHrFlag(userRows[i][9]);
       uMap[ul] = { name: uName, dept: uDept, role: uRole, active: uActive };
-      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive });
+      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive, hrAccess: uHr });
     }
 
     const tasks = [];
@@ -462,7 +512,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), notifPrefs: getNotifPrefs(myLogin) };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), notifPrefs: getNotifPrefs(myLogin) };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -1571,15 +1621,24 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
-    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, ""]);
+    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "", (data && data.hrAccess) ? "TRUE" : ""]);
     audit(callerLogin, "USER_ADD", nl, data.role);
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
 function updateUser(oldLogin, data, callerLogin) {
+  const needsHrLock = Boolean(data && (data.hrAccess !== undefined || data.role !== undefined));
+  const lock = needsHrLock ? LockService.getScriptLock() : null;
+  let locked = false;
   try {
     checkRole(callerLogin, ["Адмін"]);
+    if (lock) {
+      try { lock.waitLock(30000); locked = true; } catch(_) {
+        return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+      }
+      checkRole(callerLogin, ["Адмін"]);
+    }
     const sheet = sh("Users");
     const rows  = sheet.getDataRange().getValues();
     const ol    = String(oldLogin||"").toLowerCase().trim();
@@ -1624,6 +1683,7 @@ function updateUser(oldLogin, data, callerLogin) {
     // Спершу незалежні поля; колонки F/G (Telegram-привʼязка) не чіпаємо взагалі
     if (data && data.password) sheet.getRange(row,5).setValue(data.password);
     if (data && data.email !== undefined) sheet.getRange(row,8).setValue(String(data.email||"").trim());
+    if (data && data.hrAccess !== undefined) sheet.getRange(row,10).setValue(data.hrAccess ? "TRUE" : "");
 
     // Останнім — атомарно логін+імʼя+відділ+роль, щоб роль і логін змінились разом
     if (nl !== ol) {
@@ -1638,8 +1698,16 @@ function updateUser(oldLogin, data, callerLogin) {
     } else {
       audit(callerLogin, "USER_UPDATE", ol, (data && data.role) || "");
     }
+    if (locked) {
+      try { SpreadsheetApp.flush(); } catch(_) {}
+    }
     return { ok: true, renamedFrom: ol, renamedTo: nl };
   } catch(e) { return { ok: false, err: e.message }; }
+  finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch(_) {}
+    }
+  }
 }
 
 function _renameUserReferences(oldLogin, newLogin) {
@@ -2664,6 +2732,7 @@ function weeklyBackup() {
       if (f.getId() !== copy.getId() && f.getDateCreated() < cutoff) f.setTrashed(true);
     }
     Logger.log("✅ Backup: " + copy.getUrl());
+    cleanupOrphanEmployeePhotos();
   } catch(e) { Logger.log("weeklyBackup: " + e.message); }
 }
 
@@ -2808,10 +2877,763 @@ function _notifyAllUsers(subject, body, fromLogin) {
   } catch(e) { Logger.log("_notifyAllUsers error: " + e.message); }
 }
 
+// ─── СПІВРОБІТНИКИ (довідник) ────────────────────
+const EMPLOYEES_HEADERS = ["id","fullName","dept","position","phone","email","birthDate","managerId","city","workSchedule","startDate","topics","photoUrl","createdAt","updatedAt","updatedBy"];
+const EMP_PHOTO_FOLDER          = "RamPuls_EmployeePhotos";
+const EMP_PHOTO_MIMES           = ["image/jpeg", "image/png", "image/webp"];
+const EMP_PHOTO_MAX_BYTES       = 2 * 1024 * 1024; // 2 МБ
+const EMP_PHOTO_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000; // 24 год
+const EMP_PHOTO_URL_RX          = /^https:\/\/drive\.google\.com\/thumbnail\?id=([A-Za-z0-9_-]+)(?:&|$)/;
+
+// Екранування тексту від інтерпретації як формули: Google Sheets споживає рівно
+// один провідний апостроф як текстовий префікс при читанні getValues(), тому
+// префікс "'" перед [=+\-@\t\r'] гарантує точний round-trip будь-якого тексту.
+function _empText(val) {
+  let s = String(val === null || val === undefined ? "" : val).trim();
+  if (/^[=+\-@\t\r']/.test(s)) s = "'" + s;
+  return s;
+}
+
+// Читання текстової комірки: Sheets уже зняв свій службовий префікс при getValues(),
+// тож користувацькі апострофи на початку рядка не чіпаємо.
+function _empRead(val) {
+  return String(val === null || val === undefined ? "" : val).trim();
+}
+
+// Дата картки для запису: порожнє значення лишається порожнім, непорожнє
+// має повністю відповідати підтримуваному формату дати (без сміття в кінці)
+// і бути валідною календарною датою.
+function _empDate(val) {
+  if (val === null || val === undefined) return "";
+  if (val instanceof Date) {
+    if (isNaN(val.getTime())) throw new Error("Некоректна дата: " + String(val));
+    return _cellIso(val, true);
+  }
+  const raw = String(val).trim();
+  if (!raw) return "";
+  const iso = _cellIso(raw, true);
+  if (!iso || !_isValidIsoDate(iso)) throw new Error("Некоректна дата: " + String(val));
+  return iso;
+}
+
+function _flushCommitted() {
+  try {
+    SpreadsheetApp.flush();
+    return null;
+  } catch (e) {
+    return {
+      ok: false,
+      uncertain: true,
+      err: "Не вдалося підтвердити збереження змін (" + e.message + "). Перевірте таблицю перед повторною спробою, не дублюйте операцію наосліп."
+    };
+  }
+}
+
+function _ensureEmployeesSchema(sheet) {
+  if (!sheet) throw new Error("Аркуш «Employees» не знайдено");
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(EMPLOYEES_HEADERS.slice());
+    return;
+  }
+  const vals = sheet.getDataRange().getValues();
+  const row1 = sheet.getRange(1, 1, 1, Math.max(EMPLOYEES_HEADERS.length, (vals[0] || []).length)).getValues()[0];
+  const allBlank = row1.every(v => String(v === null || v === undefined ? "" : v).trim() === "");
+  if (allBlank) {
+    // Як і в _ensureHeaderCell: перед записом заголовків переконуємось, що у рядку 1 немає формул.
+    for (let c = 1; c <= EMPLOYEES_HEADERS.length; c++) {
+      const f = sheet.getRange(1, c).getFormula();
+      if (f) {
+        throw new Error("Клітинка заголовка «Employees» (стовпець " + c +
+          ") містить формулу " + f + " — заголовок не встановлено, щоб не перезаписати її");
+      }
+    }
+    sheet.getRange(1, 1, 1, EMPLOYEES_HEADERS.length).setValues([EMPLOYEES_HEADERS.slice()]);
+    return;
+  }
+  for (let i = 0; i < EMPLOYEES_HEADERS.length; i++) {
+    const actual = String(row1[i] === null || row1[i] === undefined ? "" : row1[i]).trim();
+    if (actual !== EMPLOYEES_HEADERS[i]) {
+      throw new Error("Конфлікт схеми аркуша «Employees» у стовпці " + (i + 1) +
+        ": очікувалось «" + EMPLOYEES_HEADERS[i] + "», знайдено «" + actual + "»");
+    }
+  }
+}
+
+function _empUid() {
+  return "E-" + Utilities.getUuid().substring(0, 8).toUpperCase();
+}
+
+function _empUidUnique(existingIds) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const id = _empUid();
+    if (!existingIds || !existingIds.has(id)) {
+      if (existingIds) existingIds.add(id);
+      return id;
+    }
+  }
+  throw new Error("Не вдалося згенерувати унікальний ID співробітника");
+}
+
+// Єдина точка отримання/ініціалізації аркуша Employees:
+// якщо аркуш відсутній або порожній — ініціалізує під скрипт-локом (не перехоплює лок,
+// якщо викликач уже його тримає), після чого перевіряє порядок заголовків.
+function _empSheet(hasLock) {
+  let s = sh("Employees");
+  if (!s || s.getLastRow() === 0) {
+    if (hasLock) {
+      s = getOrCreate("Employees", EMPLOYEES_HEADERS.slice());
+      _ensureEmployeesSchema(s);
+      SpreadsheetApp.flush();
+      return s;
+    }
+    const lock = LockService.getScriptLock();
+    let locked = false;
+    try {
+      lock.waitLock(30000);
+      locked = true;
+      s = getOrCreate("Employees", EMPLOYEES_HEADERS.slice());
+      _ensureEmployeesSchema(s);
+      SpreadsheetApp.flush();
+      return s;
+    } finally {
+      if (locked) {
+        try { lock.releaseLock(); } catch(_) {}
+      }
+    }
+  }
+  _ensureEmployeesSchema(s);
+  return s;
+}
+
+function getEmployees(callerLogin) {
+  try {
+    const caller = getUser(callerLogin);
+    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller.active) return { ok: false, err: "Акаунт деактивовано" };
+    const canSeePrivate = hasHrAccess(caller);
+
+    const rows = _empSheet().getDataRange().getValues();
+    const raw = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const id = _empRead(r[0]);
+      if (!id || id === "id") continue;
+      raw.push({
+        id:           id,
+        fullName:     _empRead(r[1]),
+        dept:         _empRead(r[2]),
+        position:     _empRead(r[3]),
+        phone:        _empRead(r[4]),
+        email:        _empRead(r[5]),
+        birthDate:    _cellIso(r[6], true),
+        managerId:    _empRead(r[7]),
+        city:         _empRead(r[8]),
+        workSchedule: _empRead(r[9]),
+        startDate:    _cellIso(r[10], true),
+        topics:       _empRead(r[11]),
+        photoUrl:     _empRead(r[12])
+      });
+    }
+
+    const byId = new Map();
+    raw.forEach(e => { byId.set(e.id, e); });
+
+    const subCount = new Map();
+    raw.forEach(e => {
+      if (e.managerId) subCount.set(e.managerId, (subCount.get(e.managerId) || 0) + 1);
+    });
+
+    const items = raw.map(e => {
+      const mgr = e.managerId ? byId.get(e.managerId) : null;
+      const item = {
+        id:                e.id,
+        fullName:          e.fullName,
+        dept:              e.dept,
+        position:          e.position,
+        phone:             e.phone,
+        email:             e.email,
+        managerId:         e.managerId,
+        managerName:       mgr ? mgr.fullName : "",
+        city:              e.city,
+        workSchedule:      e.workSchedule,
+        topics:            e.topics,
+        photoUrl:          e.photoUrl,
+        subordinatesCount: subCount.get(e.id) || 0
+      };
+      // Серверне приховування приватних дат: без HR-доступу ключів немає взагалі.
+      if (canSeePrivate) {
+        item.birthDate = e.birthDate;
+        item.startDate = e.startDate;
+      }
+      return item;
+    });
+
+    items.sort((a, b) => a.fullName.localeCompare(b.fullName, "uk"));
+    return { ok: true, items, canEdit: canSeePrivate };
+  } catch(e) { return { ok: false, err: e.message }; }
+}
+
+function saveEmployee(data, callerLogin) {
+  // Блокування: індекси рядків мають лишатися стабільними від читання до запису,
+  // інакше паралельне видалення зсуне рядки і запис піде не в ту картку.
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  try {
+    const caller = getUser(callerLogin);
+    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!hasHrAccess(caller)) return { ok: false, err: "Недостатньо прав" };
+
+    const d = data || {};
+    const empId     = String(d.id || "").trim();
+    const fullName  = String(d.fullName || "").trim();
+    const dept      = String(d.dept || "").trim();
+    const position  = String(d.position || "").trim();
+    const phone     = String(d.phone || "").trim();
+    const email     = String(d.email || "").trim();
+    const managerId = String(d.managerId || "").trim();
+    const city      = String(d.city || "").trim();
+    const workSchedule = String(d.workSchedule || "").trim();
+    const topics    = String(d.topics || "").trim();
+
+    if (!fullName) return { ok: false, err: "Вкажіть ПІБ" };
+    if (!dept) return { ok: false, err: "Вкажіть відділ" };
+    if (!position) return { ok: false, err: "Вкажіть посаду" };
+    if (empId && managerId === empId)
+      return { ok: false, err: "Співробітник не може бути функціональним керівником сам собі" };
+
+    // Дати валідуємо до будь-якого запису в аркуш.
+    let birthDate, startDate;
+    try {
+      birthDate = _empDate(d.birthDate);
+      startDate = _empDate(d.startDate);
+    } catch(e) { return { ok: false, err: e.message }; }
+
+    let photoUrlParam;
+    if (d.photoUrl !== undefined) {
+      photoUrlParam = String(d.photoUrl === null ? "" : d.photoUrl).trim();
+      if (photoUrlParam && !/^https?:\/\//i.test(photoUrlParam)) {
+        return { ok: false, err: "Некоректне посилання на фото" };
+      }
+    }
+
+    try { lock.waitLock(30000); locked = true; } catch(_) {
+      return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+    }
+
+    // Повторна перевірка прав після взяття лока (захист від TOCTOU при відкликанні HR-доступу).
+    const freshCaller = getUser(callerLogin);
+    if (!freshCaller) return { ok: false, err: "Не авторизовано" };
+    if (!hasHrAccess(freshCaller)) return { ok: false, err: "Недостатньо прав" };
+
+    const sheet = _empSheet(true);
+    const rows = sheet.getDataRange().getValues();
+
+    const existingIds = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const rid = _empRead(rows[i][0]);
+      if (rid && rid !== "id") existingIds.add(rid);
+    }
+
+    if (managerId && !existingIds.has(managerId))
+      return { ok: false, err: "Керівника не знайдено" };
+
+    // Захист від циклів: йдемо ланцюжком керівників від managerId. Якщо
+    // доходимо до empId — нова підпорядкованість замкне коло й зламає tree-логіку.
+    // На повторі рядка (вже існуючий цикл у даних) зупиняємось, щоб не зациклитись.
+    if (empId && managerId) {
+      const seen = new Set();
+      let curId = managerId;
+      while (curId && !seen.has(curId)) {
+        if (curId === empId)
+          return { ok: false, err: "Неможливо: утворюється цикл підпорядкування" };
+        seen.add(curId);
+        let nextId = "";
+        for (let i = 0; i < rows.length; i++) {
+          if (_empRead(rows[i][0]) === curId) { nextId = _empRead(rows[i][7]); break; }
+        }
+        curId = nextId;
+      }
+    }
+
+    const now = nowStr();
+
+    if (!empId) {
+      const newId = _empUidUnique(existingIds);
+      sheet.appendRow([
+        newId, _empText(fullName), _empText(dept), _empText(position), _empText(phone),
+        _empText(email), birthDate, _empText(managerId), _empText(city), _empText(workSchedule),
+        startDate, _empText(topics), _empText(photoUrlParam || ""), now, now, _empText(freshCaller.login)
+      ]);
+      const flushErr = _flushCommitted();
+      if (flushErr) return flushErr;
+      audit(freshCaller.login, "EMP_ADD", newId, fullName);
+      return { ok: true, id: newId };
+    }
+
+    let targetRow = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const rid = _empRead(rows[i][0]);
+      if (rid && rid !== "id" && rid === empId) { targetRow = i + 1; break; }
+    }
+    if (targetRow === -1) return { ok: false, err: "Співробітника не знайдено" };
+
+    const cur = rows[targetRow - 1];
+    const createdAt = (cur[13] === undefined || cur[13] === "") ? now : cur[13];
+    const prevPhotoUrl = _empRead(cur[12]);
+    const photoUrl = (photoUrlParam === undefined) ? prevPhotoUrl : photoUrlParam;
+
+    // Колонку A (id) не перезаписуємо при редагуванні профілю.
+    sheet.getRange(targetRow, 2, 1, 15).setValues([[
+      _empText(fullName), _empText(dept), _empText(position), _empText(phone),
+      _empText(email), birthDate, _empText(managerId), _empText(city), _empText(workSchedule),
+      startDate, _empText(topics), _empText(photoUrl), createdAt, now, _empText(freshCaller.login)
+    ]]);
+    const flushErr = _flushCommitted();
+    if (flushErr) return flushErr;
+    if (prevPhotoUrl && prevPhotoUrl !== photoUrl) {
+      _trashEmpPhotoByUrl(prevPhotoUrl);
+    }
+    audit(freshCaller.login, "EMP_UPDATE", empId, fullName);
+    return { ok: true, id: empId };
+  } catch(e) { return { ok: false, err: e.message }; }
+  finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch(_) {}
+    }
+  }
+}
+
+function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin) {
+  // Блокування: спершу читаємо абсолютні індекси рядків, потім оновлюємо підлеглих
+  // і видаляємо картку. Без лока паралельний запис зсуне рядки.
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  let sheet = null;
+  let pendingNewManagerId = "";
+  const subBackups = [];
+  try {
+    const caller = getUser(callerLogin);
+    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!hasHrAccess(caller)) return { ok: false, err: "Недостатньо прав" };
+
+    const empId = String(id || "").trim();
+    const mode  = String(reassignMode || "clear").trim();
+    if (!empId) return { ok: false, err: "Співробітника не знайдено" };
+    if (["clear", "existing", "new"].indexOf(mode) === -1)
+      return { ok: false, err: "Некоректний режим перенесення" };
+
+    try { lock.waitLock(30000); locked = true; } catch(_) {
+      return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+    }
+
+    // Повторна перевірка прав після взяття лока (захист від TOCTOU).
+    const freshCaller = getUser(callerLogin);
+    if (!freshCaller) return { ok: false, err: "Не авторизовано" };
+    if (!hasHrAccess(freshCaller)) return { ok: false, err: "Недостатньо прав" };
+
+    sheet = _empSheet(true);
+    const rows = sheet.getDataRange().getValues();
+
+    let targetRow = -1;
+    let targetName = "";
+    let targetPhotoUrl = "";
+    const managerOf = new Map();
+    for (let i = 0; i < rows.length; i++) {
+      const rid = _empRead(rows[i][0]);
+      if (!rid || rid === "id") continue;
+      managerOf.set(rid, _empRead(rows[i][7]));
+      if (rid === empId) {
+        targetRow = i + 1;
+        targetName = _empRead(rows[i][1]);
+        targetPhotoUrl = _empRead(rows[i][12]);
+      }
+    }
+    if (targetRow === -1) return { ok: false, err: "Співробітника не знайдено" };
+
+    const subRows = [];
+    const subIdSet = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      if (i + 1 === targetRow) continue;
+      const rid = _empRead(rows[i][0]);
+      if (!rid || rid === "id") continue;
+      if (_empRead(rows[i][7]) === empId) {
+        subRows.push(i + 1);
+        subIdSet.add(rid);
+      }
+    }
+
+    let newManagerId = "";
+    let targetManagerForSubs = "";
+    let promotedRow = -1;
+
+    if (subRows.length > 0) {
+      const now = nowStr();
+      if (mode === "existing") {
+        const toId = String(reassignToId || "").trim();
+        if (!toId) return { ok: false, err: "Вкажіть нового керівника" };
+        if (toId === empId) return { ok: false, err: "Не можна призначити керівником самого себе" };
+        if (!managerOf.has(toId)) return { ok: false, err: "Керівника не знайдено" };
+
+        // Якщо новий керівник сам був прямим підлеглим empId — підвищуємо його (очищаємо managerId).
+        promotedRow = subRows.find(r => _empRead(rows[r - 1][0]) === toId) || -1;
+
+        // Захист від циклів: якщо новий керівник не є прямим підлеглим (або лежить
+        // глибше у піддереві одного з перенесених підлеглих), перенесення замкне цикл.
+        if (promotedRow === -1) {
+          const seen = new Set();
+          let curId = managerOf.get(toId) || "";
+          while (curId && !seen.has(curId)) {
+            if (subIdSet.has(curId)) {
+              return { ok: false, err: "Неможливо: обраний керівник підпорядковується одному з перенесених співробітників (утворюється цикл)" };
+            }
+            seen.add(curId);
+            curId = managerOf.get(curId) || "";
+          }
+        }
+        targetManagerForSubs = toId;
+      } else if (mode === "new") {
+        const nm = newManager || {};
+        const nmName = String(nm.fullName || "").trim();
+        const nmDept = String(nm.dept || "").trim();
+        const nmPos  = String(nm.position || "").trim();
+        if (!nmName) return { ok: false, err: "Вкажіть ПІБ нового керівника" };
+        if (!nmDept) return { ok: false, err: "Вкажіть відділ нового керівника" };
+        if (!nmPos) return { ok: false, err: "Вкажіть посаду нового керівника" };
+
+        let nmBirth;
+        try { nmBirth = _empDate(nm.birthDate); } catch(e) { return { ok: false, err: e.message }; }
+
+        const existingIds = new Set(managerOf.keys());
+        newManagerId = _empUidUnique(existingIds);
+        // Зберігаємо ID до appendRow, щоб відновлення не залежало від getLastRow().
+        pendingNewManagerId = newManagerId;
+        // Рядок дописуємо в кінець, щоб не змістити індекси наявних рядків.
+        sheet.appendRow([
+          newManagerId, _empText(nmName), _empText(nmDept), _empText(nmPos), "",
+          _empText(nm.email), nmBirth, "", "", "", "", "", "", now, now, _empText(freshCaller.login)
+        ]);
+        targetManagerForSubs = newManagerId;
+      } else {
+        targetManagerForSubs = "";
+      }
+
+      subRows.forEach(r => {
+        const prevRow = rows[r - 1];
+        const prevFormula = sheet.getRange(r, 8).getFormula();
+        subBackups.push({
+          row: r,
+          managerVal: prevFormula ? prevFormula : _empText(prevRow[7]),
+          updatedAt: prevRow[14],
+          updatedBy: prevRow[15]
+        });
+        const mid = (r === promotedRow) ? "" : targetManagerForSubs;
+        sheet.getRange(r, 8).setValue(_empText(mid));
+        sheet.getRange(r, 15, 1, 2).setValues([[now, _empText(freshCaller.login)]]);
+      });
+    }
+
+    sheet.deleteRow(targetRow);
+    // Успішно видалено — відкат більше не потрібен.
+    pendingNewManagerId = "";
+    subBackups.length = 0;
+
+    const flushErr = _flushCommitted();
+    if (flushErr) return flushErr;
+
+    if (targetPhotoUrl) _trashEmpPhotoByUrl(targetPhotoUrl);
+
+    audit(freshCaller.login, "EMP_DELETE", empId,
+      targetName + " (mode=" + mode + ", subs=" + subRows.length + ")");
+    return { ok: true, reassignedCount: subRows.length, newManagerId: newManagerId };
+  } catch(e) {
+    // Відкат при збої між appendRow / оновленням підлеглих і deleteRow.
+    // Замісного керівника видаляємо ЛИШЕ після підтвердження, що всі підлеглі повернуті,
+    // і фіксуємо відкат через flush() до звільнення лока.
+    let recoveryUncertain = false;
+    if (sheet && (subBackups.length > 0 || pendingNewManagerId)) {
+      let allSubsRestored = true;
+      for (let i = 0; i < subBackups.length; i++) {
+        const b = subBackups[i];
+        try {
+          sheet.getRange(b.row, 8).setValue(b.managerVal);
+          sheet.getRange(b.row, 15, 1, 2).setValues([[b.updatedAt, b.updatedBy]]);
+        } catch(_) {
+          allSubsRestored = false;
+          recoveryUncertain = true;
+        }
+      }
+      if (pendingNewManagerId) {
+        if (allSubsRestored) {
+          try {
+            const curRows = sheet.getDataRange().getValues();
+            let foundRow = -1;
+            for (let i = curRows.length - 1; i >= 0; i--) {
+              if (_empRead(curRows[i][0]) === pendingNewManagerId) { foundRow = i + 1; break; }
+            }
+            if (foundRow > 0) sheet.deleteRow(foundRow);
+          } catch(_) {
+            recoveryUncertain = true;
+          }
+        } else {
+          // Залишаємо замісного керівника, щоб не створити биті посилання в підлеглих.
+          recoveryUncertain = true;
+        }
+      }
+      try {
+        SpreadsheetApp.flush();
+      } catch(_) {
+        recoveryUncertain = true;
+      }
+    }
+    if (recoveryUncertain) {
+      return {
+        ok: false,
+        uncertain: true,
+        err: "Помилка видалення (" + e.message + "); стан відкату не підтверджено — перевірте таблицю Employees перед повторною спробою."
+      };
+    }
+    return { ok: false, err: e.message };
+  }
+  finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch(_) {}
+    }
+  }
+}
+
+function _trashEmpPhotoByUrl(photoUrl) {
+  try {
+    const url = String(photoUrl || "").trim();
+    if (!url) return false;
+    const m = EMP_PHOTO_URL_RX.exec(url);
+    if (!m) return false;
+    const fileId = m[1];
+    const file = DriveApp.getFileById(fileId);
+    if (!file) return false;
+    const parents = file.getParents();
+    let inEmpFolder = false;
+    while (parents && parents.hasNext()) {
+      const parent = parents.next();
+      if (parent && parent.getName() === EMP_PHOTO_FOLDER) {
+        inEmpFolder = true;
+        break;
+      }
+    }
+    if (!inEmpFolder) return false;
+    file.setTrashed(true);
+    return true;
+  } catch(e) {
+    try { Logger.log("_trashEmpPhotoByUrl: " + e.message); } catch(_) {}
+    return false;
+  }
+}
+
+// Періодичне очищення «сирітських» фото (завантажених у форму, але так і не збережених у картку).
+// Викликається з weeklyBackup(); чіпає лише файли в EMP_PHOTO_FOLDER, старіші за graceMs,
+// ID яких немає в жодному photoUrl аркуша Employees.
+function cleanupOrphanEmployeePhotos(graceMs) {
+  try {
+    const empSheet = sh("Employees");
+    if (!empSheet) return { ok: true, trashed: 0 };
+
+    const fl = DriveApp.getFoldersByName(EMP_PHOTO_FOLDER);
+    if (!fl || !fl.hasNext()) return { ok: true, trashed: 0 };
+
+    const referencedIds = new Set();
+    const rows = empSheet.getDataRange().getValues();
+    for (let i = 0; i < rows.length; i++) {
+      const rid = _empRead(rows[i][0]);
+      if (!rid || rid === "id") continue;
+      const m = EMP_PHOTO_URL_RX.exec(_empRead(rows[i][12]));
+      if (m) referencedIds.add(m[1]);
+    }
+
+    const grace = (typeof graceMs === "number" && graceMs >= 0) ? graceMs : EMP_PHOTO_ORPHAN_GRACE_MS;
+    const cutoffMs = Date.now() - grace;
+    let trashed = 0;
+
+    while (fl.hasNext()) {
+      const folder = fl.next();
+      const files = folder.getFiles();
+      while (files && files.hasNext()) {
+        const f = files.next();
+        if (!f) continue;
+        if (typeof f.isTrashed === "function" && f.isTrashed()) continue;
+        if (referencedIds.has(f.getId())) continue;
+        const created = typeof f.getDateCreated === "function" ? f.getDateCreated() : null;
+        if (!created || created.getTime() >= cutoffMs) continue;
+        f.setTrashed(true);
+        trashed++;
+      }
+    }
+    if (trashed > 0) Logger.log("cleanupOrphanEmployeePhotos: trashed=" + trashed);
+    return { ok: true, trashed };
+  } catch(e) {
+    try { Logger.log("cleanupOrphanEmployeePhotos: " + e.message); } catch(_) {}
+    return { ok: false, err: e.message };
+  }
+}
+
+function uploadEmployeePhoto(fileName, base64Data, mimeType, callerLogin) {
+  try {
+    const caller = getUser(callerLogin);
+    if (!caller || !caller.active || !hasHrAccess(caller)) {
+      return { ok: false, err: "Недостатньо прав" };
+    }
+
+    const mime = String(mimeType || "").toLowerCase().trim();
+    if (EMP_PHOTO_MIMES.indexOf(mime) === -1) {
+      return { ok: false, err: "Дозволені лише зображення JPEG, PNG або WebP" };
+    }
+
+    if (typeof base64Data !== "string" || !base64Data.trim()) {
+      return { ok: false, err: "Порожній файл зображення" };
+    }
+    const b64 = base64Data.trim();
+    if (b64.length > Math.ceil(EMP_PHOTO_MAX_BYTES * 4 / 3) + 16) {
+      return { ok: false, err: "Файл занадто великий (макс. 2 МБ)" };
+    }
+
+    let bytes;
+    try {
+      bytes = Utilities.base64Decode(b64);
+    } catch(_) {
+      return { ok: false, err: "Некоректні дані зображення" };
+    }
+    if (!bytes || bytes.length === 0) {
+      return { ok: false, err: "Порожній файл зображення" };
+    }
+    if (bytes.length > EMP_PHOTO_MAX_BYTES) {
+      return { ok: false, err: "Файл занадто великий (макс. 2 МБ)" };
+    }
+
+    const rawName = String(fileName || "").trim();
+    const cleaned = rawName.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[._-]+/, "").substring(0, 80);
+    const safeName = cleaned || "emp_photo.jpg";
+
+    const folderLock = LockService.getScriptLock();
+    let folderLocked = false;
+    let folder;
+    try {
+      try { folderLock.waitLock(30000); folderLocked = true; } catch(_) {
+        return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+      }
+      const fl = DriveApp.getFoldersByName(EMP_PHOTO_FOLDER);
+      folder = fl.hasNext() ? fl.next() : DriveApp.createFolder(EMP_PHOTO_FOLDER);
+      folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } finally {
+      if (folderLocked) { try { folderLock.releaseLock(); } catch(_) {} }
+    }
+
+    const blob = Utilities.newBlob(bytes, mime, safeName);
+    const file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const fileId = file.getId();
+    const url = "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w400";
+
+    audit(caller.login, "EMP_PHOTO_UPLOAD", fileId, safeName);
+    return { ok: true, url, fileId };
+  } catch(e) {
+    Logger.log("uploadEmployeePhoto: " + e.message);
+    return { ok: false, err: e.message };
+  }
+}
+
+// Одноразова стартова міграція: активні користувачі Users → картки Employees.
+// Ідемпотентна: повторний запуск не створює дублікатів за ПІБ або email.
+function seedEmployeesFromUsers() {
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  try {
+    try { lock.waitLock(30000); locked = true; } catch(_) {
+      return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+    }
+
+    const userRows = sh("Users").getDataRange().getValues();
+    const sheet = _empSheet(true);
+    const rows = sheet.getDataRange().getValues();
+
+    const existingIds = new Set();
+    const names = new Set();
+    const emails = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const rid = _empRead(rows[i][0]);
+      if (!rid || rid === "id") continue;
+      existingIds.add(rid);
+      const n = _empRead(rows[i][1]).toLowerCase();
+      const em = _empRead(rows[i][5]).toLowerCase();
+      if (n) names.add(n);
+      if (em) emails.add(em);
+    }
+
+    let created = 0;
+    let skipped = 0;
+    for (let i = 1; i < userRows.length; i++) {
+      const r = userRows[i];
+      if (_isSkipUserRow(r)) continue;
+      if (!_isUserActive(r[8])) { skipped++; continue; }
+
+      const name = String(r[1] || "").trim();
+      if (!name) { skipped++; continue; }
+
+      const login = String(r[0] || "").toLowerCase().trim();
+      const dept  = String(r[2] || "").trim();
+      const email = String(r[7] || "").trim() || (login.indexOf("@") !== -1 ? login : "");
+
+      const normName = name.toLowerCase();
+      const normEmail = email.toLowerCase();
+      if (names.has(normName) || (normEmail && emails.has(normEmail))) { skipped++; continue; }
+
+      const now = nowStr();
+      sheet.appendRow([
+        _empUidUnique(existingIds), _empText(name), _empText(dept), "", "", _empText(email), "", "",
+        "", "", "", "", "", now, now, "seed"
+      ]);
+      names.add(normName);
+      if (normEmail) emails.add(normEmail);
+      created++;
+    }
+
+    const flushErr = _flushCommitted();
+    if (flushErr) return flushErr;
+
+    Logger.log("seedEmployeesFromUsers: created=" + created + ", skipped=" + skipped);
+    return { ok: true, created, skipped };
+  } catch(e) {
+    if (locked) {
+      try {
+        SpreadsheetApp.flush();
+      } catch(flushErr) {
+        return {
+          ok: false,
+          uncertain: true,
+          err: "Помилка міграції (" + e.message + "); не вдалося підтвердити flush (" + flushErr.message + ") — перевірте аркуш Employees перед повтором."
+        };
+      }
+    }
+    return { ok: false, err: e.message };
+  }
+  finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch(_) {}
+    }
+  }
+}
+
 // ─── ІНІЦІАЛІЗАЦІЯ ───────────────────────────────
 function initSheets() {
-  // Users — додано поле email (col 8) та status (col 9)
-  getOrCreate("Users",        ["login","name","dept","role","password","tgId","note","email","status"]);
+  // Users — додано поле email (col 8), status (col 9) та hrAccess (col 10)
+  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess"]);
+  // Наявний 9-колонковий аркуш: дописуємо лише заголовок J, дані не чіпаємо.
+  // Помилку/конфлікт не ковтаємо — повідомляємо, щоб оператор міг виправити й повторити.
+  let usersHeaderOk = true;
+  try {
+    _ensureHeaderCell(usersSheet, 10, "hrAccess");
+  } catch (e) {
+    usersHeaderOk = false;
+    Logger.log("❌ Заголовок Users!J «hrAccess» не встановлено: " + e.message +
+      " — усуньте причину (захист/формула) та повторіть initSheets()");
+  }
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);
@@ -2822,9 +3644,13 @@ function initSheets() {
   getOrCreate("AuditLog",     ["timestamp","actor","action","targetId","detail"]);
   getOrCreate("TaskHistory",  ["id","taskId","timestamp","actor","actorName","eventType","field","oldValue","newValue","summary"]);
   getOrCreate("TaskFiles",    TASK_FILES_HEADERS.slice());
+  // Довідник співробітників (Фаза 2) — ініціалізація та перевірка схеми через єдиний локований шлях.
+  _empSheet(false);
   // Оголошення
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);
-  Logger.log("✅ Всі листи ініціалізовано (v5)");
+  Logger.log(usersHeaderOk
+    ? "✅ Всі листи ініціалізовано (v5)"
+    : "⚠️ Листи ініціалізовано (v5), але заголовок Users!J «hrAccess» відсутній — див. повідомлення вище та повторіть initSheets()");
 }
 
 function setupTriggers() {

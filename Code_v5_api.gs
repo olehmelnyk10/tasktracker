@@ -47,6 +47,7 @@ function _route(fn, p) {
   switch (fn) {
     case "loginUser":          return _ok(loginUser(p.login, p.password));
     case "getAppData":         return _ok(getAppData(p.caller));
+    case "getArchiveTasks":    return _ok(getArchiveTasks(p.caller));
     case "getRawUsers":        return _ok({ ok: true, rows: getRawUsers() });
     case "createTask":         return _ok(createTask(p.data, p.caller));
     case "updateTaskStatus":   return _ok(updateTaskStatus(p.taskId, p.status, p.caller, p.revComment||"", p.waitReason||""));
@@ -458,6 +459,63 @@ function loginUser(login, password) {
 }
 
 // ─── ГОЛОВНИЙ ENDPOINT ───────────────────────────
+function _isArchivedStatus(status) {
+  const s = String(status || "").trim();
+  return s === "Виконано" || s === "Скасовано";
+}
+
+function _buildTaskObj(r, myLogin, uMap) {
+  const execs   = parseExecs(String(r[6] || ""));
+  const coExecs = parseCoExecs(r[7]);
+  const author  = String(r[8] || "").toLowerCase().trim();
+  const dept    = String(r[5] || "").trim();
+  const nameOf  = l => {
+    if (uMap) return (uMap[l] && uMap[l].name) ? uMap[l].name : l;
+    const u = getUser(l);
+    return (u && u.name) ? u.name : l;
+  };
+  const coNames = coExecs.map(nameOf).join(", ");
+  return {
+    id:          String(r[0]),
+    title:       String(r[1] || ""),
+    desc:        String(r[2] || ""),
+    type:        String(r[3] || "Операційна"),
+    status:      String(r[4] || "Нова"),
+    dept:        dept,
+    executors:   execs,
+    execNames:   execs.map(nameOf).join(", "),
+    coExec:      coExecs[0] || "",
+    coExecs:     coExecs,
+    coExecName:  coNames,
+    coExecNames: coNames,
+    author:      author,
+    authorName:  nameOf(author),
+    deadline:    _cellIso(r[9], true),
+    startedAt:   _cellIso(r[10], false),
+    closedAt:    _cellIso(r[11], false),
+    meetLink:    String(r[12] || ""),
+    priority:    String(r[13] || "Середній"),
+    revComment:  String(r[14] || ""),
+    waitReason:  String(r[15] || ""),
+    isExec:      execs.includes(myLogin) || coExecs.includes(myLogin),
+    isAuthor:    author === myLogin
+  };
+}
+
+function _isTaskVisibleForCaller(r, caller, myLogin) {
+  const execs   = parseExecs(String(r[6] || ""));
+  const coExecs = parseCoExecs(r[7]);
+  const author  = String(r[8] || "").toLowerCase().trim();
+  const dept    = String(r[5] || "").trim();
+  const isExec  = execs.includes(myLogin) || coExecs.includes(myLogin);
+  const isAuth  = author === myLogin;
+  const isDept  = dept === String(caller.dept || "").trim();
+  if (caller.role === "Адмін")     return true;
+  if (caller.role === "Дирекція")  return true;
+  if (caller.role === "Керівник")  return isDept || isExec || isAuth;
+  return isExec || isAuth;
+}
+
 function getAppData(callerLogin) {
   try {
     const t0      = Date.now();
@@ -488,57 +546,42 @@ function getAppData(callerLogin) {
       const r = taskRows[i];
       if (!r[0]) continue;
       if (String(r[0]) === "id" || String(r[1]) === "title") continue;
-
-      const execs   = parseExecs(String(r[6]||""));
-      const coExecs = parseCoExecs(r[7]);
-      const author  = String(r[8]||"").toLowerCase().trim();
-      const dept    = String(r[5]||"").trim();
-
-      const isExec = execs.includes(myLogin) || coExecs.includes(myLogin);
-      const isAuth = author === myLogin;
-      const isDept = dept === String(caller.dept||"").trim();
-
-      // Видимість задачі по ролі
-      let visible = false;
-      if (caller.role === "Адмін")     visible = true;
-      else if (caller.role === "Дирекція") visible = true;
-      else if (caller.role === "Керівник") visible = isDept || isExec || isAuth;
-      else visible = isExec || isAuth; // Співробітник
-
-      if (!visible) continue;
-
-      const coNames = coExecs.map(l => (uMap[l]||{}).name || l).join(", ");
-      tasks.push({
-        id:          String(r[0]),
-        title:       String(r[1]||""),
-        desc:        String(r[2]||""),
-        type:        String(r[3]||"Операційна"),
-        status:      String(r[4]||"Нова"),
-        dept:        dept,
-        executors:   execs,
-        execNames:   execs.map(l => (uMap[l]||{}).name || l).join(", "),
-        coExec:      coExecs[0] || "",
-        coExecs:     coExecs,
-        coExecName:  coNames,
-        coExecNames: coNames,
-        author:      author,
-        authorName:  (uMap[author]||{}).name || author,
-        deadline:    _cellIso(r[9], true),
-        startedAt:   _cellIso(r[10], false),
-        closedAt:    _cellIso(r[11], false),
-        meetLink:    String(r[12]||""),
-        priority:    String(r[13]||"Середній"),
-        revComment:  String(r[14]||""),
-        waitReason:  String(r[15]||""),
-        isExec:      isExec,
-        isAuthor:    isAuth
-      });
+      if (_isArchivedStatus(r[4])) continue;
+      if (!_isTaskVisibleForCaller(r, caller, myLogin)) continue;
+      tasks.push(_buildTaskObj(r, myLogin, uMap));
     }
 
-    Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), notifPrefs: getNotifPrefs(myLogin) };
+    Logger.log("getAppData: " + tasks.length + " active tasks, " + (Date.now()-t0) + "ms");
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), notifPrefs: getNotifPrefs(myLogin), archiveDeferred: true };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
+    return { ok: false, err: e.message };
+  }
+}
+
+function getArchiveTasks(callerLogin) {
+  try {
+    const t0      = Date.now();
+    const myLogin = String(callerLogin||"").toLowerCase().trim();
+    const caller  = getUser(myLogin);
+    if (!caller) return { ok: false, err: "Не авторизовано" };
+    if (!caller.active) return { ok: false, err: "Акаунт деактивовано" };
+
+    const taskRows = sh("Tasks").getDataRange().getValues();
+    const tasks = [];
+    for (let i = 1; i < taskRows.length; i++) {
+      const r = taskRows[i];
+      if (!r[0]) continue;
+      if (String(r[0]) === "id" || String(r[1]) === "title") continue;
+      if (!_isArchivedStatus(r[4])) continue;
+      if (!_isTaskVisibleForCaller(r, caller, myLogin)) continue;
+      tasks.push(_buildTaskObj(r, myLogin));
+    }
+
+    Logger.log("getArchiveTasks: " + tasks.length + " archived tasks, " + (Date.now()-t0) + "ms");
+    return { ok: true, tasks };
+  } catch(e) {
+    Logger.log("getArchiveTasks error: " + e.message);
     return { ok: false, err: e.message };
   }
 }
@@ -703,15 +746,29 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
 
       // Оновлення статусу
       const oldStatus = String(rows[i][4] || "").trim();
+      const updatedRow = rows[i].slice();
+      updatedRow[4] = newStatus;
       sheet.getRange(i+1, 5).setValue(newStatus);
-      if (newStatus === "В роботі" && !rows[i][10]) sheet.getRange(i+1, 11).setValue(now);
-      if (["Виконано","Скасовано"].includes(newStatus)) sheet.getRange(i+1, 12).setValue(now);
-      if (newStatus === "На доопрацювання" && revComment)
-        sheet.getRange(i+1, 15).setValue("["+now+"] "+caller.name+": "+revComment);
+      if (newStatus === "В роботі" && !rows[i][10]) {
+        sheet.getRange(i+1, 11).setValue(now);
+        updatedRow[10] = now;
+      }
+      if (["Виконано","Скасовано"].includes(newStatus)) {
+        sheet.getRange(i+1, 12).setValue(now);
+        updatedRow[11] = now;
+      }
+      if (newStatus === "На доопрацювання" && revComment) {
+        const revVal = "["+now+"] "+caller.name+": "+revComment;
+        sheet.getRange(i+1, 15).setValue(revVal);
+        updatedRow[14] = revVal;
+      }
       if (newStatus === "Очікує") {
-        sheet.getRange(i+1, 16).setValue("["+now.substring(0, 16)+"] "+caller.name+": "+waitReasonText);
+        const waitVal = "["+now.substring(0, 16)+"] "+caller.name+": "+waitReasonText;
+        sheet.getRange(i+1, 16).setValue(waitVal);
+        updatedRow[15] = waitVal;
       } else if (rows[i][15]) {
         sheet.getRange(i+1, 16).setValue("");
+        updatedRow[15] = "";
       }
 
       audit(callerLogin, "STATUS", taskId, "→"+newStatus);
@@ -773,7 +830,7 @@ function updateTaskStatus(taskId, newStatus, callerLogin, revComment, waitReason
         );
       }
 
-      return { ok: true };
+      return { ok: true, task: _buildTaskObj(updatedRow, me) };
     }
     return { ok: false, err: "Задачу не знайдено" };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -836,20 +893,35 @@ function editTask(taskId, data, callerLogin) {
       const oldPrio    = String(rows[i][13] || "").trim();
       const newPrio    = String(data.priority || rows[i][13] || "").trim();
 
-      sheet.getRange(i+1,  2).setValue(data.title    || rows[i][1]);
-      sheet.getRange(i+1,  3).setValue(data.desc     !== undefined ? data.desc : rows[i][2]);
-      sheet.getRange(i+1,  4).setValue(data.type     || rows[i][3]);
-      sheet.getRange(i+1,  5).setValue(data.status   || rows[i][4]);
+      const colTitle = data.title    || rows[i][1];
+      const colDesc  = data.desc     !== undefined ? data.desc : rows[i][2];
+      const colType  = data.type     || rows[i][3];
+      const colStat  = data.status   || rows[i][4];
+      const colDept  = data.dept     !== undefined ? String(data.dept||"").trim() : rows[i][5];
+      const colPrio  = data.priority || rows[i][13];
+
+      sheet.getRange(i+1, 2, 1, 7).setValues([[colTitle, colDesc, colType, colStat, colDept, execs, coExecVal]]);
+      let colWait = rows[i][15];
       if (newStatus !== oldStatus && newStatus !== "Очікує" && rows[i][15]) {
         sheet.getRange(i+1, 16).setValue("");
+        colWait = "";
       }
-      sheet.getRange(i+1,  6).setValue(data.dept     !== undefined ? String(data.dept||"").trim() : rows[i][5]);
-      sheet.getRange(i+1,  7).setValue(execs);
-      sheet.getRange(i+1,  8).setValue(coExecVal);
       if (data.deadline !== undefined) {
         sheet.getRange(i+1, 10).setNumberFormat("@").setValue(newDlIso);
       }
-      sheet.getRange(i+1, 14).setValue(data.priority || rows[i][13]);
+      sheet.getRange(i+1, 14).setValue(colPrio);
+
+      const updatedRow = rows[i].slice();
+      updatedRow[1]  = colTitle;
+      updatedRow[2]  = colDesc;
+      updatedRow[3]  = colType;
+      updatedRow[4]  = colStat;
+      updatedRow[5]  = colDept;
+      updatedRow[6]  = execs;
+      updatedRow[7]  = coExecVal;
+      updatedRow[9]  = data.deadline !== undefined ? newDlIso : rows[i][9];
+      updatedRow[13] = colPrio;
+      updatedRow[15] = colWait;
 
       audit(callerLogin, "EDIT", taskId, String(data.title||"").substring(0,80));
 
@@ -925,7 +997,7 @@ function editTask(taskId, data, callerLogin) {
         );
       }
 
-      return { ok: true };
+      return { ok: true, task: _buildTaskObj(updatedRow, me) };
     }
     return { ok: false, err: "Не знайдено" };
   } catch(e) { return { ok: false, err: e.message }; }

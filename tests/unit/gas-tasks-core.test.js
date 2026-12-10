@@ -163,4 +163,46 @@ describe('GAS tasks-core: parseExecs, createTask, updateTaskStatus, editTask, de
     assert.equal(res.task.isAuthor, true);
     assert.equal(res.task.isExec, false);
   });
+
+  it('getAppData returns only active tasks and getArchiveTasks returns archived tasks with role visibility', () => {
+    const t = makeEnv([
+      ['T-1', 'Active Sales', '', 'Операційна', 'В роботі', 'Sales', '["ann"]', '', 'mgr', '2026-12-20', '', '', '', 'Середній', '', ''],
+      ['T-2', 'Done Sales', '', 'Операційна', 'Виконано', 'Sales', '["ann"]', '', 'mgr', '2026-12-10', '', '2026-12-09 12:00', '', 'Середній', '', ''],
+      ['T-3', 'Cancelled IT', '', 'Операційна', 'Скасовано', 'IT', '["bob"]', '', 'admin', '2026-12-15', '', '2026-12-09 13:00', '', 'Низький', '', '']
+    ]);
+
+    const appAdm = t.api.getAppData('admin');
+    assert.equal(appAdm.ok, true);
+    assert.equal(appAdm.archiveDeferred, true);
+    assert.deepEqual(Array.from(appAdm.tasks.map(x => x.id)), ['T-1']);
+
+    const archAdm = t.api.getArchiveTasks('admin');
+    assert.equal(archAdm.ok, true);
+    assert.deepEqual(Array.from(archAdm.tasks.map(x => x.id)), ['T-2', 'T-3']);
+
+    const archMgr = t.api.getArchiveTasks('mgr');
+    assert.deepEqual(Array.from(archMgr.tasks.map(x => x.id)), ['T-2']);
+
+    const archBob = t.api.getArchiveTasks('bob');
+    assert.deepEqual(Array.from(archBob.tasks.map(x => x.id)), ['T-3']);
+  });
+
+  it('editTask and updateTaskStatus return updated task object', () => {
+    const t = makeEnv([
+      ['T-1', 'Початкова', 'Опис', 'Операційна', 'Нова', 'Sales', '["ann"]', '', 'mgr', '2026-12-20', '', '', '', 'Середній', '', '']
+    ]);
+
+    const ed = t.api.editTask('T-1', { title: 'Оновлена', priority: 'Критичний', deadline: '2026-12-28' }, 'mgr');
+    assert.equal(ed.ok, true);
+    assert.ok(ed.task);
+    assert.equal(ed.task.title, 'Оновлена');
+    assert.equal(ed.task.priority, 'Критичний');
+    assert.equal(ed.task.deadline, '2026-12-28');
+
+    const st = t.api.updateTaskStatus('T-1', 'Очікує', 'ann', '', 'Чекаємо рахунок');
+    assert.equal(st.ok, true);
+    assert.ok(st.task);
+    assert.equal(st.task.status, 'Очікує');
+    assert.match(st.task.waitReason, /Чекаємо рахунок/);
+  });
 });

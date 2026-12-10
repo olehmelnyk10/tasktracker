@@ -1508,7 +1508,11 @@ function _demoAPI(fn, params, onSuccess) {
       case 'loginUser':
         onSuccess({ ok:true, user: DEMO.me }); break;
       case 'getAppData':
-        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
+        var activeDemo = DEMO.tasks.filter(function(t){ return t.status!=='Виконано' && t.status!=='Скасовано'; });
+        onSuccess({ ok:true, tasks: activeDemo, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true }, archiveDeferred: true }); break;
+      case 'getArchiveTasks':
+        var archDemo = DEMO.tasks.filter(function(t){ return t.status==='Виконано' || t.status==='Скасовано'; });
+        onSuccess({ ok:true, tasks: archDemo }); break;
       case 'getRawUsers':
         var rows=[['h','h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];}));
         onSuccess({ rows: rows }); break;
@@ -1741,11 +1745,11 @@ function _demoAPI(fn, params, onSuccess) {
           }
           t.isExec=(t.executors||[]).indexOf(DEMO.me.login)!==-1||_taskCoExecs(t).indexOf(DEMO.me.login)!==-1;
         }
-        onSuccess({ ok:true }); break;
+        onSuccess({ ok:true, task: t || null }); break;
       case 'deleteTask':
         DEMO.tasks = DEMO.tasks.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'updateTaskStatus':
-        var t2=DEMO.tasks.find(function(x){return x.id===p[0];}); if(t2){ t2.status=p[1]; if(p[3]) t2.revComment=p[3]; if(p[1]==='Очікує'&&p[4]) t2.waitReason='['+todayIsoLocal()+'] '+DEMO.me.name+': '+p[4]; else if(p[1]!=='Очікує') t2.waitReason=''; } onSuccess({ ok:true }); break;
+        var t2=DEMO.tasks.find(function(x){return x.id===p[0];}); if(t2){ t2.status=p[1]; if(p[3]) t2.revComment=p[3]; if(p[1]==='Очікує'&&p[4]) t2.waitReason='['+todayIsoLocal()+'] '+DEMO.me.name+': '+p[4]; else if(p[1]!=='Очікує') t2.waitReason=''; } onSuccess({ ok:true, task: t2 || null }); break;
       case 'saveInfoRecord':
         var rec=p[0]||{}; if(rec.id){ var ex=DEMO.info.find(function(x){return x.id===rec.id;}); if(ex) Object.assign(ex,rec); } else { rec.id='I-'+(DEMO.info.length+1); rec.author=DEMO.me.login; DEMO.info.push(rec); } onSuccess({ ok:true }); break;
       case 'deleteInfoRecord':
@@ -1870,6 +1874,7 @@ function _argsToParams(fn, args) {
   var maps = {
     'loginUser':          { login:a[0], password:a[1] },
     'getAppData':         { caller:a[0] },
+    'getArchiveTasks':    { caller:a[0] },
     'getRawUsers':        {},
     'getEmployees':       { caller:a[0] },
     'saveEmployee':       { data:a[0], caller:a[1] },
@@ -2037,6 +2042,8 @@ var revId='', commId='', curDetId='', filesId='', infoFilesId='';
 var detActTab='comments', detActData={history:[],comments:[],hasHistory:false}, detViewSeq=0, detActSeq=0;
 var taskDataReady=false;
 var tasksLoadState='loading';  // 'loading' | 'loaded' | 'error'
+var archiveLoaded=false, archiveLoading=false, archiveError=false, archiveSeq=0, _archiveCbs=[];
+var archLimit=50, _lastArchFilterKey='', _localTaskMutSeq=0, _localTaskMuts=Object.create(null);
 var _statusBusy={}, _taskSaveSeq=0, _taskSavePending=0, _revBusy=false;
 var sessionSeq=0;  // зростає при виході: відповіді старих запитів ігноруються
 var selInfoFile=null, selectedTaskFiles=[], uploadingTaskFiles=false, activeTaskBatch=null;
@@ -2234,6 +2241,7 @@ function logout() {
   try { sessionStorage.removeItem('tt_tab'); } catch(_) {}
   me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; _statsEmployees=[]; statOpen={}; statShown=[]; taskDataReady=false;
   tasksLoadState='loading';
+  archiveLoaded=false; archiveLoading=false; archiveError=false; archiveSeq++; _archiveCbs=[]; archLimit=50; _lastArchFilterKey=''; _localTaskMutSeq=0; _localTaskMuts=Object.create(null);
   _statusBusy={}; _taskSavePending=0; _taskSaveSeq++; _revBusy=false;
   barOff();
   if (activeTaskBatch) { activeTaskBatch.stopped=true; activeTaskBatch=null; }
@@ -2472,7 +2480,10 @@ function goTab(t) {
   if (t==='exec')    renderExec();
   if (t==='mine')    renderMine();
   if (t==='all')     renderAll();
-  if (t==='archive') renderArch();
+  if (t==='archive') {
+    if (!archiveLoaded) loadArchiveTasks();
+    renderArch();
+  }
   if (t==='stats')   loadStats();
   if (t==='workload'){ loadWorkload(); loadPlanSlots(); }
   if (t==='info')    renderInfo();
@@ -2488,6 +2499,7 @@ function startAutoRefresh() {
   if (autoT) clearInterval(autoT);
   autoT = setInterval(function() {
     var seq=sessionSeq;
+    var startMutSeq=_localTaskMutSeq;
     google.script.run
       .withSuccessHandler(function(r) {
         if (seq!==sessionSeq || !me) return;
@@ -2498,7 +2510,11 @@ function startAutoRefresh() {
           }
           return;
         }
-        allTasks = r.tasks||[];
+        var deferred = r.archiveDeferred === true;
+        allTasks = Array.isArray(r.tasks) ? r.tasks.slice() : [];
+        _applyPendingTaskMuts(startMutSeq);
+        archiveLoaded = !deferred;
+        archiveError = false;
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
         if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
@@ -2513,6 +2529,9 @@ function startAutoRefresh() {
         }
         buildViews(); updateBadges();
         taskDataReady=true;
+        if (deferred && _isViewingArchiveScope()) {
+          loadArchiveTasks(true);
+        }
         syncTaskLinkFromUrl();
       })
       .withFailureHandler(function(){})
@@ -2523,8 +2542,114 @@ function startAutoRefresh() {
 // ══════════════════════════════════════════
 //  ДАНІ
 // ══════════════════════════════════════════
+function _isArchivedTask(t) {
+  return Boolean(t && (t.status === 'Виконано' || t.status === 'Скасовано'));
+}
+function _recordTaskMut(task) {
+  if (!task || !task.id) return;
+  _localTaskMuts[task.id] = { seq: ++_localTaskMutSeq, deleted: false, task: task };
+}
+function _recordTaskDelete(tid) {
+  if (!tid) return;
+  _localTaskMuts[tid] = { seq: ++_localTaskMutSeq, deleted: true, task: null };
+}
+function _upsertTaskInArray(task) {
+  if (!task || !task.id) return;
+  var idx = -1;
+  for (var i = 0; i < allTasks.length; i++) {
+    if (allTasks[i].id === task.id) { idx = i; break; }
+  }
+  if (idx !== -1) allTasks[idx] = task;
+  else allTasks.push(task);
+}
+function _upsertTaskLocal(task) {
+  if (!task || !task.id) return;
+  _upsertTaskInArray(task);
+  _recordTaskMut(task);
+}
+function _applyPendingTaskMuts(sinceSeq) {
+  var ids = Object.keys(_localTaskMuts);
+  for (var i = 0; i < ids.length; i++) {
+    var mut = _localTaskMuts[ids[i]];
+    if (!mut || mut.seq <= sinceSeq) continue;
+    if (mut.deleted) {
+      allTasks = allTasks.filter(function(t){ return !t || t.id !== ids[i]; });
+    } else if (mut.task) {
+      _upsertTaskInArray(mut.task);
+    }
+  }
+}
+function _isViewingArchiveScope() {
+  var arTab = document.getElementById('tab-archive');
+  var exTab = document.getElementById('tab-exec');
+  return Boolean(
+    (arTab && arTab.style.display !== 'none') ||
+    (exTab && exTab.style.display !== 'none' && execF === 'Виконано')
+  );
+}
+function loadArchiveTasks(force, cb) {
+  if (typeof cb === 'function') _archiveCbs.push(cb);
+  if (!me) { _archiveCbs = []; return; }
+  if (archiveLoaded && !force) {
+    var readyCbs = _archiveCbs.slice(); _archiveCbs = [];
+    readyCbs.forEach(function(fn){ try { fn(); } catch(_) {} });
+    return;
+  }
+  if (archiveLoading && !force) return;
+  var seq = sessionSeq;
+  var aSeq = ++archiveSeq;
+  var startMutSeq = _localTaskMutSeq;
+  archiveLoading = true;
+  archiveError = false;
+  renderArch();
+  if (execF === 'Виконано') renderExec();
+  barOn();
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (seq !== sessionSeq || aSeq !== archiveSeq || !me) return;
+      archiveLoading = false;
+      barOff();
+      if (!r || !r.ok) {
+        archiveError = true;
+        renderArch();
+        if (execF === 'Виконано') renderExec();
+        toast((r && r.err) || 'Помилка завантаження архіву', 'err');
+        var errCbs = _archiveCbs.slice(); _archiveCbs = [];
+        errCbs.forEach(function(fn){ try { fn(false); } catch(_) {} });
+        return;
+      }
+      var archList = Array.isArray(r.tasks) ? r.tasks : [];
+      var archById = Object.create(null);
+      archList.forEach(function(t){ if (t && t.id) archById[t.id] = true; });
+      // Замінюємо застарілі локальні активні копії свіжішими архівними з сервера,
+      // а локальні зміни після старту запиту (завершення, редагування, перевідкриття, видалення) застосовуємо поверх.
+      var nextTasks = allTasks.filter(function(t){ return !_isArchivedTask(t) && !(t && t.id && archById[t.id]); });
+      archList.forEach(function(t){ if (t && t.id) nextTasks.push(t); });
+      allTasks = nextTasks;
+      _applyPendingTaskMuts(startMutSeq);
+      archiveLoaded = true;
+      archiveError = false;
+      buildViews(); updateBadges();
+      var doneCbs = _archiveCbs.slice(); _archiveCbs = [];
+      doneCbs.forEach(function(fn){ try { fn(true); } catch(_) {} });
+    })
+    .withFailureHandler(function() {
+      if (seq !== sessionSeq || aSeq !== archiveSeq || !me) return;
+      archiveLoading = false;
+      archiveError = true;
+      barOff();
+      renderArch();
+      if (execF === 'Виконано') renderExec();
+      toast("Помилка з'єднання при завантаженні архіву", 'err');
+      var failCbs = _archiveCbs.slice(); _archiveCbs = [];
+      failCbs.forEach(function(fn){ try { fn(false); } catch(_) {} });
+    })
+    .getArchiveTasks(me.login);
+}
+
 function refresh() {
   var seq=sessionSeq;
+  var startMutSeq=_localTaskMutSeq;
   // Якщо даних ще нема — показуємо спінер у списках
   if (!taskDataReady) { tasksLoadState='loading'; buildViews(); }
   barOn();
@@ -2541,7 +2666,11 @@ function refresh() {
         if (!taskDataReady) { tasksLoadState='error'; buildViews(); }
         toast((r&&r.err)||'Помилка завантаження','err'); return;
       }
-      allTasks = r.tasks||[];
+      var deferred = r.archiveDeferred === true;
+      allTasks = Array.isArray(r.tasks) ? r.tasks.slice() : [];
+      _applyPendingTaskMuts(startMutSeq);
+      archiveLoaded = !deferred;
+      archiveError = false;
       tasksLoadState='loaded';
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
       if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
@@ -2556,6 +2685,9 @@ function refresh() {
       }
       buildViews(); updateBadges();
       taskDataReady=true;
+      if (deferred && _isViewingArchiveScope()) {
+        loadArchiveTasks(true);
+      }
       syncTaskLinkFromUrl();
       var detModalEl=document.getElementById('mDet');
       if (curDetId && detModalEl && detModalEl.style.display!=='none') {
@@ -2659,6 +2791,9 @@ function setEF(s) {
   document.querySelectorAll('.fch').forEach(function(c){ c.classList.remove('on'); });
   var imap = {'':'fc-a','Нова':'fc-n','В роботі':'fc-w','Очікує':'fc-p','На перевірці':'fc-r','На доопрацювання':'fc-f','Виконано':'fc-d'};
   var ci = document.getElementById(imap[s]||'fc-a'); if (ci) ci.classList.add('on');
+  if (s === 'Виконано' && !archiveLoaded) {
+    loadArchiveTasks();
+  }
   renderExec();
 }
 
@@ -2785,6 +2920,15 @@ function renderExec() {
   var dl=(document.getElementById('exDL')?document.getElementById('exDL').value:'');
   var pr=(document.getElementById('exPR')?document.getElementById('exPR').value:'');
   if (renderTaskLoadState(list, empty)) return;
+  if (execF === 'Виконано' && !archiveLoaded) {
+    empty.style.display='none';
+    if (archiveError) {
+      list.innerHTML='<div class="task-load-error"><span>Не вдалося завантажити виконані задачі</span><button type="button" class="btn bg bsm" onclick="loadArchiveTasks(true)">Спробувати ще раз</button></div>';
+    } else {
+      list.innerHTML='<div class="task-loading" role="status" aria-live="polite"><span class="task-spinner" aria-hidden="true"></span>Завантажуємо виконані задачі...</div>';
+    }
+    return;
+  }
   // Показуємо ВСІ задачі де я виконавець — включно виконані/архівні
   var tasks=execTasks.filter(function(t) {
     return _execTaskMatches(t, { status: execF, deadline: dl, priority: pr, query: q });
@@ -2870,6 +3014,20 @@ function renderArch() {
   var fs=document.getElementById('arFS')?document.getElementById('arFS').value:'';
   var q=_taskSearchValue('ar');
   if (renderTaskLoadState(list, empty)) return;
+  if (!archiveLoaded) {
+    empty.style.display='none';
+    if (archiveError) {
+      list.innerHTML='<div class="task-load-error"><span>Не вдалося завантажити архів</span><button type="button" class="btn bg bsm" onclick="loadArchiveTasks(true)">Спробувати ще раз</button></div>';
+    } else {
+      list.innerHTML='<div class="task-loading" role="status" aria-live="polite"><span class="task-spinner" aria-hidden="true"></span>Завантажуємо архів...</div>';
+    }
+    return;
+  }
+  var filterKey = fs + '|' + q;
+  if (filterKey !== _lastArchFilterKey) {
+    _lastArchFilterKey = filterKey;
+    archLimit = 50;
+  }
   var tasks=allTasks.filter(function(t) {
     if (t.title==='title' || t.id==='id') return false; // службові рядки
     if (!['Виконано','Скасовано'].includes(t.status)) return false;
@@ -2880,8 +3038,21 @@ function renderArch() {
   }).slice().reverse();
   if (!tasks.length) { showEmptyTasks('ar', Boolean(q || fs)); return; }
   empty.style.display='none';
+  var visible = tasks.slice(0, archLimit);
   var frag=document.createDocumentFragment();
-  tasks.forEach(function(t,i){ frag.appendChild(mkAllCard(t,i)); });
+  visible.forEach(function(t,i){ frag.appendChild(mkAllCard(t,i)); });
+  if (tasks.length > visible.length) {
+    var rem = tasks.length - visible.length;
+    var moreWrap = document.createElement('div');
+    moreWrap.style.cssText = 'display:flex;justify-content:center;padding:12px 0 4px;';
+    var moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn bg';
+    moreBtn.textContent = 'Показати ще (залишилось ' + rem + ')';
+    moreBtn.onclick = function() { archLimit += 50; renderArch(); };
+    moreWrap.appendChild(moreBtn);
+    frag.appendChild(moreWrap);
+  }
   list.innerHTML=''; list.appendChild(frag);
 }
 
@@ -2899,7 +3070,7 @@ function _waitReasonBlock(reason, maxLen) {
 function mkCard(t, idx, mode) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
-  div.style.animationDelay=(idx*0.04)+'s';
+  div.style.animationDelay=(Math.min(idx,12)*0.03)+'s';
   var isOv=isDeadlineOverdue(t.deadline, t.status);
   var ml=me.login.toLowerCase().trim();
   var isEx=t.executors.indexOf(ml)!==-1||_taskCoExecs(t).indexOf(ml)!==-1||t.isExec;
@@ -3009,7 +3180,7 @@ function mkMineCard(t, idx) {
 function mkAllCard(t, idx) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
-  div.style.animationDelay=(idx*0.02)+'s';
+  div.style.animationDelay=(Math.min(idx,12)*0.02)+'s';
   var isOv=isDeadlineOverdue(t.deadline, t.status);
   var isMgr=RMGR.includes(me.role);
 
@@ -3330,6 +3501,11 @@ function openTaskFromUrl() {
   // Зіпсований або порожній ID — теж невалідне посилання, а не «немає посилання»
   var task=tid ? allTasks.find(function(item){return item.id===tid;}) : null;
   if (!task) {
+    if (tid && !archiveLoaded && !archiveLoading && !archiveError) {
+      loadArchiveTasks(false, function(){ openTaskFromUrl(); });
+      return;
+    }
+    if (tid && archiveLoading) return;
     if (modal && modal.style.display!=='none') closeM('mDet');
     toast('Задачу за посиланням не знайдено або вона вам недоступна','err');
     updateTaskUrl('', true);
@@ -3386,13 +3562,23 @@ function qs(tid, ns) {
   if (_statusBusy[tid]) return;  // захист від подвійного кліку
   _statusBusy[tid]=true;
   barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){ allTasks[i].status=ns; if (ns!=='Очікує') allTasks[i].waitReason=''; } }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){ allTasks[i].status=ns; if (ns!=='Очікує') allTasks[i].waitReason=''; _recordTaskMut(allTasks[i]); } }
   buildViews(); updateBadges();
   google.script.run
     .withSuccessHandler(function(r){
       barOff(); delete _statusBusy[tid];
-      if (!r.ok) { toast(r.err||'Помилка','err'); refresh(); }
-      else { toast(h(SLAB[ns]||ns),'ok'); refresh(); }
+      if (!r || !r.ok) { toast((r && r.err)||'Помилка','err'); refresh(); }
+      else {
+        toast(h(SLAB[ns]||ns),'ok');
+        if (r.task && r.task.id) {
+          _upsertTaskLocal(r.task);
+          buildViews(); updateBadges();
+          var detModalEl=document.getElementById('mDet');
+          if (curDetId===r.task.id && detModalEl && detModalEl.style.display!=='none') openDet(curDetId, true, detActTab);
+        } else {
+          refresh();
+        }
+      }
     })
     .withFailureHandler(function(){ barOff(); delete _statusBusy[tid]; toast("Помилка з'єднання",'err'); refresh(); })
     .updateTaskStatus(tid, ns, me.login, '', '');
@@ -3408,6 +3594,7 @@ function confirmDeleteTask(tid, title) {
       if (r.ok) {
         // Видаляємо локально
         allTasks = allTasks.filter(function(t){ return t.id !== tid; });
+        _recordTaskDelete(tid);
         buildViews(); updateBadges();
         toast('Задачу видалено','ok');
       } else {
@@ -3425,10 +3612,17 @@ function submitRev() {
   if (!cm) { toast('Введіть коментар','err'); return; }
   _revBusy=true;
   closeM('mRev'); barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===rvId2){allTasks[i].status='На доопрацювання';allTasks[i].revComment=cm;allTasks[i].waitReason='';} }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===rvId2){allTasks[i].status='На доопрацювання';allTasks[i].revComment=cm;allTasks[i].waitReason=''; _recordTaskMut(allTasks[i]);} }
   buildViews(); updateBadges();
   google.script.run
-    .withSuccessHandler(function(r){ _revBusy=false; barOff(); if(!r.ok){toast(r.err||'Помилка','err');refresh();}else toast('Повернуто на доопрацювання','ok'); })
+    .withSuccessHandler(function(r){
+      _revBusy=false; barOff();
+      if (!r || !r.ok) { toast((r && r.err)||'Помилка','err'); refresh(); }
+      else {
+        toast('Повернуто на доопрацювання','ok');
+        if (r.task && r.task.id) { _upsertTaskLocal(r.task); buildViews(); updateBadges(); }
+      }
+    })
     .withFailureHandler(function(){ _revBusy=false; barOff(); refresh(); })
     .updateTaskStatus(rvId2,'На доопрацювання',me.login,cm,'');
 }
@@ -3455,10 +3649,18 @@ function submitWait() {
   var reason=(wtPreset && wtPreset!=='Інше') ? (cm ? wtPreset+': '+cm : wtPreset) : cm;
   _statusBusy[tid]=true;
   closeM('mWait'); barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){allTasks[i].status='Очікує';allTasks[i].waitReason=reason;} }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){allTasks[i].status='Очікує';allTasks[i].waitReason=reason; _recordTaskMut(allTasks[i]);} }
   buildViews(); updateBadges();
   google.script.run
-    .withSuccessHandler(function(r){ delete _statusBusy[tid]; barOff(); if(!r.ok){toast(r.err||'Помилка','err');refresh();}else{toast('Переведено в очікування','ok');refresh();} })
+    .withSuccessHandler(function(r){
+      delete _statusBusy[tid]; barOff();
+      if (!r || !r.ok) { toast((r && r.err)||'Помилка','err'); refresh(); }
+      else {
+        toast('Переведено в очікування','ok');
+        if (r.task && r.task.id) { _upsertTaskLocal(r.task); buildViews(); updateBadges(); }
+        else { refresh(); }
+      }
+    })
     .withFailureHandler(function(){ delete _statusBusy[tid]; barOff(); toast("Помилка з'єднання",'err'); refresh(); })
     .updateTaskStatus(tid,'Очікує',me.login,'',reason);
 }
@@ -4180,7 +4382,7 @@ function submitTask() {
   }
   if (mCl) mCl.disabled=true;
   barOn();
-  function done(ok, err, createdTask) {
+  function done(ok, err, savedTask) {
     if (_taskSavePending !== token) return;  // це відповідь попередньої сесії/запиту
     _taskSavePending = 0;
     if (sb) { sb.disabled=false; sb.textContent=origBtnText; }
@@ -4189,11 +4391,13 @@ function submitTask() {
     if (ok) {
       closeM('mTask');
       toast(isEdit?'Збережено':'Задачу створено','ok');
-      if (!isEdit && createdTask && createdTask.id) {
-        if (!allTasks.some(function(x){ return x.id === createdTask.id; })) allTasks.push(createdTask);
+      if (savedTask && savedTask.id) {
+        _upsertTaskLocal(savedTask);
         tasksLoadState='loaded';
         taskDataReady=true;
         buildViews(); updateBadges();
+        var detModalEl=document.getElementById('mDet');
+        if (curDetId===savedTask.id && detModalEl && detModalEl.style.display!=='none') openDet(curDetId, true, detActTab);
       } else {
         refresh();
       }
@@ -4203,7 +4407,7 @@ function submitTask() {
   }
   if (isEdit) {
     data.status=document.getElementById('fSt').value;
-    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err); }).withFailureHandler(function(){ done(false,'Помилка'); }).editTask(editTId,data,me.login);
+    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err, r && r.task); }).withFailureHandler(function(){ done(false,'Помилка'); }).editTask(editTId,data,me.login);
   } else {
     google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err, r && r.task); }).withFailureHandler(function(){ done(false,'Помилка'); }).createTask(data,me.login);
   }

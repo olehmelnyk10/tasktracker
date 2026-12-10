@@ -3143,15 +3143,47 @@ function _flushCommitted() {
   }
 }
 
-function _ensureEmployeesSchema(sheet) {
+const EMP_CACHE_KEY_PUB = "emp_dir_v1_pub";
+const EMP_CACHE_KEY_HR  = "emp_dir_v1_hr";
+const EMP_CACHE_GEN_PROP = "emp_dir_cache_gen";
+const EMP_CACHE_TTL_SEC = 120;
+
+function _empCacheGen() {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty(EMP_CACHE_GEN_PROP) || "0");
+  } catch(_) { return "0"; }
+}
+
+function _empCacheKey(canSeePrivate, gen) {
+  return (canSeePrivate ? EMP_CACHE_KEY_HR : EMP_CACHE_KEY_PUB) + "_" + gen;
+}
+
+function _invalidateEmployeesCache() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const prevGen = String(props.getProperty(EMP_CACHE_GEN_PROP) || "0");
+    const nextGen = String((parseInt(prevGen, 10) || 0) + 1);
+    props.setProperty(EMP_CACHE_GEN_PROP, nextGen);
+    const cache = CacheService.getScriptCache();
+    cache.remove(_empCacheKey(false, prevGen));
+    cache.remove(_empCacheKey(true, prevGen));
+  } catch(_) {}
+}
+
+function _ensureEmployeesSchema(sheet, preloadedRows) {
   if (!sheet) throw new Error("Аркуш «Employees» не знайдено");
-  if (sheet.getLastRow() === 0) {
+  if (!preloadedRows && sheet.getLastRow() === 0) {
     sheet.appendRow(EMPLOYEES_HEADERS.slice());
-    return;
+    return [EMPLOYEES_HEADERS.slice()];
   }
-  const vals = sheet.getDataRange().getValues();
-  const row1 = sheet.getRange(1, 1, 1, Math.max(EMPLOYEES_HEADERS.length, (vals[0] || []).length)).getValues()[0];
-  const allBlank = row1.every(v => String(v === null || v === undefined ? "" : v).trim() === "");
+  const vals = preloadedRows || sheet.getDataRange().getValues();
+  if (!vals.length) {
+    sheet.appendRow(EMPLOYEES_HEADERS.slice());
+    return [EMPLOYEES_HEADERS.slice()];
+  }
+  const row1 = vals[0] || [];
+  const allBlank = EMPLOYEES_HEADERS.every((_, i) => String(row1[i] === null || row1[i] === undefined ? "" : row1[i]).trim() === "") &&
+    row1.every(v => String(v === null || v === undefined ? "" : v).trim() === "");
   if (allBlank) {
     // Як і в _ensureHeaderCell: перед записом заголовків переконуємось, що у рядку 1 немає формул.
     for (let c = 1; c <= EMPLOYEES_HEADERS.length; c++) {
@@ -3162,7 +3194,8 @@ function _ensureEmployeesSchema(sheet) {
       }
     }
     sheet.getRange(1, 1, 1, EMPLOYEES_HEADERS.length).setValues([EMPLOYEES_HEADERS.slice()]);
-    return;
+    vals[0] = EMPLOYEES_HEADERS.slice();
+    return vals;
   }
   for (let i = 0; i < EMPLOYEES_HEADERS.length; i++) {
     const actual = String(row1[i] === null || row1[i] === undefined ? "" : row1[i]).trim();
@@ -3171,6 +3204,7 @@ function _ensureEmployeesSchema(sheet) {
         ": очікувалось «" + EMPLOYEES_HEADERS[i] + "», знайдено «" + actual + "»");
     }
   }
+  return vals;
 }
 
 function _empUid() {
@@ -3219,6 +3253,17 @@ function _empSheet(hasLock) {
   return s;
 }
 
+function _empSheetWithRows(hasLock) {
+  let s = sh("Employees");
+  if (!s || s.getLastRow() === 0) {
+    s = _empSheet(hasLock);
+    return { sheet: s, rows: s.getDataRange().getValues() };
+  }
+  const rows = s.getDataRange().getValues();
+  _ensureEmployeesSchema(s, rows);
+  return { sheet: s, rows: rows };
+}
+
 function getEmployees(callerLogin) {
   try {
     const caller = getUser(callerLogin);
@@ -3226,7 +3271,19 @@ function getEmployees(callerLogin) {
     if (!caller.active) return { ok: false, err: "Акаунт деактивовано" };
     const canSeePrivate = hasHrAccess(caller);
 
-    const rows = _empSheet().getDataRange().getValues();
+    const genBefore = _empCacheGen();
+    const cacheKey = _empCacheKey(canSeePrivate, genBefore);
+    try {
+      const cachedRaw = CacheService.getScriptCache().get(cacheKey);
+      if (cachedRaw) {
+        const cachedItems = JSON.parse(cachedRaw);
+        if (Array.isArray(cachedItems)) {
+          return { ok: true, items: cachedItems, canEdit: canSeePrivate };
+        }
+      }
+    } catch(_) {}
+
+    const rows = _empSheetWithRows(false).rows;
     const raw = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -3283,6 +3340,15 @@ function getEmployees(callerLogin) {
     });
 
     items.sort((a, b) => a.fullName.localeCompare(b.fullName, "uk"));
+    try {
+      // Публікуємо лише у покоління, з якого читали, і лише якщо мутація ще не просунула лічильник.
+      if (_empCacheGen() === genBefore) {
+        const json = JSON.stringify(items);
+        if (json.length <= 95000) {
+          CacheService.getScriptCache().put(cacheKey, json, EMP_CACHE_TTL_SEC);
+        }
+      }
+    } catch(_) {}
     return { ok: true, items, canEdit: canSeePrivate };
   } catch(e) { return { ok: false, err: e.message }; }
 }
@@ -3412,6 +3478,7 @@ function saveEmployee(data, callerLogin) {
   } catch(e) { return { ok: false, err: e.message }; }
   finally {
     if (locked) {
+      _invalidateEmployeesCache();
       try { lock.releaseLock(); } catch(_) {}
     }
   }
@@ -3610,6 +3677,7 @@ function deleteEmployee(id, reassignMode, reassignToId, newManager, callerLogin)
   }
   finally {
     if (locked) {
+      _invalidateEmployeesCache();
       try { lock.releaseLock(); } catch(_) {}
     }
   }
@@ -3829,6 +3897,7 @@ function seedEmployeesFromUsers() {
   }
   finally {
     if (locked) {
+      _invalidateEmployeesCache();
       try { lock.releaseLock(); } catch(_) {}
     }
   }

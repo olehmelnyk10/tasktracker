@@ -2202,7 +2202,7 @@ function doLogin() {
   _callAPI('loginUser', [lg, ps],
     function(r) {
       barOff(); bt.disabled=false; bt.textContent='Увійти в систему';
-      if (r.ok) { try { sessionStorage.removeItem('tt_tab'); } catch(_) {} me=r.user; _saveSession(me); activateApp(); }
+      if (r.ok) { try { sessionStorage.removeItem('tt_tab'); sessionStorage.removeItem('tt_emp_cache_v1'); } catch(_) {} me=r.user; _saveSession(me); activateApp(); }
       else { er.textContent=r.err||'Помилка входу'; er.style.display='block'; }
     },
     function() {
@@ -2238,7 +2238,7 @@ function logout() {
   sessionStorage.removeItem('ttv5');
   try { localStorage.removeItem('ttv5'); } catch(_) {}
   try { sessionStorage.removeItem('tt_users'); } catch(_) {}
-  try { sessionStorage.removeItem('tt_tab'); } catch(_) {}
+  try { sessionStorage.removeItem('tt_tab'); sessionStorage.removeItem('tt_emp_cache_v1'); } catch(_) {}
   me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; _statsEmployees=[]; statOpen={}; statShown=[]; taskDataReady=false;
   tasksLoadState='loading';
   archiveLoaded=false; archiveLoading=false; archiveError=false; archiveSeq++; _archiveCbs=[]; archLimit=50; _lastArchFilterKey=''; _localTaskMutSeq=0; _localTaskMuts=Object.create(null);
@@ -5535,7 +5535,7 @@ function _safePhotoUrl(url) {
 function _empAvatarHtml(emp, px, fs) {
   var safe = _safePhotoUrl(emp && emp.photoUrl);
   var img = safe
-    ? '<img src="' + h(safe) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.remove()">'
+    ? '<img src="' + h(safe) + '" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.remove()">'
     : '';
   return '<span class="emp-av" style="width:' + px + 'px;height:' + px + 'px;font-size:' + fs + 'px;position:relative;overflow:hidden;">' +
     h(_empInitials(emp && emp.fullName)) + img + '</span>';
@@ -5591,26 +5591,71 @@ function rebuildEmpCityFilter() {
   sel.value = keep ? prev : '';
 }
 
+function _sortEmployeesList(items) {
+  return (items || [])
+    .filter(function(e) { return e && e.id; })
+    .sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
+}
+
+function _readEmpSessionCache() {
+  if (!me || !me.login) return null;
+  try {
+    var raw = sessionStorage.getItem('tt_emp_cache_v1');
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    if (String(parsed.login || '').toLowerCase() !== String(me.login).toLowerCase()) return null;
+    if (Boolean(parsed.canEdit) !== canEditEmployees()) return null;
+    return parsed.items;
+  } catch(_) { return null; }
+}
+
+function _writeEmpSessionCache(items) {
+  if (!me || !me.login) return;
+  try {
+    sessionStorage.setItem('tt_emp_cache_v1', JSON.stringify({
+      login: String(me.login).toLowerCase(),
+      canEdit: canEditEmployees(),
+      items: items
+    }));
+  } catch(_) {}
+}
+
 function loadEmployees(force, onDone) {
   if (!me) return;
   if (employeesLoaded && !force) { renderEmployees(); if (onDone) onDone(); return; }
   var seq = sessionSeq, reqSeq = ++empLoadSeq;
   var loadingEl = document.getElementById('empLoading');
   var cardEl = document.getElementById('empTableCard');
-  if (loadingEl) loadingEl.style.display = '';
-  if (cardEl) cardEl.style.display = 'none';
+  var hydratedFromCache = false;
+  if (!employeesLoaded && !force) {
+    var cached = _readEmpSessionCache();
+    if (cached && cached.length) {
+      employeesList = _sortEmployeesList(cached);
+      hydratedFromCache = true;
+      if (loadingEl) loadingEl.style.display = 'none';
+      rebuildEmpCityFilter();
+      rebuildEmpPosList();
+      renderEmployees();
+    }
+  }
+  if (!hydratedFromCache) {
+    if (loadingEl) loadingEl.style.display = '';
+    if (cardEl) cardEl.style.display = 'none';
+  }
   google.script.run
     .withSuccessHandler(function(r) {
       if (seq !== sessionSeq || reqSeq !== empLoadSeq) return;
       if (!r || !r.ok) {
         if (loadingEl) loadingEl.style.display = 'none';
-        if (employeesLoaded) renderEmployees();
+        if (employeesLoaded || hydratedFromCache) renderEmployees();
         toast((r && r.err) || 'Не вдалося завантажити довідник', 'err');
         if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) logout();
         return;
       }
-      employeesList = (r.items || []).filter(function(e) { return e && e.id; });
+      employeesList = _sortEmployeesList(r.items || []);
       employeesLoaded = true;
+      _writeEmpSessionCache(employeesList);
       if (loadingEl) loadingEl.style.display = 'none';
       rebuildEmpCityFilter();
       rebuildEmpPosList();
@@ -5620,7 +5665,7 @@ function loadEmployees(force, onDone) {
     .withFailureHandler(function(e) {
       if (seq !== sessionSeq || reqSeq !== empLoadSeq) return;
       if (loadingEl) loadingEl.style.display = 'none';
-      if (employeesLoaded) renderEmployees();
+      if (employeesLoaded || hydratedFromCache) renderEmployees();
       toast((e && e.message) || 'Помилка завантаження', 'err');
     })
     .getEmployees(me.login);
@@ -5644,9 +5689,8 @@ function renderEmployees() {
   var hasFilter = Boolean(q || dept || city);
 
   var rows = employeesList.filter(function(e) { return _empMatches(e, q, dept, city); });
-  rows.sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
 
-  if (cntEl) cntEl.textContent = employeesLoaded ? ('Показано ' + rows.length + ' із ' + employeesList.length) : '';
+  if (cntEl) cntEl.textContent = (employeesLoaded || employeesList.length) ? ('Показано ' + rows.length + ' із ' + employeesList.length) : '';
 
   if (!rows.length) {
     listEl.innerHTML = '';

@@ -42,8 +42,13 @@ function doGet(e) {
   } catch(err) { return _err("doGet: " + err.message); }
 }
 
+// Set per request: an API caller with its own notifications (e.g. the COO bot)
+// passes p.silent = true so task changes do not send Telegram/email notices.
+var _SILENT = false;
+
 // ─── РОУТЕР ──────────────────────────────────────────────────
 function _route(fn, p) {
+  _SILENT = Boolean(p && p.silent === true);
   switch (fn) {
     case "loginUser":          return _ok(loginUser(p.login, p.password));
     case "getAppData":         return _ok(getAppData(p.caller));
@@ -520,7 +525,8 @@ function getAppData(callerLogin) {
 }
 
 function getRawUsers() {
-  try { return sh("Users").getDataRange().getValues(); } catch(_) { return []; }
+  // The password column (index 4) is never sent to clients.
+  try { return sh("Users").getDataRange().getValues().map((r, i) => { if (i === 0) return r; const c = r.slice(); c[4] = ""; return c; }); } catch(_) { return []; }
 }
 
 // ─── ЗАДАЧІ ──────────────────────────────────────
@@ -2551,7 +2557,7 @@ function _tgAnswerCb(id) {
 
 // ─── СПОВІЩЕННЯ ──────────────────────────────────
 function _notifyOne(login, subject, body, type) {
-  if (!login) return;
+  if (_SILENT || !login) return;
   const cl = String(login).toLowerCase().trim();
   if (type) {
     const prefs = getNotifPrefs(cl);
@@ -2603,6 +2609,7 @@ function _getUserEmail(u) {
 }
 
 function _notifyMany(logins, subject, body, type) {
+  if (_SILENT) return;
   if (!Array.isArray(logins)) logins = [logins];
   let recipients = [...new Set(logins.map(l => String(l || "").toLowerCase().trim()).filter(Boolean))];
   if (type) {

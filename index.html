@@ -1486,7 +1486,7 @@ function _demoAPI(fn, params, onSuccess) {
       case 'getAppData':
         onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
       case 'getRawUsers':
-        var rows=[['h','h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];}));
+        var rows=[['h','h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'','','',u.email,u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];}));
         onSuccess({ rows: rows }); break;
       case 'getAnalytics':
         var dDept=p[1]||'', dEmp=(p[3]||'').toLowerCase().trim(), dFrom=p[4]||'', dTo=p[5]||'';
@@ -5014,7 +5014,7 @@ function renderUsers() {
 }
 function openUserForm() {
   editUId=null; document.getElementById('mUT').textContent='Новий співробітник';
-  ['uNm','uLg','uPs'].forEach(function(id){document.getElementById(id).value='';});
+  ['uNm','uLg','uPs'].forEach(function(id){document.getElementById(id).value='';}); document.getElementById('uPs').placeholder='';
   document.getElementById('uRl').value='Співробітник'; document.getElementById('uDp').value='';
   var hrEl=document.getElementById('uHr'); if(hrEl) hrEl.checked=false;
   syncHrRoleState();
@@ -5023,7 +5023,7 @@ function openUserForm() {
 function openUserEdit(lg,nm,dp,rl,ps,em,hrAccess) {
   editUId=lg; document.getElementById('mUT').textContent='Редагувати';
   document.getElementById('uNm').value=nm; document.getElementById('uLg').value=lg;
-  document.getElementById('uPs').value=ps; document.getElementById('uRl').value=rl;
+  var psEl=document.getElementById('uPs'); psEl.value=''; psEl.placeholder='Залиште порожнім, щоб не змінювати'; document.getElementById('uRl').value=rl;
   document.getElementById('uDp').value=dp; document.getElementById('uEL').value=lg;
   var emEl=document.getElementById('uEm'); if(emEl) emEl.value=em||'';
   var hrEl=document.getElementById('uHr'); if(hrEl) hrEl.checked=!!hrAccess;

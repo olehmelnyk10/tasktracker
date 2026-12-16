@@ -413,4 +413,41 @@ describe('HRM phase 5: rights isolation matrix', () => {
     }
     assert.equal(t.api.getInfoRecords('', 'hr').records.some(r => r.status === 'Чернетка'), true);
   });
+
+  it('newcomer (self) sees only own tasks without HR result; Дирекція cannot overwrite interview feedback unless involved; updateHrOnboarding & brief sync work', () => {
+    const t = sandbox();
+    t.run(`sh("Users").appendRow(["dir", "Директор", "Керівництво", "Дирекція", "x", "", "", "dir@x", "", "", ""])`);
+    const { vacancyId, req } = openVacancy(t);
+    const A = addCandidate(t, vacancyId, '+380671112233', 'Петро Новачок');
+    move(t, A.applicationId, 'screening');
+    // Дирекція sees candidate masked for oversight, but cannot write interview feedback unless customer/interviewer
+    assert.equal(t.api.getHrmCandidate(A.id, 'dir').ok, true);
+    assert.equal(t.api.saveInterviewFeedback(A.applicationId, { managerScore: 5, managerFeedback: 'хак' }, 'dir').ok, false);
+    // HR updates vacancy brief & city (synced to linked request) and history is returned
+    assert.equal(t.api.updateHrVacancy(vacancyId, { city: 'Луцьк', reason: 'Заміна', duties: 'Облік', requirements: 'Досвід 2р' }, 'hr').ok, true);
+    const vd = t.api.getHrmVacancy(vacancyId, 'hr');
+    assert.equal(vd.vacancy.city, 'Луцьк');
+    assert.equal(vd.request.reason, 'Заміна');
+    assert.equal(vd.request.duties, 'Облік');
+    assert.equal(vd.request.requirements, 'Досвід 2р');
+    assert.ok(Array.isArray(vd.history) && vd.history.length >= 2);
+    // Non-city facility group ("Інші заклади" on FAC-0001) does not pollute city
+    const mReq = t.api.saveHrRequest({ type: 'mass', facilityId: 'FAC-0001', position: 'Кухар', slots: 1 }, 'mgr');
+    assert.equal(t.api.getHrmRequest(mReq.id, 'hr').request.city, '');
+    // Onboarding: HR binds newcomer account (ann) and updates checkpointDate; newcomer sees only own tasks
+    move(t, A.applicationId, 'interview');
+    move(t, A.applicationId, 'offer');
+    const off = move(t, A.applicationId, 'offer_accepted', { plannedStartDate: '2026-02-01' });
+    assert.equal(t.api.updateHrOnboarding(off.onboardingId, { employeeLogin: 'ann' }, 'mgr').ok, false, 'only HR binds newcomer account');
+    assert.equal(t.api.updateHrOnboarding(off.onboardingId, { mentorLogin: 'bob', employeeLogin: 'ann', checkpointDate: '2026-03-05' }, 'hr').ok, true);
+    const selfView = t.api.getHrmOnboarding(off.onboardingId, 'ann');
+    assert.equal(selfView.ok, true);
+    assert.equal(selfView.onboarding.accessLevel, 'self');
+    assert.ok(selfView.tasks.length > 0 && selfView.tasks.length < 9, 'newcomer does not see HR/Sysadmin/Manager tasks');
+    assert.ok(selfView.tasks.every(tk => tk.assigneeLogin === 'ann' || tk.assigneeRole === 'Новачок'));
+    assert.equal(t.api.completeOnboarding(off.onboardingId, 'Внутрішній висновок HR', true, 'hr').ok, false, 'not started yet');
+    t.api.confirmCandidateStart(off.onboardingId, '2026-02-01', false, 'hr');
+    assert.equal(t.api.completeOnboarding(off.onboardingId, 'Внутрішній висновок HR', true, 'hr').ok, true);
+    assert.equal(t.api.getHrmOnboarding(off.onboardingId, 'ann').onboarding.result, undefined, 'internal HR result hidden from newcomer');
+  });
 });

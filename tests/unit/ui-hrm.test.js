@@ -23,7 +23,7 @@ function routeKeys(fn) {
 const HRM_FNS = ['getHrmBootstrap', 'getHrmRequest', 'getHrmVacancy', 'getHrmCandidate', 'getHrmOnboarding', 'searchHrm',
   'saveHrRequest', 'reviewHrRequest', 'updateHrVacancy', 'checkCandidateDuplicate', 'saveHrCandidate',
   'attachCandidateToVacancy', 'moveCandidateStage', 'saveInterviewFeedback', 'closeCandidateSelection', 'uploadHrResume',
-  'confirmCandidateStart', 'cancelPreboarding', 'saveOnboardingTask', 'toggleOnboardingTask', 'completeOnboarding',
+  'confirmCandidateStart', 'cancelPreboarding', 'updateHrOnboarding', 'saveOnboardingTask', 'toggleOnboardingTask', 'completeOnboarding',
   'saveChecklistTemplate', 'deleteChecklistTemplate', 'getHrDashboard'];
 
 describe('UI HRM: API mapping, canon, demo', () => {
@@ -251,5 +251,19 @@ describe('UI HRM phase 5: KB rights, hash links, CSV download', () => {
     v.api.hrmClearLinkHash();
     assert.equal(v.api.location.hash, '#task=T-1', 'task links are not HRM links');
     assert.equal(v.historyCalls.length, 0);
+  });
+
+  it('hrmParseDate & hrmParseDateTime parse UA dd.MM.yyyy and ISO dates, and hrmDashCsv maps block keys to Ukrainian', () => {
+    const u = createUiSandbox();
+    assert.deepEqual(plain(u.api.hrmParseDate('18.12.2026')), { ok: true, iso: '2026-12-18' });
+    assert.deepEqual(plain(u.api.hrmParseDate('2026-12-18')), { ok: true, iso: '2026-12-18' });
+    assert.equal(u.api.hrmParseDate('31.02.2026').ok, false);
+    assert.deepEqual(plain(u.api.hrmParseDateTime('18.12.2026 14:30')), { ok: true, iso: '2026-12-18 14:30' });
+    const csv = u.api.hrmDashCsv({
+      today: '2026-12-16', month: '2026-12', filters: {}, kpi: { overdueTasks: 1 },
+      lists: { overdueTasks: [{ fullName: 'Іван', title: 'Доступи', block: 'before', deadline: '2026-12-15', assigneeLogin: 'admin', required: true }] }
+    }, {});
+    assert.match(csv, /"До виходу"/, 'block key translated to Ukrainian');
+    assert.doesNotMatch(csv, /"before"/);
   });
 });

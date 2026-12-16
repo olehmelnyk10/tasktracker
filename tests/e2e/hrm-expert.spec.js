@@ -88,13 +88,8 @@ test.describe('HRM scenario A: expert vacancy', () => {
     await hrm.candCard.getByRole('button', { name: 'Зберегти умови оферу' }).click();
     await hrm.expectToast('Умови оферу збережено');
     expect(onbRows().length).toBe(1);
-    // The card re-renders after the offer save; retry until the move lands on the fresh render.
-    await expect(async () => {
-      await hrm.candCard.locator('#hrCdStage').selectOption({ label: 'Офер' });
-      await hrm.candCard.getByRole('button', { name: 'Перемістити' }).click();
-      await expect(hrm.candCard.getByRole('button', { name: 'Підтвердити прийняття оферу' })).toBeVisible({ timeout: 1500 });
-    }).toPass({ timeout: 10000 });
-    await hrm.candCard.getByRole('button', { name: 'Підтвердити прийняття оферу' }).click();
+    // Planned date is changed in place (no move back: that would cancel pre-boarding).
+    await hrm.candCard.getByRole('button', { name: 'Змінити дату виходу' }).click();
     await hrm.confirmStageDate(isoDay(7));
     expect(onbRows().length).toBe(1);
     const hdr = sb.rows('HR_Onboarding')[0];

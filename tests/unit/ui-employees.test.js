@@ -191,6 +191,18 @@ describe('UI employees: validateEmpForm', () => {
     assert.equal(u.api.validateEmpForm(Object.assign(valid(), { email: '', phone: '', city: '', topics: '' })), '');
     assert.equal(u.api.validateEmpForm(Object.assign(valid(), { email: '   ', phone: '   ' })), '');
   });
+
+  it('parses manual DD.MM.YYYY and ISO dates and rejects invalid dates', () => {
+    const u = createUiSandbox();
+    assert.equal(u.api._parseEmpDateInput('15.05.2018'), '2018-05-15');
+    assert.equal(u.api._parseEmpDateInput('2024-03-01'), '2024-03-01');
+    assert.equal(u.api._parseEmpDateInput(''), '');
+    assert.equal(u.api._parseEmpDateInput('31.02.2024'), null);
+    assert.equal(u.api._fmtEmpDateInput('2018-05-15'), '15.05.2018');
+    assert.equal(u.api.validateEmpForm(Object.assign(valid(), { startDate: '15.05.2018', birthDate: '24.08.1994' })), '');
+    assert.match(u.api.validateEmpForm(Object.assign(valid(), { startDate: '31.02.2024' })), /дата початку роботи/i);
+    assert.match(u.api.validateEmpForm(Object.assign(valid(), { birthDate: 'не-дата' })), /дата народження/i);
+  });
 });
 
 describe('UI employees: manager candidate selection (cycle prevention)', () => {

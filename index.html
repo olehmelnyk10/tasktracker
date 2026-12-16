@@ -7677,6 +7677,7 @@ function hrmLoad(force, cb) {
         hrmRenderCurrent(); return;
       }
       hrm.data = r;
+      hrmBgReapply();
       hrmSyncNav();
       hrmFlush();
       hrmRenderCurrent();
@@ -8628,6 +8629,7 @@ var hrmTaskEdit = null, hrmTplEdit = null, hrmOnbTab = 'active';
 var hrmCfEditId = null, hrmCfDupTimer = null, hrmCfDupSeq = 0, hrmKbLoading = false;
 
 function hrmP3Reset() {
+  hrmBgReset();
   hrmBusy = false; hrmDragApp = null; hrmCand = null; hrmOnb = null; hrmStageReq = null; hrmStartId = null; hrmCloseAppId = null;
   hrmPromptCfg = null; hrmTaskEdit = null; hrmTplEdit = null; hrmCfEditId = null; hrmOnbTab = 'active'; hrmFunMode = 'board';
   if (hrmCfDupTimer) { clearTimeout(hrmCfDupTimer); hrmCfDupTimer = null; }
@@ -8719,6 +8721,64 @@ function hrmCall(fn, args, onOk, onFail) {
     });
   runner[fn].apply(runner, (args || []).concat([me.login]));
   return true;
+}
+// Optimistic background writes (stage moves, checklist ticks): the UI is patched at once and the
+// server call runs without the global busy lock. Calls for one key (app or task) run one at a time;
+// a queued call that has not started yet is replaced by a newer one when the job allows it.
+// Pending patches are re-applied to every payload that arrives before the write lands,
+// so a slow reload cannot undo them. On failure the job's undo patch is applied and data reloads.
+var hrmBg = { q:{}, run:{}, patch:{}, n:0 };
+function hrmBgReset() { hrmBg = { q:{}, run:{}, patch:{}, n:0 }; }
+function hrmBgLists(kind) {
+  return kind === 'app'
+    ? [hrm.data && hrm.data.applications, hrmCand && hrmCand.data && hrmCand.data.applications]
+    : [hrm.data && hrm.data.onboardingTasks, hrmOnb && hrmOnb.data && hrmOnb.data.tasks];
+}
+function hrmBgPatch(kind, id, patch) {
+  hrmBgLists(kind).forEach(function(list) { var row = hrmFind(list, id); if (row) Object.assign(row, patch); });
+}
+function hrmBgReapply() {
+  Object.keys(hrmBg.patch).forEach(function(k) { var p = hrmBg.patch[k]; hrmBgPatch(p.kind, p.id, p.data); });
+}
+function hrmBgRender() {
+  hrmRenderCurrent();
+  if (hrmCand && hrmCand.data && hrmModalOpen('mHrCand')) hrmRenderCandidate();
+  if (hrmOnb && hrmOnb.data && hrmModalOpen('mHrOnb')) hrmRenderOnboardingCard();
+}
+// job: { kind:'app'|'task', id, fn, args, data (optimistic patch), undo, coalesce, onOk(r) }
+function hrmBgRun(job) {
+  if (!me) return;
+  var key = job.kind + ':' + job.id, q = hrmBg.q[key] || (hrmBg.q[key] = []);
+  var p = hrmBg.patch[key] || (hrmBg.patch[key] = { kind:job.kind, id:job.id, data:{} });
+  Object.assign(p.data, job.data);
+  hrmBgPatch(job.kind, job.id, job.data);
+  hrmBgRender();
+  if (job.coalesce && q.length) { job.undo = q[q.length - 1].undo; q[q.length - 1] = job; }
+  else q.push(job);
+  hrmBgNext(key);
+}
+function hrmBgNext(key) {
+  if (hrmBg.run[key]) return;
+  var q = hrmBg.q[key];
+  if (!q || !q.length) { delete hrmBg.q[key]; delete hrmBg.patch[key]; return; }
+  var job = q.shift(), sseq = sessionSeq;
+  hrmBg.run[key] = job; hrmBg.n++; barOn();
+  function done(r) {
+    if (sseq !== sessionSeq) return;
+    delete hrmBg.run[key]; hrmBg.n--;
+    if (!hrmBg.n && !hrmBusy) barOff();
+    if (r && r.ok) { if (job.onOk) job.onOk(r); }
+    else {
+      hrmBg.q[key] = []; delete hrmBg.patch[key];
+      if (job.undo) hrmBgPatch(job.kind, job.id, job.undo);
+      hrmBgRender();
+      if (r) hrmApiFail(r, 'Не вдалося зберегти зміну'); else toast('Помилка зʼєднання, зміну не збережено', 'err');
+    }
+    hrmBgNext(key);
+    if (!hrmBg.n) hrmRefreshAll('', { skipModalFetch:true });
+  }
+  var runner = google.script.run.withSuccessHandler(done).withFailureHandler(function() { done(null); });
+  runner[job.fn].apply(runner, job.args.concat([me.login]));
 }
 // Sync open candidate/onboarding modals directly from updated state before async refetch returns.
 function _hrmSyncOpenFromBootstrap() {
@@ -8897,12 +8957,14 @@ function hrmRequestMove(appId, toKey) {
   if (st.triggersOnboarding) { hrmOpenStageDate(a, v, st); return; }
   if (a.onboardingId && hrmBeforeTrigger(v, toKey) &&
       !confirm('Повернути кандидата на етап «' + st.name + '»? Картку адаптації, що очікує виходу, буде скасовано.')) return;
-  hrmCall('moveCandidateStage', [appId, toKey, {}], function(r) {
-    var lp = { stage:(r && r.stage) || toKey, prevStage:(r && r.prevStage) || a.stage };
-    if (r && r.onboardingCancelled) lp.onboardingId = '';
-    _hrmPatchAppLocal(appId, lp);
-    hrmRefreshAll('Етап змінено: ' + st.name + (r && r.onboardingCancelled ? ' · адаптацію скасовано' : ''));
-  });
+  hrmBgRun({ kind:'app', id:appId, fn:'moveCandidateStage', args:[appId, toKey, {}],
+    data:{ stage:toKey, prevStage:a.stage }, undo:{ stage:a.stage, prevStage:a.prevStage },
+    onOk:function(r) {
+      if (!r.onboardingCancelled) return;
+      hrmBgPatch('app', appId, { onboardingId:'' });
+      hrmBgRender();
+      toast('Етап змінено: ' + st.name + ' · адаптацію скасовано', 'ok');
+    } });
 }
 // Re-opens the date dialog on the current trigger stage: the onboarding card is updated
 // in place and open task deadlines move by the same number of days.
@@ -9140,6 +9202,7 @@ function hrmFetchCandidate() {
         hrmCand.err = (r && r.err) || 'Не вдалося завантажити кандидата'; hrmRenderCandidate(); return;
       }
       hrmCand.data = r; hrmCand.err = '';
+      hrmBgReapply();
       hrmRenderCandidate();
     })
     .withFailureHandler(function() { if (sseq !== sessionSeq || !hrmCand || hrmCand.id !== id) return; hrmCand.err = 'Помилка зʼєднання'; hrmRenderCandidate(); })
@@ -9523,6 +9586,7 @@ function hrmFetchOnboarding() {
         hrmOnb.err = (r && r.err) || 'Не вдалося завантажити картку'; hrmRenderOnboardingCard(); return;
       }
       hrmOnb.data = r; hrmOnb.err = '';
+      hrmBgReapply();
       hrmRenderOnboardingCard();
     })
     .withFailureHandler(function() { if (sseq !== sessionSeq || !hrmOnb || hrmOnb.id !== id) return; hrmOnb.err = 'Помилка зʼєднання'; hrmRenderOnboardingCard(); })
@@ -9614,18 +9678,11 @@ function hrmTaskRow(t, o, rt, meL) {
     (rt.manage && rt.active && !off ? '<button type="button" class="btn bgh bsm" aria-label="Редагувати задачу" title="Редагувати" onclick="hrmEditTask(\'' + hs(t.id) + '\')">✎</button>' : '<span></span>') +
     '</div>';
 }
-function hrmToggleTask(id, done, el) {
-  var started = hrmCall('toggleOnboardingTask', [id, !!done], function(r) {
-    var nextStatus = (r && r.status) || (done ? 'Готово' : 'Заплановано');
-    [hrmOnb && hrmOnb.data && hrmOnb.data.tasks, hrm.data && hrm.data.onboardingTasks].forEach(function(list) {
-      var tk = hrmFind(list, id);
-      if (tk) tk.status = nextStatus;
-    });
-    hrmRenderCurrent();
-    if (hrmOnb && hrmOnb.data && hrmModalOpen('mHrOnb')) hrmRenderOnboardingCard();
-    hrmRefreshAll('', { skipModalFetch: true });
-  }, function() { if (el) el.checked = !done; return false; });
-  if (!started && el) el.checked = !done;
+function hrmToggleTask(id, done) {
+  var tk = hrmFind(hrmOnb && hrmOnb.data && hrmOnb.data.tasks, id) || hrmFind(hrm.data && hrm.data.onboardingTasks, id);
+  var next = done ? 'Готово' : 'Заплановано';
+  hrmBgRun({ kind:'task', id:id, fn:'toggleOnboardingTask', args:[id, !!done], coalesce:true,
+    data:{ status:next }, undo:{ status:tk ? tk.status : (done ? 'Заплановано' : 'Готово') } });
 }
 function hrmCancelPreboarding() {
   var o = hrmOnb && hrmOnb.data && hrmOnb.data.onboarding; if (!o) return;

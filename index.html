@@ -1871,6 +1871,22 @@ body.light .st-det .st-wt{color:#5b21b6;}
   </div>
 </div>
 
+<!-- База знань — доступ до HR-розділу -->
+<div id="mKbSec" class="ovl" style="display:none;z-index:410;">
+  <div class="mdl su">
+    <div class="mhdr"><div class="mttl" id="kbSecT">Доступ до розділу</div><button class="mcl" onclick="closeM('mKbSec')" aria-label="Закрити">x</button></div>
+    <div style="display:flex;flex-direction:column;gap:9px;">
+      <input type="hidden" id="kbSecName">
+      <div class="lbl">Хто бачить опубліковані статті розділу</div>
+      <div class="kb-roles" id="kbSecVis"></div>
+      <div class="lbl" style="margin-top:4px;">Хто може створювати й редагувати статті розділу</div>
+      <div class="kb-roles" id="kbSecEdr"></div>
+      <div class="hrm-hint">Нічого не вибрано: бачать усі; створюють і редагують HR та адмін. Якщо у статті задано власний доступ, він має пріоритет над налаштуваннями розділу. Адмін і власник статті завжди можуть її редагувати.</div>
+      <button class="btn bp" onclick="kbSecSave()">Зберегти</button>
+    </div>
+  </div>
+</div>
+
 <div id="mKbView" class="ovl" style="display:none;z-index:400;">
   <div class="mdl su" style="max-width:720px;">
     <div class="mhdr"><div style="min-width:0;"><div class="mttl" id="kbVT">Стаття</div><div class="ps" id="kbVS"></div></div><button class="mcl" onclick="closeM('mKbView')" aria-label="Закрити">x</button></div>
@@ -2027,7 +2043,14 @@ function _demoAPI(fn, params, onSuccess) {
             updatedAt: r.updatedAt || r.createdAt || '01.12.2026',
             isHrSection: ['Рекрутинг','Адаптація','HR-процеси','Робота в HRM'].indexOf(cat) !== -1,
             canEdit: true });
-        }) }); break;
+        }), sections: ['Рекрутинг','Адаптація','HR-процеси','Робота в HRM'].map(function(sn) {
+          var sa = (DEMO.kbSectionAccess || {})[sn] || {};
+          return { name:sn, viewRoles:(sa.viewRoles||[]).slice(), editRoles:(sa.editRoles||[]).slice(), canCreate:true, canView:true };
+        }), canManageSections: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)) }); break;
+      case 'saveKbSectionAccess':
+        DEMO.kbSectionAccess = DEMO.kbSectionAccess || {};
+        DEMO.kbSectionAccess[p[0]] = { viewRoles:((p[1]||{}).viewRoles||[]).slice(), editRoles:((p[1]||{}).editRoles||[]).slice() };
+        onSuccess({ ok:true, section:p[0], viewRoles:DEMO.kbSectionAccess[p[0]].viewRoles, editRoles:DEMO.kbSectionAccess[p[0]].editRoles }); break;
       case 'getAnnouncements':
         onSuccess({ ok:true, items: DEMO.ann }); break;
       case 'getEmployees':
@@ -2399,6 +2422,7 @@ function _argsToParams(fn, args) {
     'uploadInfoFile':     { infoId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], caller:a[4] },
     'getInfoFiles':       { infoId:a[0], caller:a[1] },
     'deleteInfoFile':     { fileId:a[0], caller:a[1] },
+    'saveKbSectionAccess': { section:a[0], access:a[1], caller:a[2] },
     'addUser':            { data:a[0], caller:a[1] },
     'updateUser':         { oldLogin:a[0], data:a[1], caller:a[2] },
     'deleteUser':         { login:a[0], caller:a[1] },
@@ -2757,7 +2781,7 @@ function logout() {
   sessionStorage.removeItem('ttv5');
   try { localStorage.removeItem('ttv5'); } catch(_) {}
   try { sessionStorage.removeItem('tt_users'); } catch(_) {}
-  me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; _statsEmployees=[]; statOpen={}; statShown=[]; taskDataReady=false;
+  me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; kbSecMeta=null; kbCanManageSec=false; planSlots=[]; statTasksAll=[]; _statsEmployees=[]; statOpen={}; statShown=[]; taskDataReady=false;
   tasksLoadState='loading';
   _statusBusy={}; _taskSavePending=0; _taskSaveSeq++; _revBusy=false;
   barOff();
@@ -5395,7 +5419,7 @@ function toggleAllStatRows() {
 //  БАЗА ЗНАНЬ
 // ══════════════════════════════════════════
 function loadInfoFromServer() {
-  google.script.run.withSuccessHandler(function(r){if(r.ok){infoRecs=r.records||[];renderInfo();}}).withFailureHandler(function(){}).getInfoRecords('',me.login);
+  google.script.run.withSuccessHandler(function(r){if(r.ok){kbSetData(r);renderInfo();}}).withFailureHandler(function(){}).getInfoRecords('',me.login);
 }
 // Knowledge base. HR sections (server HRM_KB_SECTIONS) carry status, tags, owner and role-based access;
 // regular department records keep the old look. Server decides visibility and canEdit.
@@ -5403,6 +5427,19 @@ var KB_HR_SECTIONS = ['Рекрутинг','Адаптація','HR-процес
 var KB_ROLE_TOKENS = ['Адмін','Дирекція','Керівник','Співробітник','HR','Рекрутер'];
 var KB_NOT_FOUND = 'Не знайдено або немає доступу';
 var infSec = '';
+// Section-level access from getInfoRecords: [{name, viewRoles, editRoles, canCreate, canView}].
+// null until loaded (or with an older server): then HR sections fall back to "HR and admin".
+var kbSecMeta = null, kbCanManageSec = false;
+function kbSetData(r) {
+  infoRecs = (r && r.records) || [];
+  kbSecMeta = r && Array.isArray(r.sections) ? r.sections : null;
+  kbCanManageSec = !!(r && r.canManageSections);
+}
+function kbSecInfo(name) {
+  if (!kbSecMeta) return null;
+  for (var i = 0; i < kbSecMeta.length; i++) if (kbSecMeta[i].name === name) return kbSecMeta[i];
+  return null;
+}
 var KB_ICON_HR = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"></path><path d="M4 19V5M9 7h6"></path></svg>';
 var KB_ICON_DEF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M9 5h10M9 12h10M9 19h10"></path><path d="M3 5l1.3 1.3L6.5 4M3 12l1.3 1.3L6.5 11M3 19l1.3 1.3L6.5 18"></path></svg>';
 
@@ -5419,8 +5456,42 @@ function kbTags(r) {
 }
 function kbCanEdit(r) { return r && r.canEdit !== undefined ? !!r.canEdit : !!(me && RMGR.includes(me.role)); }
 function kbCanCreateGeneral() { return !!(me && RMGR.includes(me.role)); }
-// HR sections: HR and admin only (mirrors _kbCanCreate on the server).
-function kbCanCreateHrSection() { return !!(me && (me.role === 'Адмін' || me.hrAccess === true)); }
+// Create in one HR section: server-computed canCreate (section editRoles); fallback HR and admin.
+function kbCanCreateIn(sec) {
+  if (!me) return false;
+  if (me.role === 'Адмін') return true;
+  var s = kbSecInfo(sec);
+  return s ? !!s.canCreate : me.hrAccess === true;
+}
+function kbCanCreateHrSection() { return KB_HR_SECTIONS.some(kbCanCreateIn); }
+function kbCanManageSections() {
+  if (!me) return false;
+  if (me.role === 'Адмін') return true;
+  return kbSecMeta ? kbCanManageSec : me.hrAccess === true;
+}
+// Short text for the section access, e.g. "бачать: HR, Рекрутер · редагують: HR".
+function kbSecSummary(name) {
+  var s = kbSecInfo(name) || { viewRoles: [], editRoles: [] };
+  return 'бачать: ' + (s.viewRoles.length ? s.viewRoles.join(', ') : 'усі') +
+    ' · редагують: ' + (s.editRoles.length ? s.editRoles.join(', ') : 'HR');
+}
+function openKbSecAccess(name) {
+  if (KB_HR_SECTIONS.indexOf(name) === -1 || !kbCanManageSections()) return;
+  var s = kbSecInfo(name) || { viewRoles: [], editRoles: [] };
+  document.getElementById('kbSecT').textContent = 'Доступ до розділу: ' + name;
+  document.getElementById('kbSecName').value = name;
+  kbRoleBoxes('kbSecVis', s.viewRoles || []); kbRoleBoxes('kbSecEdr', s.editRoles || []);
+  openM('mKbSec');
+}
+function kbSecSave() {
+  var name = document.getElementById('kbSecName').value;
+  var acc = { viewRoles: kbCheckedRoles('kbSecVis'), editRoles: kbCheckedRoles('kbSecEdr') };
+  closeM('mKbSec'); barOn();
+  google.script.run
+    .withSuccessHandler(function(r){ barOff(); if (r && r.ok) { toast('Доступ до розділу збережено','ok'); loadInfoFromServer(); } else toast((r && r.err) || 'Помилка','err'); })
+    .withFailureHandler(function(){ barOff(); toast('Помилка','err'); })
+    .saveKbSectionAccess(name, acc, me.login);
+}
 function kbCanCreateHr() { return kbCanCreateGeneral() || kbCanCreateHrSection(); }
 function kbFind(id) {
   for (var i = 0; i < infoRecs.length; i++) if (String(infoRecs[i].id) === String(id)) return infoRecs[i];
@@ -5462,8 +5533,15 @@ function renderInfo() {
     if (hasHr) {
       var cnt=function(fn){return base.filter(fn).length;};
       var tab=function(key,label,n){return '<button type="button" class="btn bsm '+(infSec===key?'bp':'bgh')+'" aria-pressed="'+(infSec===key)+'" onclick="setInfSec(\''+e(key)+'\')">'+h(label)+' <span style="opacity:.7;">'+n+'</span></button>';};
-      tabs.innerHTML=tab('','Всі',base.length)+KB_HR_SECTIONS.map(function(s){return tab(s,s,cnt(function(r){return kbSection(r)===s;}));}).join('')+
-        tab('__other','Відділи',cnt(function(r){return !kbIsHr(r);}));
+      var secs=KB_HR_SECTIONS.filter(function(s){
+        var si=kbSecInfo(s);
+        return !si || si.canView || kbCanCreateIn(s) || kbCanManageSections() || infoRecs.some(function(r){return kbSection(r)===s;});
+      });
+      if (infSec && infSec!=='__other' && secs.indexOf(infSec)===-1) infSec='';
+      var accB=(KB_HR_SECTIONS.indexOf(infSec)!==-1&&kbCanManageSections())
+        ? '<button type="button" class="btn bsm bgh" id="kbSecBtn" title="'+h(kbSecSummary(infSec))+'" onclick="openKbSecAccess(\''+e(infSec)+'\')">Доступ до розділу</button>':'';
+      tabs.innerHTML=tab('','Всі',base.length)+secs.map(function(s){return tab(s,s,cnt(function(r){return kbSection(r)===s;}));}).join('')+
+        tab('__other','Відділи',cnt(function(r){return !kbIsHr(r);}))+accB;
     }
   }
   var filtered=base.filter(function(r){
@@ -5551,6 +5629,8 @@ function infoFormSync() {
     var box=document.getElementById(id); if(!box||!box.querySelectorAll)return;
     Array.prototype.slice.call(box.querySelectorAll('input')).forEach(function(c){c.disabled=!can;});
   });
+  var hint=document.getElementById('iAccHint');
+  if (hint&&hr) hint.textContent='Нічого не вибрано: діють налаштування розділу ('+kbSecSummary(ct.value)+'). Змінювати доступ статті може власник або адмін.';
   var r=editIId?kbFind(editIId):null;
   var own=document.getElementById('iOwn');
   if (own) own.textContent='Власник: '+(r&&r.ownerLogin?kbPersonName(r.ownerLogin):(r?'не вказано':'ви'))+(r&&r.updatedAt?' · оновлено '+r.updatedAt:'');
@@ -5559,14 +5639,21 @@ function infoFormSync() {
 function kbFormCats(rec) {
   var gen=document.getElementById('iCtGen'); if(gen) gen.disabled=!kbCanCreateGeneral()&&!(rec&&!kbIsHr(rec));
   var hr=document.getElementById('iCtHr'); if(hr) hr.disabled=!kbCanCreateHrSection()&&!(rec&&kbIsHr(rec));
+  var own=rec&&kbIsHr(rec)?kbSection(rec):'';
+  if (hr&&hr.querySelectorAll) Array.prototype.slice.call(hr.querySelectorAll('option')).forEach(function(o){
+    var v=o.value||o.textContent;
+    o.disabled=!kbCanCreateIn(v)&&v!==own;
+  });
 }
 function openInfoForm(section) {
   editIId=null;
   document.getElementById('mIT').textContent='Новий запис';
   document.getElementById('iDp').value=me.dept||''; document.getElementById('iHd').value='';
   kbFormCats();
-  var sec=kbCanCreateHrSection()?(section||(KB_HR_SECTIONS.indexOf(infSec)!==-1?infSec:'')):'';
-  document.getElementById('iCt').value=sec||(kbCanCreateGeneral()?'Загальне':KB_HR_SECTIONS[0]);
+  var sec=section||(KB_HR_SECTIONS.indexOf(infSec)!==-1?infSec:'');
+  if (sec&&!kbCanCreateIn(sec)) sec='';
+  var firstHr=KB_HR_SECTIONS.filter(kbCanCreateIn)[0]||KB_HR_SECTIONS[0];
+  document.getElementById('iCt').value=sec||(kbCanCreateGeneral()?'Загальне':firstHr);
   document.getElementById('iCn').value='';
   document.getElementById('iSt').value='Опубліковано'; document.getElementById('iTg').value='';
   kbRoleBoxes('iVis',[]); kbRoleBoxes('iEdr',[]);
@@ -5660,7 +5747,7 @@ function kbFetch(cb) {
   google.script.run
     .withSuccessHandler(function(r){
       if (sseq!==sessionSeq) { kbFetchBusy=false; kbFetchWaiters=[]; return; }
-      if (r&&r.ok) { infoRecs=r.records||[]; var t=document.getElementById('tab-info'); if(t&&t.style.display!=='none') renderInfo(); }
+      if (r&&r.ok) { kbSetData(r); var t=document.getElementById('tab-info'); if(t&&t.style.display!=='none') renderInfo(); }
       done();
     })
     .withFailureHandler(function(){ if (sseq!==sessionSeq) { kbFetchBusy=false; kbFetchWaiters=[]; return; } done(); })
@@ -8592,7 +8679,7 @@ function hrmEnsureKb() {
     .withSuccessHandler(function(r) {
       hrmKbLoading = false;
       if (sseq !== sessionSeq || !r || !r.ok) return;
-      infoRecs = r.records || [];
+      kbSetData(r);
       if (hrmModalOpen('mHrOnb')) hrmRenderOnboardingCard();
       if (hrmModalOpen('mHrTpl')) hrmRenderTpl();
     })

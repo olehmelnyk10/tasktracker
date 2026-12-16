@@ -144,4 +144,48 @@ test.describe('HRM scenario C: templates, KB and cross-department isolation', ()
     const hrCsv = await hrm.exportCsv();
     expect(hrCsv.text).toContain('Секретна вакансія');
   });
+  test('HR-section access: HR limits who sees and edits the section, a recruiter then creates there', async ({ page }) => {
+    const app = await attachHarness(page, hrmSeed());
+    const auth = new AuthPage(page);
+    const info = new InfoPage(page);
+    await app.open();
+
+    // HR publishes an article without its own access settings.
+    await auth.login('hr@x', 'p');
+    await auth.expectLoggedIn();
+    await auth.navigateTo('База знань');
+    await info.openNewRecord();
+    await info.fillRecordForm({ heading: 'Скрипт скринінгу', category: 'Рекрутинг', content: 'Питання для дзвінка' });
+    await info.submitRecord();
+    await expect(info.recordItem('Скрипт скринінгу')).toBeVisible();
+
+    // Section "Рекрутинг": visible to HR and recruiters, editable by recruiters.
+    await info.section.locator('#infSecTabs').getByRole('button', { name: /^Рекрутинг/ }).click();
+    await info.section.locator('#kbSecBtn').click();
+    const m = page.locator('#mKbSec');
+    await expect(m).toBeVisible();
+    await m.locator('#kbSecVis').getByLabel('HR', { exact: true }).check();
+    await m.locator('#kbSecVis').getByLabel('Рекрутер').check();
+    await m.locator('#kbSecEdr').getByLabel('Рекрутер').check();
+    await m.getByRole('button', { name: 'Зберегти' }).click();
+    await expect(m).toBeHidden();
+    const stored = app.sandbox.rows('Settings').find((r) => r[0] === 'KB_SECTION_ACCESS');
+    expect(JSON.parse(stored[1])['Рекрутинг']).toEqual({ viewRoles: ['HR', 'Рекрутер'], editRoles: ['Рекрутер'] });
+
+    // An employee outside the section no longer sees the article.
+    await relogin(auth, 'ann@x');
+    await auth.navigateTo('База знань');
+    await expect(info.section.locator('#infList')).not.toContainText('Скрипт скринінгу');
+
+    // The recruiter sees it, may edit it and may create a new article in the section.
+    await relogin(auth, 'rec@x');
+    await auth.navigateTo('База знань');
+    const item = info.recordItem('Скрипт скринінгу');
+    await expect(item).toBeVisible();
+    await expect(item.getByRole('button', { name: 'Ред' })).toHaveCount(1);
+    await info.openNewRecord();
+    await info.fillRecordForm({ heading: 'Шаблон вакансії', category: 'Рекрутинг', content: 'Опис' });
+    await info.submitRecord();
+    await expect(info.recordItem('Шаблон вакансії')).toBeVisible();
+  });
 });

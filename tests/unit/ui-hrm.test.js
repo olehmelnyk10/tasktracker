@@ -267,3 +267,69 @@ describe('UI HRM phase 5: KB rights, hash links, CSV download', () => {
     assert.doesNotMatch(csv, /"before"/);
   });
 });
+
+describe('UI KB: section access', () => {
+  const META = {
+    ok: true, records: [], canManageSections: false,
+    sections: [
+      { name: 'Рекрутинг', viewRoles: ['HR', 'Рекрутер'], editRoles: ['Рекрутер'], canCreate: true, canView: true },
+      { name: 'Адаптація', viewRoles: [], editRoles: [], canCreate: false, canView: true },
+      { name: 'HR-процеси', viewRoles: ['HR'], editRoles: [], canCreate: false, canView: false },
+      { name: 'Робота в HRM', viewRoles: [], editRoles: [], canCreate: false, canView: true }
+    ]
+  };
+
+  it('saveKbSectionAccess maps to the keys _route reads, caller last', () => {
+    const u = createUiSandbox();
+    const keys = routeKeys('saveKbSectionAccess');
+    assert.deepEqual(keys.slice().sort(), ['access', 'caller', 'section']);
+    const mapped = plain(u.api._argsToParams('saveKbSectionAccess', ['Рекрутинг', { viewRoles: ['HR'] }, 'hr']));
+    assert.deepEqual(mapped, { section: 'Рекрутинг', access: { viewRoles: ['HR'] }, caller: 'hr' });
+  });
+
+  it('create rights follow the server section list; without it HR and admin keep the old default', () => {
+    const u = createUiSandbox();
+    u.run(`me = { login:'rec', role:'Співробітник', hrAccess:false, recruiterAccess:true };`);
+    assert.equal(u.api.kbCanCreateIn('Рекрутинг'), false, 'no section list yet: HR only');
+    assert.equal(u.api.kbCanManageSections(), false);
+    u.api.kbSetData(META);
+    assert.equal(u.api.kbCanCreateIn('Рекрутинг'), true);
+    assert.equal(u.api.kbCanCreateIn('Адаптація'), false);
+    assert.equal(u.api.kbCanCreateHrSection(), true);
+    assert.equal(u.api.kbCanCreateHr(), true, 'add button shows for the recruiter');
+    assert.equal(u.api.kbSecSummary('Рекрутинг'), 'бачать: HR, Рекрутер · редагують: Рекрутер');
+    assert.equal(u.api.kbSecSummary('Адаптація'), 'бачать: усі · редагують: HR');
+    u.run(`me = { login:'admin', role:'Адмін' };`);
+    assert.equal(u.api.kbCanCreateIn('Адаптація'), true);
+    assert.equal(u.api.kbCanManageSections(), true);
+    u.run(`me = { login:'hr', role:'Співробітник', hrAccess:true };`);
+    u.api.kbSetData(Object.assign({}, META, { canManageSections: true }));
+    assert.equal(u.api.kbCanManageSections(), true);
+  });
+
+  it('kbFormCats disables HR options the user cannot create in, except the edited article section', () => {
+    const u = createUiSandbox();
+    u.setElement('iCtGen');
+    const opts = ['Рекрутинг', 'Адаптація', 'HR-процеси', 'Робота в HRM'].map((v) => ({ value: v, textContent: v, disabled: false }));
+    const hr = u.setElement('iCtHr');
+    hr.querySelectorAll = (sel) => (sel === 'option' ? opts : []);
+    u.run(`me = { login:'rec', role:'Співробітник', hrAccess:false, recruiterAccess:true };`);
+    u.api.kbSetData(META);
+    u.api.kbFormCats();
+    assert.equal(hr.disabled, false);
+    assert.deepEqual(opts.map((o) => o.disabled), [false, true, true, true]);
+    u.api.kbFormCats({ category: 'Адаптація', isHrSection: true, canEdit: true });
+    assert.deepEqual(opts.map((o) => o.disabled), [false, false, true, true]);
+  });
+
+  it('demo mock returns sections and stores section access', async () => {
+    const u = createUiSandbox();
+    u.run(`DEMO.me = { login:'admin', role:'Адмін' };`);
+    u.api.setTimeout = (fn) => { fn(); return 0; }; // the sandbox stubs timers; run the mock synchronously
+    const demo = (fn, args) => new Promise((res) => u.api._demoAPI(fn, args, (r) => res(plain(r))));
+    assert.equal((await demo('saveKbSectionAccess', ['Адаптація', { viewRoles: ['HR'], editRoles: [] }, 'admin'])).ok, true);
+    const got = await demo('getInfoRecords', ['', 'admin']);
+    assert.equal(got.canManageSections, true);
+    assert.deepEqual(got.sections.find((s) => s.name === 'Адаптація').viewRoles, ['HR']);
+  });
+});

@@ -70,6 +70,7 @@ function _route(fn, p) {
     case "uploadInfoFile":     return _ok(uploadInfoFile(p.infoId, p.fileName, p.base64, p.mimeType, p.caller));
     case "getInfoFiles":       return _ok(getInfoFiles(p.infoId, p.caller));
     case "deleteInfoFile":     return _ok(deleteInfoFile(p.fileId, p.caller));
+    case "saveKbSectionAccess": return _ok(saveKbSectionAccess(p.section, p.access, p.caller));
     case "addUser":            return _ok(addUser(p.data, p.caller));
     case "updateUser":         return _ok(updateUser(p.oldLogin, p.data, p.caller));
     case "deleteUser":         return _ok(deleteUser(p.login, p.caller));
@@ -1594,9 +1595,100 @@ function _kbTokens(u) {
   return t;
 }
 
-function _kbIsHrSection(category) {
+// Valid access tokens for KB settings (roles + HR flags). Mirrors KB_ROLE_TOKENS in index.html.
+const KB_ACCESS_TOKENS = ["Адмін", "Дирекція", "Керівник", "Співробітник", "HR", "Рекрутер"];
+const KB_SECTION_ACCESS_KEY = "KB_SECTION_ACCESS";
+
+// HR section name for a category ("" for regular dept categories). Leading emoji/punctuation is ignored.
+function _kbSectionName(category) {
   const c = String(category || "").replace(/^[^\p{L}]+/u, "").trim();
-  return HRM_KB_SECTIONS.indexOf(c) !== -1;
+  return HRM_KB_SECTIONS.indexOf(c) !== -1 ? c : "";
+}
+
+function _kbIsHrSection(category) {
+  return !!_kbSectionName(category);
+}
+
+function _kbCleanTokens(v) {
+  const out = [];
+  _kbList(v).forEach(x => { if (KB_ACCESS_TOKENS.indexOf(x) !== -1 && out.indexOf(x) === -1) out.push(x); });
+  return out;
+}
+
+// Section-level access: { [section]: { viewRoles, editRoles } } from Settings[KB_SECTION_ACCESS].
+// Empty lists mean defaults: view = everyone, edit/create = HR (admin always).
+function _kbSectionAccess() {
+  const res = {};
+  HRM_KB_SECTIONS.forEach(s => { res[s] = { viewRoles: [], editRoles: [] }; });
+  const raw = _hrmJson(cfg(KB_SECTION_ACCESS_KEY), null);
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    HRM_KB_SECTIONS.forEach(s => {
+      const v = raw[s];
+      if (!v || typeof v !== "object") return;
+      res[s] = { viewRoles: _kbCleanTokens(v.viewRoles), editRoles: _kbCleanTokens(v.editRoles) };
+    });
+  }
+  return res;
+}
+
+function _kbSecOf(rec, acc) {
+  const name = _kbSectionName(rec && rec.category);
+  if (!name) return null;
+  return (acc || _kbSectionAccess())[name] || { viewRoles: [], editRoles: [] };
+}
+
+function _kbCanManageSections(u) {
+  return !!u && (u.role === "Адмін" || hasHrAccess(u));
+}
+
+function _kbSectionList(u, acc) {
+  const tokens = _kbTokens(u);
+  return HRM_KB_SECTIONS.map(name => {
+    const a = acc[name];
+    return {
+      name,
+      viewRoles: a.viewRoles.slice(),
+      editRoles: a.editRoles.slice(),
+      canCreate: _kbCanCreate(name, u, acc),
+      canView: u.role === "Адмін" || !a.viewRoles.length || a.viewRoles.some(r => tokens.indexOf(r) !== -1)
+    };
+  });
+}
+
+// Section access is managed by admin and HR. Lists are validated against KB_ACCESS_TOKENS.
+function saveKbSectionAccess(section, access, callerLogin) {
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  try {
+    const u = _kbActiveUser(callerLogin);
+    if (!_kbCanManageSections(u)) throw new Error("Недостатньо прав: " + u.role);
+    const name = _kbSectionName(section);
+    if (!name) throw new Error("Невідомий розділ");
+    const a = access || {};
+    try { lock.waitLock(10000); locked = true; } catch(_) { throw new Error("Система зайнята, спробуйте ще раз"); }
+    const all = _kbSectionAccess();
+    const before = all[name];
+    const next = {
+      viewRoles: a.viewRoles !== undefined ? _kbCleanTokens(a.viewRoles) : before.viewRoles,
+      editRoles: a.editRoles !== undefined ? _kbCleanTokens(a.editRoles) : before.editRoles
+    };
+    all[name] = next;
+    const stored = {};
+    Object.keys(all).forEach(k => { if (all[k].viewRoles.length || all[k].editRoles.length) stored[k] = all[k]; });
+    const sheet = getOrCreate("Settings", ["key", "value"]);
+    const rows = sheet.getDataRange().getValues();
+    let row = -1;
+    for (let i = 1; i < rows.length; i++) if (String(rows[i][0]).trim() === KB_SECTION_ACCESS_KEY) { row = i + 1; break; }
+    if (row > 0) sheet.getRange(row, 2).setValue(JSON.stringify(stored));
+    else sheet.appendRow([KB_SECTION_ACCESS_KEY, JSON.stringify(stored)]);
+    _hrmAudit(u.login, "KbSection", name, "access", "viewRoles/editRoles",
+      JSON.stringify(before), JSON.stringify(next), "");
+    return { ok: true, section: name, viewRoles: next.viewRoles, editRoles: next.editRoles };
+  } catch(e) {
+    return { ok: false, err: e.message };
+  } finally {
+    if (locked) { try { lock.releaseLock(); } catch(_) {} }
+  }
 }
 
 function _kbList(v) {
@@ -1606,28 +1698,43 @@ function _kbList(v) {
   return String(v || "").split(/[,;]+/).map(x => x.trim()).filter(Boolean);
 }
 
-function _kbCanEdit(rec, u) {
+// Access order: admin and owner always edit; then the article's own lists; then the section's lists
+// (HR sections only); then defaults. acc = _kbSectionAccess(), passed in by loops to read Settings once.
+function _kbCanEdit(rec, u, acc) {
   if (u.role === "Адмін") return true;
   if (rec.ownerLogin && rec.ownerLogin === u.login) return true;
   const tokens = _kbTokens(u);
   if (rec.editRoles.length) return rec.editRoles.some(r => tokens.indexOf(r) !== -1);
-  // HR sections default to HR only: a manager of any dept must not see or edit HR drafts.
-  if (_kbIsHrSection(rec.category)) return hasHrAccess(u);
+  const sec = _kbSecOf(rec, acc);
+  if (sec) {
+    if (sec.editRoles.length) return sec.editRoles.some(r => tokens.indexOf(r) !== -1);
+    // HR sections default to HR only: a manager of any dept must not see or edit HR drafts.
+    return hasHrAccess(u);
+  }
   return ROLE_MGR.indexOf(u.role) !== -1;
 }
 
-// Who may create a new article in this category (admin: any; HR sections: HR; others: managers).
-function _kbCanCreate(category, u) {
+// Who may create a new article in this category (admin: any; HR sections: section editRoles or HR;
+// others: managers).
+function _kbCanCreate(category, u, acc) {
   if (u.role === "Адмін") return true;
-  return _kbIsHrSection(category) ? hasHrAccess(u) : ROLE_MGR.indexOf(u.role) !== -1;
+  const sec = _kbSecOf({ category }, acc);
+  if (!sec) return ROLE_MGR.indexOf(u.role) !== -1;
+  if (sec.editRoles.length) return sec.editRoles.some(r => _kbTokens(u).indexOf(r) !== -1);
+  return hasHrAccess(u);
 }
 
-function _kbCanView(rec, u) {
-  if (_kbCanEdit(rec, u)) return true;
+function _kbCanView(rec, u, acc) {
+  if (_kbCanEdit(rec, u, acc)) return true;
   if (rec.status !== "Опубліковано") return false;
-  if (!rec.visibilityRoles.length) return true;
+  let roles = rec.visibilityRoles;
+  if (!roles.length) {
+    const sec = _kbSecOf(rec, acc);
+    roles = sec ? sec.viewRoles : [];
+  }
+  if (!roles.length) return true;
   const tokens = _kbTokens(u);
-  return rec.visibilityRoles.some(r => tokens.indexOf(r) !== -1);
+  return roles.some(r => tokens.indexOf(r) !== -1);
 }
 
 function _kbRow(r) {
@@ -1655,12 +1762,13 @@ function getInfoRecords(dept, callerLogin) {
     const u = getUser(callerLogin);
     if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
     const rows = _kbSheet(false).getDataRange().getValues();
+    const acc = _kbSectionAccess();
     const result = [];
     for (let i = 1; i < rows.length; i++) {
       if (!rows[i][0]) continue;
       if (dept && rows[i][1] !== dept) continue;
       const rec = _kbRow(rows[i]);
-      if (!_kbCanView(rec, u)) continue;
+      if (!_kbCanView(rec, u, acc)) continue;
       result.push({
         id:        rec.id,
         dept:      rec.dept,
@@ -1676,10 +1784,10 @@ function getInfoRecords(dept, callerLogin) {
         visibilityRoles: rec.visibilityRoles,
         editRoles: rec.editRoles,
         isHrSection: _kbIsHrSection(rec.category),
-        canEdit:   _kbCanEdit(rec, u)
+        canEdit:   _kbCanEdit(rec, u, acc)
       });
     }
-    return { ok: true, records: result };
+    return { ok: true, records: result, sections: _kbSectionList(u, acc), canManageSections: _kbCanManageSections(u) };
   } catch(e) { return { ok: false, records: [] }; }
 }
 
@@ -1690,7 +1798,8 @@ function saveInfoRecord(rec, callerLogin) {
     if (!u.active) throw new Error("Акаунт деактивовано");
     const r = rec || {};
     const category = r.category || "📋 Загальне";
-    const canCreate = _kbCanCreate(category, u);
+    const acc = _kbSectionAccess();
+    const canCreate = _kbCanCreate(category, u, acc);
     const s   = _kbSheet(true);
     const now = Utilities.formatDate(new Date(), TZ, "dd.MM.yyyy");
     const status = r.status === undefined ? undefined : String(r.status || "").trim();
@@ -1702,8 +1811,10 @@ function saveInfoRecord(rec, callerLogin) {
       for (let i = 1; i < rows.length; i++) {
         if (rows[i][0] !== r.id) continue;
         const cur = _kbRow(rows[i]);
-        if (!_kbCanEdit(cur, u)) throw new Error("Недостатньо прав: " + u.role);
-        if (!_kbCanEdit(Object.assign({}, cur, { category }), u)) throw new Error("Недостатньо прав для цього розділу");
+        if (!_kbCanEdit(cur, u, acc)) throw new Error("Недостатньо прав: " + u.role);
+        if (!_kbCanEdit(Object.assign({}, cur, { category }), u, acc)) throw new Error("Недостатньо прав для цього розділу");
+        // Moving to another category needs create rights there (owner rights do not carry over).
+        if (String(category) !== String(cur.category) && !canCreate) throw new Error("Недостатньо прав для цього розділу");
         const isOwnerOrAdmin = u.role === "Адмін" || cur.ownerLogin === u.login || (!cur.ownerLogin && ROLE_MGR.indexOf(u.role) !== -1);
         s.getRange(i+1,2,1,12).setValues([[
           r.dept, r.heading,

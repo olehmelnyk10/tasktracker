@@ -149,17 +149,21 @@ button.hrm-kpi:hover,button.hrm-kpi:focus-visible{border-color:rgba(247,132,17,.
 .hrm-type:hover,.hrm-type:focus-visible{border-color:rgba(247,132,17,.5);background:rgba(247,132,17,.08);}
 .hrm-type b{font-size:14px;}
 .hrm-type span{font-size:11px;color:var(--tx2);line-height:1.4;}
-.hrm-board{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin;}
-.hrm-col{flex:1 0 200px;min-width:200px;max-width:320px;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:9px;scroll-snap-align:start;display:flex;flex-direction:column;}
-.hrm-col-b{max-height:calc(100vh - 300px);overflow-y:auto;padding-right:2px;}
+.hrm-board{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin;}
+/* Columns share the width equally; scroll appears only when a column would drop below 150px. */
+.hrm-col{flex:1 1 0;min-width:150px;min-height:min(60vh,520px);background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:8px;scroll-snap-align:start;display:flex;flex-direction:column;}
+.hrm-col-b{flex:1;max-height:calc(100vh - 300px);overflow-y:auto;padding-right:2px;}
 .hrm-card-n,.hrm-card-s{overflow-wrap:anywhere;}
-@media(min-width:1200px) and (max-width:1500px){.hrm-board{gap:8px;}.hrm-col{flex-basis:160px;min-width:160px;padding:8px;}}
-@media(max-width:768px){.hrm-board{scroll-snap-type:x mandatory;gap:8px;margin:0 -4px;padding:0 4px 8px;}.hrm-col{flex:0 0 78%;min-width:240px;max-width:none;}.hrm-col-b{max-height:none;}}
-.hrm-col-h{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--tx);margin-bottom:8px;}
+.hrm-col.is-hired{flex:.7 1 0;min-width:120px;background:transparent;border-style:dashed;}
+@media(max-width:768px){.hrm-board{scroll-snap-type:x mandatory;gap:8px;margin:0 -4px;padding:0 4px 8px;}.hrm-col,.hrm-col.is-hired{flex:0 0 78%;min-width:240px;min-height:0;}.hrm-col-b{max-height:none;}}
+.hrm-col-h{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--tx);margin:0 2px 8px;padding-bottom:7px;border-bottom:2px solid var(--bd);}
+.hrm-col-h b{min-width:20px;padding:1px 6px;border-radius:10px;background:var(--sf2);color:var(--tx2);font-size:10px;text-align:center;}
+.hrm-col.has-items .hrm-col-h{border-bottom-color:rgba(247,132,17,.55);}
+.hrm-col.has-items .hrm-col-h b{background:rgba(247,132,17,.15);color:var(--ac);}
 .hrm-col-b{display:flex;flex-direction:column;gap:6px;}
 .hrm-skel{height:34px;border-radius:8px;background:var(--sf2);opacity:.7;}
 .hrm-col.hrm-drop{border-color:var(--ac);background:rgba(247,132,17,.06);}
-.hrm-col-empty{font-size:10px;color:var(--tx3);text-align:center;padding:10px 0;border:1px dashed var(--bd);border-radius:8px;}
+.hrm-col-empty{font-size:10px;color:var(--tx3);text-align:center;padding:14px 0;opacity:.6;}
 .hrm-card{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 9px;cursor:pointer;display:flex;flex-direction:column;gap:4px;transition:border-color .15s;}
 .hrm-card:hover,.hrm-card:focus-visible{border-color:rgba(247,132,17,.5);outline:none;}
 .hrm-card[draggable="true"]{cursor:grab;}
@@ -240,6 +244,7 @@ button.hrm-kpi:hover,button.hrm-kpi:focus-visible{border-color:rgba(247,132,17,.
 .mobile-more-item.on{border-color:rgba(247,132,17,.4);color:var(--ac);background:rgba(247,132,17,.08);}
 /* ════════════════ CONTENT ════════════════ */
 .ct{flex:1;padding:22px;max-width:910px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:18px;}
+.ct.ct-wide{max-width:1600px;}
 .ph{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 .pt{font-size:20px;font-weight:900;color:var(--tx);letter-spacing:-.3px;}
 #tab-stats .stats-header{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 10px;}
@@ -3014,6 +3019,8 @@ function goTab(t) {
   }
   document.querySelectorAll('[id^="tab-"]').forEach(function(s){ s.style.display='none'; });
   var el=document.getElementById('tab-'+t); if (el) el.style.display='';
+  // The kanban board needs the full content width; other tabs keep the reading width.
+  var ctEl=document.querySelector('.ct'); if (ctEl) ctEl.classList.toggle('ct-wide', t==='hrfunnel');
   document.querySelectorAll('.sbn').forEach(function(b){ b.classList.remove('on'); });
   var pc=document.getElementById('pc-'+t); if (pc) pc.classList.add('on');
   if (t==='hrfunnel') { var pcv=document.getElementById('pc-hrvac'); if (pcv) pcv.classList.add('on'); }
@@ -8864,7 +8871,7 @@ function hrmRenderFunnel() {
   if (listWrap) listWrap.style.display = 'none';
   board.innerHTML = (v.stages || []).map(function(s) {
     var inCol = apps.filter(function(a) { return a.stage === s.key; });
-    return '<div class="hrm-col" data-stage="' + hs(s.key) + '" ondragover="hrmDragOver(event,this)" ondragleave="hrmDragLeave(event,this)" ondrop="hrmDrop(event,\'' + hs(s.key) + '\')">' +
+    return '<div class="hrm-col' + (s.hired ? ' is-hired' : '') + (inCol.length ? ' has-items' : '') + '" data-stage="' + hs(s.key) + '" ondragover="hrmDragOver(event,this)" ondragleave="hrmDragLeave(event,this)" ondrop="hrmDrop(event,\'' + hs(s.key) + '\')">' +
       '<div class="hrm-col-h"><span>' + hs(s.name) + (s.optional ? ' <span class="ps">(опц.)</span>' : '') + '</span><b>' + inCol.length + '</b></div>' +
       '<div class="hrm-col-b">' + (inCol.map(function(a) { return hrmFunCard(a, v); }).join('') || '<div class="hrm-col-empty">Порожньо</div>') + '</div></div>';
   }).join('');

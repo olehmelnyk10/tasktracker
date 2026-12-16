@@ -113,4 +113,27 @@ describe('GAS Telegram & Notifications', () => {
     assert.ok(t.calls.mail.length > prevMail);
     assert.ok(t.calls.mail.some(m => m[0].subject.includes('Дедлайн завтра')));
   });
+
+  it('_notifyMany batches multiple Telegram recipients via UrlFetchApp.fetchAll', () => {
+    const t = createSandbox({
+      fetchResponse: JSON.stringify({ ok: true, result: { message_id: 2 } }),
+      sheets: {
+        Users: [
+          USERS_HDR,
+          ['ann', 'Анна', 'Sales', 'Співробітник', 'p', '11111', '', 'ann@x', ''],
+          ['bob', 'Боб', 'IT', 'Співробітник', 'p', '22222', '', 'bob@x', ''],
+          ['off', 'Деакт', 'IT', 'Співробітник', 'p', '33333', '', 'off@x', 'деактивований']
+        ],
+        Settings: [
+          ['key', 'value'],
+          ['TG_TOKEN', 'BOT_TOK']
+        ]
+      }
+    });
+
+    t.api._notifyMany(['ann', 'bob', 'off'], '🎯 Нова задача', 'Деталі', 'newTask');
+    assert.equal(t.calls.fetchAll, 1);
+    assert.equal(t.calls.fetch.length, 2);
+    assert.equal(t.calls.mail.length, 2);
+  });
 });

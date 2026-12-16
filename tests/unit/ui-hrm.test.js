@@ -24,7 +24,7 @@ const HRM_FNS = ['getHrmBootstrap', 'getHrmRequest', 'getHrmVacancy', 'getHrmCan
   'saveHrRequest', 'reviewHrRequest', 'updateHrVacancy', 'checkCandidateDuplicate', 'saveHrCandidate',
   'attachCandidateToVacancy', 'moveCandidateStage', 'saveInterviewFeedback', 'closeCandidateSelection', 'uploadHrResume',
   'confirmCandidateStart', 'cancelPreboarding', 'updateHrOnboarding', 'saveOnboardingTask', 'toggleOnboardingTask', 'completeOnboarding',
-  'saveChecklistTemplate', 'deleteChecklistTemplate', 'getHrDashboard'];
+  'saveChecklistTemplate', 'deleteChecklistTemplate', 'getHrDashboard', 'addCandidateNote', 'deleteCandidateNote'];
 
 describe('UI HRM: API mapping, canon, demo', () => {
   it('_argsToParams maps every HRM function to the keys _route reads, caller last', () => {

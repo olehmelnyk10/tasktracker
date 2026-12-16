@@ -103,6 +103,8 @@ function _route(fn, p) {
     case "attachCandidateToVacancy":return _ok(attachCandidateToVacancy(p.candidateId, p.vacancyId, p.caller));
     case "moveCandidateStage":      return _ok(moveCandidateStage(p.appId, p.toStage, p.extraData||{}, p.caller));
     case "saveInterviewFeedback":   return _ok(saveInterviewFeedback(p.appId, p.feedback, p.caller));
+    case "addCandidateNote":        return _ok(addCandidateNote(p.candidateId, p.data, p.caller));
+    case "deleteCandidateNote":     return _ok(deleteCandidateNote(p.noteId, p.caller));
     case "closeCandidateSelection": return _ok(closeCandidateSelection(p.appId, p.closeReason, p.closeComment||"", p.caller));
     case "uploadHrResume":          return _ok(uploadHrResume(p.candidateId, p.fileName, p.base64, p.mimeType, p.caller));
     case "confirmCandidateStart":   return _ok(confirmCandidateStart(p.id, p.actualDate||"", p.createEmployee === true, p.caller));
@@ -4018,6 +4020,11 @@ const HRM_SHEETS = _hrmDeepFreeze({
     "source","resumeUrl","resumeFileId","profileUrl",
     "recruiterLogin","comment","createdBy","createdAt","updatedAt"
   ],
+  // Interaction log of a candidate (calls, messages, meetings, notes). Private, like comment:
+  // only "full" access (HR, recruiter of the candidate/vacancy). applicationId is optional.
+  HR_CandidateNotes: [
+    "id","candidateId","applicationId","type","text","authorLogin","createdAt","updatedAt"
+  ],
   // Зв'язка M:N кандидат ↔ вакансія: етап і результат окремо для кожної вакансії.
   HR_CandidateVacancies: [
     "id","candidateId","vacancyId","stage","prevStage","stageChangedAt","stageChangedBy",
@@ -4369,7 +4376,7 @@ const HRM_NUM_FIELDS = _hrmDeepFreeze(["slots", "slotsTotal", "slotsFilled", "so
 const HRM_FLAG_FIELDS = _hrmDeepFreeze(["required", "isDefault", "active"]);
 const HRM_JSON_FIELDS = _hrmDeepFreeze(["interviewers", "stages", "kbLinks", "blocks", "items"]);
 const HRM_LONG_FIELDS = _hrmDeepFreeze(["duties", "requirements", "conditions", "selectionInfo", "comment",
-  "description", "managerFeedback", "screeningResult", "testTask", "testResult", "offerTerms", "closeComment", "result"]);
+  "description", "managerFeedback", "screeningResult", "testTask", "testResult", "offerTerms", "closeComment", "result", "text"]);
 const HRM_CANDIDATE_PRIVATE = _hrmDeepFreeze(["phone", "phoneNorm", "email", "emailNorm", "resumeUrl", "resumeFileId",
   "profileUrl", "comment"]);
 const HRM_APP_PRIVATE = _hrmDeepFreeze(["salaryExpectation", "offerTerms", "screeningResult", "closeComment"]);
@@ -4659,12 +4666,25 @@ function _hrmScope(ctx) {
     if (r.vacancyId && vac[r.vacancyId]) req[r.id] = true;
   });
 
+  // Candidates are visible below "full" only to those they were handed over to for evaluation:
+  // the vacancy customer and vacancy interviewers (all candidates), an interviewer of a single
+  // candidate (that candidate only) and the directorate (all, masked). Seeing the vacancy card
+  // (same dept / request author) does not grant access to its candidates.
+  // vacCand: "all" | "own" | "none" - which candidates of the vacancy the caller sees.
+  const vacCand = {};
+  vacs.forEach(v => {
+    const lv = vac[v.id];
+    if (lv === "full" || ctx.isDir || _hrmLogin(v.customerLogin) === me ||
+      _hrmLogins(v.interviewers).indexOf(me) !== -1) vacCand[v.id] = "all";
+    else vacCand[v.id] = "none";
+  });
   const app = {};
   apps.forEach(a => {
     const lv = vac[a.vacancyId];
     if (lv === "full") app[a.id] = "full";
-    else if (lv === "mgr" || _hrmLogins(a.interviewers).indexOf(me) !== -1) app[a.id] = "mgr";
+    else if (vacCand[a.vacancyId] === "all" || _hrmLogins(a.interviewers).indexOf(me) !== -1) app[a.id] = "mgr";
   });
+  apps.forEach(a => { if (app[a.id] && vacCand[a.vacancyId] === "none") vacCand[a.vacancyId] = "own"; });
   // Інтервʼюер окремого кандидата бачить картку вакансії (обмежено), але лише свої застосунки в ній.
   apps.forEach(a => { if (app[a.id] && !vac[a.vacancyId]) vac[a.vacancyId] = "mgr"; });
 
@@ -4699,7 +4719,7 @@ function _hrmScope(ctx) {
     }
   });
 
-  ctx._scope = { req, vac, app, cand, onb, task, reqById, vacById };
+  ctx._scope = { req, vac, vacCand, app, cand, onb, task, reqById, vacById };
   return ctx._scope;
 }
 
@@ -4735,10 +4755,11 @@ function _hrmOnbView(o, level) {
   return out;
 }
 
-function _hrmVacView(v, level) {
+function _hrmVacView(v, level, candAccess) {
   const out = _hrmPublic(v);
   out.stages = _hrmVacStages(v);
   out.accessLevel = level;
+  out.candidatesAccess = level === "full" ? "all" : (candAccess || "none");
   return out;
 }
 
@@ -4777,7 +4798,8 @@ function _hrmConstants() {
     funnels: { expert: _hrmFunnelTemplate("expert"), mass: _hrmFunnelTemplate("mass") },
     onboardingBlocks: _hrmClone(HRM_ONBOARDING_BLOCKS),
     kbSections: _hrmClone(HRM_KB_SECTIONS),
-    kbStatuses: _hrmClone(HRM_KB_STATUSES)
+    kbStatuses: _hrmClone(HRM_KB_STATUSES),
+    noteTypes: _hrmClone(HRM_NOTE_TYPES)
   };
 }
 
@@ -4818,7 +4840,7 @@ function getHrmBootstrap(callerLogin) {
         isHr: ctx.isHr, isRecruiter: ctx.isRec, isManager: ctx.isMgr },
       constants: _hrmConstants(),
       requests: T("HR_Requests").filter(r => sc.req[r.id]).map(_hrmPublic),
-      vacancies: T("HR_Vacancies").filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id])),
+      vacancies: T("HR_Vacancies").filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id])),
       applications: T("HR_CandidateVacancies").filter(a => sc.app[a.id]).map(a => _hrmMaskApp(a, sc.app[a.id])),
       candidates: T("HR_Candidates").filter(c => sc.cand[c.id]).map(c => _hrmMaskCandidate(c, sc.cand[c.id])),
       onboarding: T("HR_Onboarding").filter(o => sc.onb[o.id]).map(o => _hrmOnbView(o, sc.onb[o.id])),
@@ -4856,7 +4878,7 @@ function getHrmVacancy(id, callerLogin) {
       .map(h => _hrmPublic(h));
     return {
       ok: true,
-      vacancy: _hrmVacView(v, lv),
+      vacancy: _hrmVacView(v, lv, sc.vacCand[v.id]),
       request: sc.req[v.requestId] && sc.reqById[v.requestId] ? _hrmPublic(sc.reqById[v.requestId]) : null,
       applications: apps.map(a => _hrmMaskApp(a, sc.app[a.id])),
       candidates: ctx.t("HR_Candidates").rows.filter(c => candIds.has(c.id) && sc.cand[c.id])
@@ -4882,8 +4904,10 @@ function getHrmCandidate(id, callerLogin) {
       candidate: _hrmMaskCandidate(c, sc.cand[c.id]),
       applications: apps.map(a => _hrmMaskApp(a, sc.app[a.id])),
       vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] && apps.some(a => a.vacancyId === v.id))
-        .map(v => _hrmVacView(v, sc.vac[v.id])),
-      history
+        .map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id])),
+      history,
+      // Notes are private: a non-full caller gets an empty list, not a masked one.
+      notes: _hrmCandidateNotes(ctx, sc, c).map(_hrmPublic)
     };
   });
 }
@@ -4914,14 +4938,15 @@ function searchHrm(query, callerLogin) {
       requests: ctx.t("HR_Requests").rows.filter(r => sc.req[r.id] &&
         _hrmMatches(q, [r.number, r.position, r.dept, r.facilityName, r.city])).map(_hrmPublic),
       vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] &&
-        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id])),
+        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id])),
       candidates: ctx.t("HR_Candidates").rows.filter(c => {
         const lv = sc.cand[c.id];
         if (!lv) return false;
         if (_hrmMatches(q, [c.fullName])) return true;
         if (lv !== "full") return false;
         if (qPhone.length >= 5 && String(c.phoneNorm).indexOf(qPhone) !== -1) return true;
-        return _hrmMatches(q, [c.email]);
+        if (_hrmMatches(q, [c.email])) return true;
+        return _hrmCandidateNotes(ctx, sc, c).some(n => _hrmMatches(q, [n.text]));
       }).map(c => _hrmMaskCandidate(c, sc.cand[c.id])),
       onboarding: ctx.t("HR_Onboarding").rows.filter(o => sc.onb[o.id] &&
         _hrmMatches(q, [o.fullName, o.position, o.dept, o.location])).map(o => _hrmOnbView(o, sc.onb[o.id]))
@@ -5426,7 +5451,6 @@ function saveInterviewFeedback(appId, feedback, callerLogin) {
   return _hrmTx(callerLogin, ctx => {
     const { a, v, c, level } = _hrmApp(ctx, appId, false);
     const canFb = level === "full" || _hrmLogin(v.customerLogin) === ctx.me ||
-      (ctx.isMgr && !ctx.isDir && v.dept === ctx.u.dept) ||
       _hrmLogins(v.interviewers).indexOf(ctx.me) !== -1 || _hrmLogins(a.interviewers).indexOf(ctx.me) !== -1;
     if (!canFb) return { ok: false, err: "Недостатньо прав" };
     const f = feedback || {};
@@ -5449,6 +5473,85 @@ function saveInterviewFeedback(appId, feedback, callerLogin) {
         v.title + (patch.managerScore ? "\nОцінка: " + patch.managerScore + "/5" : ""));
     }
     return { ok: true, id: a.id };
+  });
+}
+
+// ── Candidate interaction log (HR_CandidateNotes) ──
+const HRM_NOTE_TYPES = _hrmDeepFreeze(["Дзвінок", "Повідомлення", "Зустріч", "Нотатка"]);
+const HRM_NOTE_MAX_LEN = 5000;
+const HRM_NOTE_AUTHOR_DELETE_MS = 24 * 60 * 60 * 1000;
+
+// Notes are private candidate data: visible only with "full" access to the candidate.
+// A note bound to an application additionally needs "full" access to that application,
+// unless the caller owns the profile (HR, the candidate's recruiter or creator).
+function _hrmNoteVisible(ctx, sc, c, n) {
+  if (!c || sc.cand[c.id] !== "full") return false;
+  if (!n.applicationId || sc.app[n.applicationId] === "full") return true;
+  return ctx.isHr || (ctx.isRec && (_hrmLogin(c.createdBy) === ctx.me || _hrmLogin(c.recruiterLogin) === ctx.me));
+}
+
+function _hrmCandidateNotes(ctx, sc, c) {
+  if (!c || sc.cand[c.id] !== "full") return [];
+  return ctx.t("HR_CandidateNotes").rows
+    .filter(n => n.candidateId === c.id && _hrmNoteVisible(ctx, sc, c, n))
+    .sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt)));
+}
+
+// "yyyy-MM-dd HH:mm[:ss]" (Kyiv wall time, as written by nowStr) -> epoch ms; NaN if unparseable.
+function _hrmTsMs(v) {
+  if (v instanceof Date) return v.getTime();
+  const m = String(v || "").match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})(?::(\d{2}))?/);
+  if (!m) return NaN;
+  try { return Utilities.parseDate(m[1] + " " + m[2] + ":" + (m[3] || "00"), TZ, "yyyy-MM-dd HH:mm:ss").getTime(); }
+  catch(_) { return NaN; }
+}
+
+function addCandidateNote(candidateId, data, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const c = ctx.t("HR_Candidates").rows.find(x => x.id === String(candidateId || ""));
+    if (!c || sc.cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+    const d = data || {};
+    const type = String(d.type || "Нотатка").trim();
+    if (HRM_NOTE_TYPES.indexOf(type) === -1) return { ok: false, err: "Невідомий тип взаємодії: " + type };
+    const text = String(d.text || "").trim();
+    if (!text) return { ok: false, err: "Введіть текст нотатки" };
+    if (text.length > HRM_NOTE_MAX_LEN) return { ok: false, err: "Текст задовгий (максимум " + HRM_NOTE_MAX_LEN + " символів)" };
+    let applicationId = "";
+    if (d.applicationId) {
+      const a = ctx.t("HR_CandidateVacancies").rows.find(x => x.id === String(d.applicationId) && x.candidateId === c.id);
+      if (!a || sc.app[a.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+      applicationId = a.id;
+    }
+    const now = nowStr();
+    const n = _hrmInsert(ctx.t("HR_CandidateNotes"), {
+      id: _hrmUid("CNT"), candidateId: c.id, applicationId, type, text,
+      authorLogin: ctx.me, createdAt: now, updatedAt: now
+    });
+    _hrmAudit(ctx.me, "candidateNote", n.id, "create", "type", "", type, c.id + (applicationId ? " → " + applicationId : ""));
+    return { ok: true, id: n.id, note: _hrmPublic(n) };
+  });
+}
+
+// HR may delete any visible note; the author only within 24 hours of creation.
+function deleteCandidateNote(noteId, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const N = ctx.t("HR_CandidateNotes");
+    const n = N.rows.find(x => x.id === String(noteId || ""));
+    const c = n ? ctx.t("HR_Candidates").rows.find(x => x.id === n.candidateId) : null;
+    if (!n || !_hrmNoteVisible(ctx, sc, c, n)) return { ok: false, err: HRM_NOT_FOUND };
+    if (!ctx.isHr) {
+      if (_hrmLogin(n.authorLogin) !== ctx.me) return { ok: false, err: "Видалити нотатку може лише її автор або HR" };
+      const ms = _hrmTsMs(n.createdAt);
+      if (isNaN(ms) || Date.now() - ms > HRM_NOTE_AUTHOR_DELETE_MS)
+        return { ok: false, err: "Автор може видалити нотатку лише протягом 24 годин після створення" };
+    }
+    N.sheet.deleteRow(n._row);
+    N.rows = N.rows.filter(x => x !== n);
+    N.rows.forEach(x => { if (x._row > n._row) x._row--; });
+    _hrmAudit(ctx.me, "candidateNote", n.id, "delete", "type", n.type, "", c.id + ": " + n.text);
+    return { ok: true, id: n.id };
   });
 }
 
@@ -6034,6 +6137,7 @@ const HRM_LOGIN_COLUMNS = _hrmDeepFreeze({
   HR_Requests: { plain: ["authorLogin", "customerLogin", "recruiterLogin", "reviewedBy"] },
   HR_Vacancies: { plain: ["customerLogin", "recruiterLogin", "createdBy"], list: ["interviewers"] },
   HR_Candidates: { plain: ["recruiterLogin", "createdBy"] },
+  HR_CandidateNotes: { plain: ["authorLogin"] },
   HR_CandidateVacancies: { plain: ["stageChangedBy", "createdBy"], list: ["interviewers"] },
   HR_Onboarding: { plain: ["managerLogin", "mentorLogin", "employeeLogin", "createdBy"] },
   HR_OnboardingTasks: { plain: ["assigneeLogin", "completedBy"] },

@@ -5,7 +5,7 @@
 // search, deep links #hrm-cand= / #hrm-vac=, dashboard CSV export or a draft KB article.
 const { test, expect } = require('@playwright/test');
 const { attachHarness } = require('./helpers/e2e-harness');
-const { hrmSeed } = require('./helpers/hrm-seed');
+const { HRM_USERS, hrmSeed } = require('./helpers/hrm-seed');
 const { AuthPage } = require('./pages/AuthPage');
 const { InfoPage } = require('./pages/InfoPage');
 const { HrmPage } = require('./pages/HrmPage');
@@ -144,6 +144,58 @@ test.describe('HRM scenario C: templates, KB and cross-department isolation', ()
     const hrCsv = await hrm.exportCsv();
     expect(hrCsv.text).toContain('Секретна вакансія');
   });
+  test('same-department manager sees the vacancy but candidates only after becoming their interviewer', async ({ page }) => {
+    const users = HRM_USERS.concat([{ login: 'mgr3@x', name: 'Керівник Продажів 2', dept: 'Sales', role: 'Керівник' }]);
+    const app = await attachHarness(page, hrmSeed({ users }));
+    const sb = app.sandbox;
+    // Sales vacancy filed by mgr@x (the customer) with two candidates.
+    const req = sb.api.saveHrRequest({ type: 'expert', position: 'Менеджер з продажу', slots: 1, city: 'Київ' }, 'mgr@x');
+    expect(req.ok, JSON.stringify(req)).toBe(true);
+    const ap = sb.api.reviewHrRequest(req.id, 'approve', { recruiterLogin: 'rec@x' }, 'hr@x');
+    expect(ap.ok, JSON.stringify(ap)).toBe(true);
+    const c1 = sb.api.saveHrCandidate({ fullName: 'Перший Кандидат', phone: '+380501112233', vacancyId: ap.vacancyId }, 'rec@x');
+    const c2 = sb.api.saveHrCandidate({ fullName: 'Другий Кандидат', phone: '+380504445566', vacancyId: ap.vacancyId }, 'rec@x');
+    expect(c1.ok && c2.ok).toBe(true);
+    const cands = table(sb, 'HR_Candidates');
+    const id1 = cands.find((c) => c.fullName === 'Перший Кандидат').id;
+
+    const auth = new AuthPage(page);
+    const hrm = new HrmPage(page);
+    await app.open();
+    await auth.login('mgr3@x', 'p');
+    await auth.expectLoggedIn();
+
+    // The vacancy is visible, its funnel is empty with an explanation.
+    await hrm.openFunnelFor('Менеджер з продажу');
+    await expect(page.locator('#hrFunEmpty')).toHaveText('Кандидати видно замовнику та інтервʼюерам');
+    await expect(hrm.funnelBoard.locator('.hrm-card[data-app]')).toHaveCount(0);
+    await hrm.gotoHash('#hrm-vac=' + ap.vacancyId);
+    await expect(hrm.vacModal).toBeVisible();
+    await expect(hrm.vacModal.locator('#hrVcCandHidden')).toHaveText('Кандидати видно замовнику та інтервʼюерам');
+    await hrm.closeModal(hrm.vacModal);
+
+    // Candidate registry and deep link.
+    await hrm.openCandidates();
+    await expect(hrm.candList).not.toContainText('Перший Кандидат');
+    await hrm.gotoHash('#hrm-cand=' + id1);
+    await hrm.expectToast(NO_ACCESS);
+    await expect(hrm.candCard).toBeHidden();
+
+    // Recruiter names mgr3 as interviewer of the second candidate only.
+    const mv = sb.api.moveCandidateStage(c2.applicationId, 'screening', { interviewers: ['mgr3@x'] }, 'rec@x');
+    expect(mv.ok, JSON.stringify(mv)).toBe(true);
+    await relogin(auth, 'mgr3@x');
+    await hrm.openFunnelFor('Менеджер з продажу');
+    await expect(hrm.funnelCard('Другий Кандидат')).toBeVisible();
+    await expect(hrm.funnelCard('Перший Кандидат')).toHaveCount(0);
+
+    // Positive control: the customer sees both candidates.
+    await relogin(auth, 'mgr@x');
+    await hrm.openFunnelFor('Менеджер з продажу');
+    await expect(hrm.funnelCard('Перший Кандидат')).toBeVisible();
+    await expect(hrm.funnelCard('Другий Кандидат')).toBeVisible();
+  });
+
   test('HR-section access: HR limits who sees and edits the section, a recruiter then creates there', async ({ page }) => {
     const app = await attachHarness(page, hrmSeed());
     const auth = new AuthPage(page);

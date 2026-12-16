@@ -24,6 +24,7 @@ function sandbox() {
         ['rec2', 'Рекрутер Два', 'HR', 'Співробітник', 'x', '', '', 'rec2@x', '', '', 'TRUE'],
         ['mgr', 'Керівник Продажів', 'Sales', 'Керівник', 'x', '', '', 'mgr@x', '', '', ''],
         ['mgr2', 'Керівник ІТ', 'IT', 'Керівник', 'x', '', '', 'mgr2@x', '', '', ''],
+        ['mgr3', 'Керівник Продажів 2', 'Sales', 'Керівник', 'x', '', '', 'mgr3@x', '', '', ''],
         ['dir', 'Директор', 'Керівництво', 'Дирекція', 'x', '', '', 'dir@x', '', '', ''],
         ['ann', 'Анна', 'Sales', 'Співробітник', 'x', '', '', 'ann@x', '', '', ''],
         ['bob', 'Боб', 'IT', 'Співробітник', 'x', '', '', 'bob@x', '', '', '']
@@ -354,7 +355,7 @@ describe('HRM RBAC, search and dashboard', () => {
     return { t, vacancyId, req, a };
   }
 
-  it('manager of the dept sees masked data; other dept manager gets nothing', () => {
+  it('customer (request author) sees masked data; other dept manager gets nothing', () => {
     const { t, vacancyId, req, a } = world();
     const boot = t.api.getHrmBootstrap('mgr');
     assert.equal(boot.vacancies.length, 1);
@@ -379,6 +380,70 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(full.candidate.phone, '+38 (067) 111-22-33');
     assert.equal(full.applications[0].salaryExpectation, '50000');
     assert.ok(full.history.length > 0);
+  });
+
+  it('same-dept manager without a role sees the vacancy but none of its candidates', () => {
+    const { t, vacancyId, req, a } = world();
+    const boot = t.api.getHrmBootstrap('mgr3');
+    assert.equal(boot.requests.length, 1, 'request of own dept stays visible');
+    assert.equal(boot.vacancies.length, 1, 'vacancy card stays visible');
+    assert.equal(boot.vacancies[0].accessLevel, 'mgr');
+    assert.equal(boot.vacancies[0].candidatesAccess, 'none');
+    assert.equal(boot.applications.length, 0, 'funnel is empty');
+    assert.equal(boot.candidates.length, 0);
+
+    const vac = t.api.getHrmVacancy(vacancyId, 'mgr3');
+    assert.equal(vac.ok, true);
+    assert.equal(vac.vacancy.candidatesAccess, 'none');
+    assert.equal(vac.applications.length + vac.candidates.length, 0);
+    assert.equal(t.api.getHrmRequest(req.id, 'mgr3').ok, true);
+    assert.equal(t.api.getHrmCandidate(a.id, 'mgr3').err, NOT_FOUND, 'direct #hrm-cand link is refused');
+    assert.equal(t.api.searchHrm('Петро', 'mgr3').candidates.length, 0);
+    assert.equal(t.api.searchHrm('Бухгалтер', 'mgr3').vacancies.length, 1);
+    const fb = t.api.saveInterviewFeedback(a.applicationId, { managerScore: 4 }, 'mgr3');
+    assert.equal(fb.ok, false, 'no feedback without being customer / interviewer');
+
+    // Onboarding of the customer's hire is not visible either; vacancy KPI is.
+    toOfferAccepted(t, a.applicationId, '2026-01-10');
+    const d = t.api.getHrDashboard({ month: '2026-01' }, 'mgr3');
+    assert.equal(d.kpi.openVacancies, 1);
+    assert.equal(d.kpi.awaitingStart, 0);
+    assert.equal(t.api.getHrDashboard({ month: '2026-01' }, 'mgr').kpi.awaitingStart, 1, 'customer sees it');
+  });
+
+  it('interviewer of one candidate sees only that candidate; vacancy interviewer and customer see all', () => {
+    const { t, vacancyId, a } = world();
+    const b = addCandidate(t, vacancyId, '0675556677', 'Ольга Шевчук');
+    t.api.moveCandidateStage(b.applicationId, 'screening', { interviewers: ['mgr3'] }, 'rec');
+
+    const boot = t.api.getHrmBootstrap('mgr3');
+    assert.deepEqual(j(boot.applications.map(x => x.id)), [b.applicationId]);
+    assert.deepEqual(j(boot.candidates.map(x => x.id)), [b.id]);
+    assert.equal(boot.candidates[0].phone, undefined, 'still masked');
+    assert.equal(boot.vacancies[0].candidatesAccess, 'own');
+    assert.equal(t.api.getHrmCandidate(b.id, 'mgr3').ok, true);
+    assert.equal(t.api.getHrmCandidate(a.id, 'mgr3').err, NOT_FOUND);
+    assert.equal(t.api.getHrmVacancy(vacancyId, 'mgr3').applications.length, 1);
+    assert.equal(t.api.searchHrm('Петро', 'mgr3').candidates.length, 0);
+    assert.equal(t.api.searchHrm('Ольга', 'mgr3').candidates.length, 1);
+    assert.equal(t.api.saveInterviewFeedback(b.applicationId, { managerScore: 4 }, 'mgr3').ok, true);
+    assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 4 }, 'mgr3').ok, false);
+
+    const cust = t.api.getHrmBootstrap('mgr');
+    assert.equal(cust.applications.length, 2, 'customer sees all candidates');
+    assert.equal(cust.vacancies[0].candidatesAccess, 'all');
+    assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 5 }, 'mgr').ok, true);
+
+    const dir = t.api.getHrmBootstrap('dir');
+    assert.equal(dir.applications.length, 2, 'Дирекція sees all candidates');
+    assert.ok(dir.candidates.every(c => c.phone === undefined), 'masked for Дирекція');
+    assert.equal(t.api.getHrmCandidate(a.id, 'dir').ok, true);
+
+    assert.equal(t.api.updateHrVacancy(vacancyId, { interviewers: ['mgr3'] }, 'hr').ok, true);
+    const vi = t.api.getHrmBootstrap('mgr3');
+    assert.equal(vi.applications.length, 2, 'vacancy interviewer sees all candidates');
+    assert.equal(vi.vacancies[0].candidatesAccess, 'all');
+    assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 3 }, 'mgr3').ok, true);
   });
 
   it('plain employee sees only own requests', () => {

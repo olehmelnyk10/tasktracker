@@ -70,7 +70,7 @@ function col(t, sheet, header) {
 }
 
 describe('HRM phase 5: rename covers every HR_* login column', () => {
-  it('rewrites plain and JSON-list login columns on all 9 HR sheets and InfoRecords.ownerLogin', () => {
+  it('rewrites plain and JSON-list login columns on all 10 HR sheets and InfoRecords.ownerLogin', () => {
     const t = sandbox();
     // bob: vacancy interviewer, application interviewer, mentor, newcomer, task assignee, completedBy, audit actor.
     const { vacancyId } = openVacancy(t, { interviewers: ['bob'] });
@@ -91,7 +91,7 @@ describe('HRM phase 5: rename covers every HR_* login column', () => {
     assert.equal(t.api.updateUser('hr', { login: 'olena' }, 'admin').ok, true);
 
     const spec = j(t.run('HRM_LOGIN_COLUMNS'));
-    assert.equal(Object.keys(spec).length, 9, 'all HR sheets are listed');
+    assert.equal(Object.keys(spec).length, 10, 'all HR sheets are listed');
     for (const sheet of Object.keys(spec)) {
       for (const h of spec[sheet].plain || []) {
         for (const v of col(t, sheet, h)) assert.ok(!['bob', 'hr'].includes(v.toLowerCase()), sheet + '.' + h + ' = ' + v);

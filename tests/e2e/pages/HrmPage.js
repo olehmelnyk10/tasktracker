@@ -163,6 +163,25 @@ class HrmPage {
     await this.startModal.waitFor({ state: 'hidden' });
   }
 
+  // Unified "Історія взаємодій" section of the candidate card (notes + stage history).
+  get candTimeline() {
+    return this.candCard.locator('#hrCdTimeline');
+  }
+
+  timelineNote(text) {
+    return this.candTimeline.locator('.hrm-tl-note').filter({ hasText: text });
+  }
+
+  async addNote({ type, text, vacancy }) {
+    const form = this.candCard.locator('#hrCdNoteForm');
+    if (type) await form.locator('#hrCdNoteType').selectOption(type);
+    if (vacancy !== undefined) await form.locator('#hrCdNoteApp').selectOption(vacancy ? { label: vacancy } : '');
+    await form.locator('#hrCdNoteText').fill(text);
+    await form.getByRole('button', { name: 'Додати нотатку' }).click();
+    await this.expectToast('Нотатку додано');
+    await expect(this.timelineNote(text)).toBeVisible();
+  }
+
   async openOnboardingFromCandidate() {
     await this.candCard.getByRole('button', { name: 'Картка адаптації' }).click();
     await this.onbCard.waitFor({ state: 'visible' });

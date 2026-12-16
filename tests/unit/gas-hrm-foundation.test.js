@@ -10,7 +10,7 @@ const j = v => JSON.parse(JSON.stringify(v));
 const SEED_GS = path.resolve(__dirname, '..', '..', 'HrFacilitiesSeed.gs');
 const USERS_HDR = ['login', 'name', 'dept', 'role', 'password', 'tgChatId', 'tgUsername', 'email', 'status', 'hrAccess', 'recruiterAccess'];
 const TASKS_HDR = ['id', 'title', 'desc', 'dept', 'priority', 'deadline', 'executors', 'coExec', 'author', 'status', 'createdAt', 'updatedAt', 'revComment', 'waitReason'];
-const HRM_NAMES = ['HR_Requests', 'HR_Vacancies', 'HR_Candidates', 'HR_CandidateVacancies', 'HR_Onboarding',
+const HRM_NAMES = ['HR_Requests', 'HR_Vacancies', 'HR_Candidates', 'HR_CandidateNotes', 'HR_CandidateVacancies', 'HR_Onboarding',
   'HR_OnboardingTasks', 'HR_ChecklistTemplates', 'HR_Facilities', 'HR_AuditLog'];
 
 function baseSheets(extra) {
@@ -132,7 +132,7 @@ describe('HRM templates', () => {
 });
 
 describe('HRM _ensureHrmSheets', () => {
-  it('creates 9 sheets with headers and seeds default checklist once', () => {
+  it('creates 10 sheets with headers and seeds default checklist once', () => {
     const t = createSandbox({ sheets: baseSheets() });
     const res = t.api._ensureHrmSheets();
     assert.deepEqual(j(Object.keys(res)), HRM_NAMES);

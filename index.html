@@ -2463,6 +2463,8 @@ function _argsToParams(fn, args) {
     'saveChecklistTemplate':   { data:a[0], caller:a[1] },
     'deleteChecklistTemplate': { id:a[0], caller:a[1] },
     'getHrDashboard':          { filters:a[0], caller:a[1] },
+    'addCandidateNote':        { candidateId:a[0], data:a[1], caller:a[2] },
+    'deleteCandidateNote':     { noteId:a[0], caller:a[1] },
   };
   return maps[fn] || (a[0] || {});
 }
@@ -8458,18 +8460,22 @@ function hrmRenderVacancyView() {
   var save = document.getElementById('hrVcSave'); if (save) save.style.display = full ? '' : 'none';
   var reqBtn = document.getElementById('hrVcReq'); if (reqBtn) reqBtn.style.display = hrmRequestById(v.requestId) ? '' : 'none';
 }
+var HRM_CAND_HIDDEN_TEXT = 'Кандидати видно замовнику та інтервʼюерам';
 function hrmRenderStages(editable) {
   var el = document.getElementById('hrVcStages'); if (!el || !hrmVacEdit) return;
   var st = hrmVacEdit.stages, vId = hrmVacEdit.id;
   var apps = ((hrm.data && hrm.data.applications) || []).filter(function(a) { return a.vacancyId === vId; });
-  el.innerHTML = '<div class="hrm-stages">' + st.map(function(s, i) {
+  // Callers without access to the vacancy's candidates get a hint instead of misleading zero counters.
+  var vv = hrmVacancyById(vId), hidden = !!vv && vv.candidatesAccess === 'none';
+  el.innerHTML = (hidden ? '<div class="ps" id="hrVcCandHidden" style="margin-bottom:6px;">' + HRM_CAND_HIDDEN_TEXT + '</div>' : '') +
+    '<div class="hrm-stages">' + st.map(function(s, i) {
     var fixed = hrmStageFixed(s);
     var tag = s.key === 'new' ? 'старт' : s.triggersOnboarding ? 'запуск адаптації' : s.hired ? 'фініш' : '';
     var stCnt = apps.filter(function(a) { return (s.hired ? a.selectionStatus === 'Найнято' : a.selectionStatus === 'В роботі') && a.stage === s.key; }).length;
     return '<div class="hrm-stage">' +
       '<span class="hrm-stage-n">' + (i + 1) + '</span>' +
       (editable ? '<input class="inp" value="' + hs(s.name) + '" maxlength="60" oninput="hrmStageName(' + i + ',this.value)">' : '<span class="hrm-stage-nm">' + hs(s.name) + '</span>') +
-      '<span class="hrm-tag" style="background:var(--sf2);color:var(--tx2);" title="Кандидатів на етапі">' + stCnt + '</span>' +
+      (hidden ? '' : '<span class="hrm-tag" style="background:var(--sf2);color:var(--tx2);" title="Кандидатів на етапі">' + stCnt + '</span>') +
       (tag ? '<span class="hrm-tag">' + tag + '</span>' : '') +
       (!fixed ? '<label class="hrm-opt"><input type="checkbox"' + (s.optional ? ' checked' : '') + (editable ? '' : ' disabled') + ' onchange="hrmStageOpt(' + i + ',this.checked)"> можна пропустити</label>' : '') +
       (editable && !fixed ? '<span class="hrm-stage-btns">' +
@@ -8787,7 +8793,7 @@ function hrmRenderFunnel() {
     var c = hrmCandById(a.candidateId) || {};
     return hrmMatch(q, [c.fullName, c.source, a.nextAction]);
   });
-  if (empty) { empty.style.display = apps.length ? 'none' : ''; empty.textContent = q ? 'Нікого не знайдено' : 'Кандидатів у воронці ще немає'; }
+  if (empty) { empty.style.display = apps.length ? 'none' : ''; empty.textContent = q ? 'Нікого не знайдено' : (v.candidatesAccess === 'none' ? HRM_CAND_HIDDEN_TEXT : 'Кандидатів у воронці ще немає'); }
   if (hrmFunMode === 'list') {
     board.style.display = 'none';
     if (listWrap) listWrap.style.display = apps.length ? '' : 'none';
@@ -9161,7 +9167,7 @@ function hrmRenderCandidate() {
     hrmKVh('Резюме', full ? link(c.resumeUrl, 'Відкрити резюме') : lock) +
     hrmKVh('Профіль', full ? link(c.profileUrl, 'Відкрити профіль') : lock) +
     hrmKVh('Рекрутер', hs(hrmUserName(c.recruiterLogin) || '—')) +
-    '</div>' + (full && c.comment ? '<div style="margin-top:8px;">' + hrmKV('Коментар', c.comment) + '</div>' : '');
+    '</div>' + (full && c.comment ? '<div style="margin-top:8px;">' + hrmKV('Короткий коментар', c.comment) + '</div>' : '');
   if (full) {
     html += '<div class="hrm-upl"><input type="file" id="hrCdResume" class="inp" accept=".pdf,.doc,.docx,.rtf,.odt,.jpg,.jpeg,.png,.txt" aria-label="Файл резюме">' +
       '<button type="button" class="btn bgh bsm" onclick="hrmUploadResume()">Завантажити резюме</button>' +
@@ -9182,10 +9188,61 @@ function hrmRenderCandidate() {
   }
   html += '</div>';
   var a = hrmFind(apps, hrmCand.appId);
-  if (a) html += hrmCandAppHtml(a, hrmCandVac(a.vacancyId), r.history || [], c);
+  if (a) html += hrmCandAppHtml(a, hrmCandVac(a.vacancyId), c);
+  html += hrmCandTimelineHtml(r, full);
   body.innerHTML = html;
 }
-function hrmCandAppHtml(a, v, history, c) {
+// One timeline for the whole candidate: private notes and audit events merged by date.
+var HRM_NOTE_TYPES = ['Дзвінок','Повідомлення','Зустріч','Нотатка'];
+var HRM_NOTE_AUTHOR_DELETE_MS = 24 * 60 * 60 * 1000;
+function hrmNoteCanDelete(n) {
+  if (hrmCaps().isHr) return true;
+  if (String(n.authorLogin || '').toLowerCase().trim() !== hrmMyLogin()) return false;
+  var t = new Date(String(n.createdAt || '').replace(' ', 'T')).getTime();
+  return !isNaN(t) && Date.now() - t < HRM_NOTE_AUTHOR_DELETE_MS;
+}
+function hrmCandTimelineHtml(r, full) {
+  var html = '<div class="hrm-sec" id="hrCdTimeline"><div class="hrm-sec-h">Історія взаємодій</div>';
+  if (!full) return html + '<div class="ps">' + hrmLock('Нотатки та історія доступні рекрутеру кандидата та HR') + '</div></div>';
+  var apps = (r.applications || []).filter(hrmAppFull);
+  var vacOf = function(appId) { var a = hrmFind(r.applications, appId); return a ? hrmCandVac(a.vacancyId) : null; };
+  var vacOpts = apps.map(function(a) { var v = hrmCandVac(a.vacancyId); return { v:a.id, l:v ? v.title : 'Вакансія' }; });
+  var curApp = apps.some(function(a) { return a.id === hrmCand.appId; }) ? hrmCand.appId : '';
+  html += '<div class="hrm-panel" id="hrCdNoteForm"><div class="hrm-sub-h">Додати нотатку</div><div class="hrm-form">' +
+    hrmField('Тип', hrmSel('hrCdNoteType', HRM_NOTE_TYPES.map(function(x) { return { v:x, l:x }; }), 'Нотатка')) +
+    hrmField('Вакансія (необовʼязково)', hrmSel('hrCdNoteApp', vacOpts, curApp, 'Загальна нотатка')) +
+    hrmField('Текст', hrmTa('hrCdNoteText', '', 'Про що говорили, домовленості, наступні кроки', 3), true, true) +
+    '</div><div style="margin-top:7px;"><button type="button" class="btn bgh bsm" onclick="hrmCandAddNote()">Додати нотатку</button></div></div>';
+  var items = (r.notes || []).map(function(n) { return { ts:String(n.createdAt || ''), note:n }; })
+    .concat((r.history || []).map(function(h) { return { ts:String(h.timestamp || ''), hist:h }; }))
+    .sort(function(x, y) { return y.ts.localeCompare(x.ts); });
+  if (!items.length) return html + '<div class="ps">Подій ще немає</div></div>';
+  html += '<div class="hrm-tl" id="hrCdTl">' + items.map(function(it) {
+    if (it.hist) {
+      var h = it.hist, v = h.entityType === 'application' ? vacOf(h.entityId) : null;
+      return hrmHistItem(h, v || { stages:[] }, v ? v.title : '');
+    }
+    var n = it.note, nv = n.applicationId ? vacOf(n.applicationId) : null;
+    return '<div class="hrm-tl-i hrm-tl-note" data-note-id="' + hs(n.id) + '"><span class="hrm-tl-d">' + hs(hrmFmtDate(n.createdAt)) + '</span>' +
+      '<span class="hrm-tag">' + hs(n.type || 'Нотатка') + '</span>' + (nv ? '<span class="ps">' + hs(nv.title) + '</span>' : '') +
+      '<span class="ps">' + hs(hrmUserName(n.authorLogin)) + '</span>' +
+      (hrmNoteCanDelete(n) ? '<button type="button" class="btn bgh bsm" style="padding:1px 7px;" aria-label="Видалити нотатку" onclick="hrmCandDeleteNote(\'' + hs(n.id) + '\')">Видалити</button>' : '') +
+      '<div class="hrm-tl-txt" style="flex-basis:100%;white-space:pre-wrap;">' + hs(n.text) + '</div></div>';
+  }).join('') + '</div>';
+  return html + '</div>';
+}
+function hrmCandAddNote() {
+  if (!hrmCand) return;
+  var text = String(hrmVal('hrCdNoteText') || '').trim();
+  if (!text) { toast('Введіть текст нотатки', 'err'); return; }
+  var d = { type:hrmVal('hrCdNoteType') || 'Нотатка', text:text, applicationId:hrmVal('hrCdNoteApp') || '' };
+  hrmCall('addCandidateNote', [hrmCand.id, d], function() { toast('Нотатку додано', 'ok'); hrmFetchCandidate(); });
+}
+function hrmCandDeleteNote(id) {
+  if (!id || !confirm('Видалити нотатку?')) return;
+  hrmCall('deleteCandidateNote', [id], function() { toast('Нотатку видалено', 'ok'); hrmFetchCandidate(); });
+}
+function hrmCandAppHtml(a, v, c) {
   v = v || { stages:[] };
   var afull = hrmAppFull(a), active = a.selectionStatus === 'В роботі', caps = hrmCaps();
   var lock = hrmLock('Видно рекрутеру вакансії та HR');
@@ -9260,15 +9317,9 @@ function hrmCandAppHtml(a, v, history, c) {
   acts.push('<button type="button" class="btn bgh" onclick="hrmCandToFunnel(\'' + hs(a.vacancyId) + '\')">До воронки</button>');
   if (afull && active) acts.push('<button type="button" class="btn bdn" onclick="hrmOpenClose(\'' + hs(a.id) + '\')">Закрити відбір</button>');
   html += '<div class="hrm-actions">' + acts.join('') + '</div>';
-  // history
-  var hist = history.filter(function(h) { return (h.entityType === 'application' && h.entityId === a.id) || h.entityType === 'candidate'; })
-    .sort(function(x, y) { return String(y.timestamp || '').localeCompare(String(x.timestamp || '')); });
-  html += '<div class="hrm-sub-h" style="margin-top:12px;">Історія по вакансії</div>' + (afull
-    ? (hist.length ? '<div class="hrm-tl">' + hist.map(function(h) { return hrmHistItem(h, v); }).join('') + '</div>' : '<div class="ps">Подій ще немає</div>')
-    : '<div class="ps">' + hrmLock('Повна історія доступна рекрутеру вакансії та HR') + '</div>');
   return html + '</div>';
 }
-function hrmHistItem(h, v) {
+function hrmHistItem(h, v, vacTitle) {
   var txt;
   switch (h.action) {
     case 'stage': txt = 'Етап: ' + (h.oldValue ? hrmStgName(v, h.oldValue) : '—') + ' → ' + hrmStgName(v, h.newValue); break;
@@ -9279,7 +9330,8 @@ function hrmHistItem(h, v) {
     default: txt = 'Оновлено' + (h.field ? ': ' + h.field : '');
   }
   if (h.detail && h.action !== 'create') txt += ' (' + h.detail + ')';
-  return '<div class="hrm-tl-i"><span class="hrm-tl-d">' + hs(hrmFmtDate(h.timestamp)) + '</span><span>' + hs(txt) + '</span><span class="ps">' + hs(hrmUserName(h.actor)) + '</span></div>';
+  return '<div class="hrm-tl-i"><span class="hrm-tl-d">' + hs(hrmFmtDate(h.timestamp)) + '</span><span>' + hs(txt) + '</span>' +
+    (vacTitle ? '<span class="ps">' + hs(vacTitle) + '</span>' : '') + '<span class="ps">' + hs(hrmUserName(h.actor)) + '</span></div>';
 }
 function hrmCandCurApp() { return hrmCand && hrmCand.data ? hrmFind(hrmCand.data.applications, hrmCand.appId) : null; }
 function hrmCandToFunnel(vacId) { closeM('mHrCand'); hrmOpenFunnel(vacId); }
@@ -9777,6 +9829,7 @@ function _hrmDemoDb() {
       vacancyStatuses: ['Чернетка','На погодженні','Відкрита','На паузі','Закрита наймом','Скасована'],
       selectionStatuses: ['В роботі','Найнято','Відбір завершено'],
       closeReasons: ['Відмова компанії','Кандидат відмовився','Не вийшов на звʼязок','Не вийшов на роботу'],
+      noteTypes: ['Дзвінок','Повідомлення','Зустріч','Нотатка'],
       onboardingStatuses: ['Очікує виходу','На адаптації','Завершено','Скасовано'],
       taskStatuses: ['Заплановано','Готово','Скасовано'],
       assigneeRoles: ['HR','Керівник','Наставник','Системний адміністратор','Новачок'],
@@ -9802,7 +9855,7 @@ function _hrmDemoDb() {
         customerLogin:'demo', recruiterLogin:'demo', interviewers:['ivanov'], funnelType:'mass', stages:JSON.parse(JSON.stringify(massStages)),
         kbLinks:[{ title:'', recordId:'I-5', url:'' }], openedAt:today, createdBy:'demo', createdAt:today, updatedAt:today }
     ],
-    applications: [], candidates: [], onboarding: [], onboardingTasks: [], checklistTemplates: [], history: []
+    applications: [], candidates: [], onboarding: [], onboardingTasks: [], checklistTemplates: [], history: [], notes: []
   };
   _hrmDemoSeed(_hrmDemoStore);
   return _hrmDemoStore;
@@ -9911,6 +9964,14 @@ function _hrmDemoSeed(db) {
   h(9, 'demo', 'application', 'A-4', 'stage', 'stage', 'new', 'screening'); h(5, 'demo', 'application', 'A-4', 'stage', 'stage', 'screening', 'interview');
   h(3, 'tkach', 'application', 'A-4', 'feedback', 'managerScore', '', '4'); h(1, 'demo', 'application', 'A-4', 'stage', 'stage', 'interview', 'offer');
   h(4, 'demo', 'application', 'A-7', 'close', 'selectionStatus', 'В роботі', 'Кандидат відмовився', 'Прийняв інший офер');
+  var note = function(id, daysAgo, candId, appId, type, text, author) {
+    var ts = dd(-daysAgo) + ' 11:' + (10 + db.notes.length * 7);
+    db.notes.push({ id:id, candidateId:candId, applicationId:appId || '', type:type, text:text, authorLogin:author, createdAt:ts, updatedAt:ts });
+  };
+  db.notes = [];
+  note('CNT-1', 11, 'C-1', 'A-1', 'Дзвінок', 'Перший дзвінок: цікавить графік 2/2, готова вийти через тиждень.', 'demo');
+  note('CNT-2', 3, 'C-2', 'A-2', 'Зустріч', 'Зустріч на обʼєкті з шеф-кухарем, пройшла пробну зміну.', 'demo');
+  note('CNT-3', 1, 'C-2', '', 'Повідомлення', 'Надіслали у Viber перелік документів для оформлення.', 'demo');
   db.seq = 50;
 }
 function _hrmDemoVac(db, id) { return db.vacancies.filter(function(v) { return v.id === id; })[0] || null; }
@@ -9992,7 +10053,8 @@ function _hrmDemo(fn, p) {
   var HRM_FNS = ['getHrmBootstrap','getHrmRequest','getHrmVacancy','getHrmCandidate','getHrmOnboarding','searchHrm','saveHrRequest',
     'reviewHrRequest','updateHrVacancy','checkCandidateDuplicate','saveHrCandidate','attachCandidateToVacancy','moveCandidateStage',
     'saveInterviewFeedback','closeCandidateSelection','uploadHrResume','confirmCandidateStart','cancelPreboarding','updateHrOnboarding','saveOnboardingTask',
-    'toggleOnboardingTask','completeOnboarding','saveChecklistTemplate','deleteChecklistTemplate','getHrDashboard'];
+    'toggleOnboardingTask','completeOnboarding','saveChecklistTemplate','deleteChecklistTemplate','getHrDashboard',
+    'addCandidateNote','deleteCandidateNote'];
   if (HRM_FNS.indexOf(fn) === -1) return null;
   var db = _hrmDemoDb(), now = new Date().toISOString().slice(0, 16).replace('T', ' ');
   var find = function(list, id) { return list.filter(function(x) { return x.id === id; })[0] || null; };
@@ -10019,7 +10081,28 @@ function _hrmDemo(fn, p) {
       var hids = happs.map(function(a) { return a.id; });
       return _hrmDemoClone({ ok:true, candidate:hc, applications:happs.map(full),
         vacancies:db.vacancies.filter(function(v) { return happs.some(function(a) { return a.vacancyId === v.id; }); }).map(full),
-        history:db.history.filter(function(x) { return (x.entityType === 'candidate' && x.entityId === hc.id) || (x.entityType === 'application' && hids.indexOf(x.entityId) !== -1); }) });
+        history:db.history.filter(function(x) { return (x.entityType === 'candidate' && x.entityId === hc.id) || (x.entityType === 'application' && hids.indexOf(x.entityId) !== -1); }),
+        notes:(db.notes || []).filter(function(n) { return n.candidateId === hc.id; })
+          .sort(function(x, y) { return String(y.createdAt).localeCompare(String(x.createdAt)); }) });
+    case 'addCandidateNote':
+      var nc = find(db.candidates, p[0]), nd = p[1] || {};
+      if (!nc) return { ok:false, err:'Не знайдено або немає доступу' };
+      var ntype = nd.type || 'Нотатка', ntext = String(nd.text || '').trim(), napp = String(nd.applicationId || '');
+      if (db.constants.noteTypes.indexOf(ntype) === -1) return { ok:false, err:'Невідомий тип взаємодії: ' + ntype };
+      if (!ntext) return { ok:false, err:'Введіть текст нотатки' };
+      if (ntext.length > 5000) return { ok:false, err:'Текст задовгий (максимум 5000 символів)' };
+      if (napp && !db.applications.some(function(a) { return a.id === napp && a.candidateId === nc.id; })) return { ok:false, err:'Не знайдено або немає доступу' };
+      db.notes = db.notes || [];
+      var nn = { id:nid('CNT'), candidateId:nc.id, applicationId:napp, type:ntype, text:ntext, authorLogin:DEMO.me.login, createdAt:now, updatedAt:now };
+      db.notes.push(nn);
+      audit('candidateNote', nn.id, 'create', 'type', '', ntype, nc.id + (napp ? ' → ' + napp : ''));
+      return _hrmDemoClone({ ok:true, id:nn.id, note:nn });
+    case 'deleteCandidateNote':
+      var dn = find(db.notes || [], p[0]);
+      if (!dn) return { ok:false, err:'Не знайдено або немає доступу' };
+      db.notes = db.notes.filter(function(n) { return n.id !== dn.id; });
+      audit('candidateNote', dn.id, 'delete', 'type', dn.type, '', dn.candidateId + ': ' + dn.text);
+      return { ok:true, id:dn.id };
     case 'getHrmOnboarding':
       var ho = find(db.onboarding, p[0]); if (!ho) return { ok:false, err:'Не знайдено або немає доступу' };
       return _hrmDemoClone({ ok:true, onboarding:full(ho), tasks:db.onboardingTasks.filter(function(t) { return t.onboardingId === ho.id; }) });

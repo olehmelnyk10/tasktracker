@@ -501,6 +501,11 @@ function createSandbox(opts) {
   const gsPath = opts.gsPath || DEFAULT_GS;
   const code = fs.readFileSync(gsPath, 'utf8');
   vm.runInContext(code, sandbox, { filename: 'Code_v5_api.gs' });
+  // Extra project .gs files (e.g. HrFacilitiesSeed.gs): in Apps Script all files share
+  // one global scope, so they are loaded into the same context.
+  (opts.extraGsPaths || []).forEach(p => {
+    vm.runInContext(fs.readFileSync(p, 'utf8'), sandbox, { filename: path.basename(p) });
+  });
 
   // api.updateUser(...) -> реальна функція з vm-контексту
   const api = new Proxy({}, { get: (_t, k) => sandbox[k] });

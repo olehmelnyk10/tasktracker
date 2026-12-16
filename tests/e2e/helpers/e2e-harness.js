@@ -1,6 +1,10 @@
 'use strict';
 
+const path = require('path');
 const { createSandbox } = require('../../helpers/gas-sandbox');
+
+// HR_Facilities seed (411 facilities) - loaded like a second .gs file in the GAS project.
+const HR_FACILITIES_GS = path.join(__dirname, '..', '..', '..', 'HrFacilitiesSeed.gs');
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -8,7 +12,7 @@ const TINY_PNG = Buffer.from(
 );
 
 const SHEET_HEADERS = {
-  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status', 'hrAccess'],
+  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status', 'hrAccess', 'recruiterAccess'],
   Employees: [
     'id', 'fullName', 'dept', 'position', 'phone', 'email', 'birthDate', 'managerId',
     'city', 'workSchedule', 'startDate', 'topics', 'photoUrl', 'createdAt', 'updatedAt', 'updatedBy',
@@ -46,6 +50,7 @@ function mapUser(u) {
     u.email !== undefined ? u.email : `${u.login}`,
     status,
     u.hrAccess ? 'TRUE' : '',
+    u.recruiterAccess ? 'TRUE' : '',
   ];
 }
 
@@ -170,6 +175,7 @@ async function attachHarness(page, seed = {}) {
     tz: seed.tz || 'Europe/Kyiv',
     sheets: buildSheets(seed),
     props: buildProps(seed),
+    extraGsPaths: seed.withFacilities ? [HR_FACILITIES_GS] : [],
   });
 
   const nextFailures = new Map();
@@ -240,6 +246,8 @@ async function attachHarness(page, seed = {}) {
     failNext(fn, errMessage = 'Simulated API error') {
       nextFailures.set(fn, errMessage);
     },
+    // Direct access to the backend sandbox (sheet rows, mail calls) for assertions.
+    sandbox,
   };
 }
 

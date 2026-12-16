@@ -68,7 +68,7 @@ function _route(fn, p) {
     case "saveInfoRecord":     return _ok(saveInfoRecord(p.rec, p.caller));
     case "deleteInfoRecord":   return _ok(deleteInfoRecord(p.id, p.caller));
     case "uploadInfoFile":     return _ok(uploadInfoFile(p.infoId, p.fileName, p.base64, p.mimeType, p.caller));
-    case "getInfoFiles":       return _ok(getInfoFiles(p.infoId));
+    case "getInfoFiles":       return _ok(getInfoFiles(p.infoId, p.caller));
     case "deleteInfoFile":     return _ok(deleteInfoFile(p.fileId, p.caller));
     case "addUser":            return _ok(addUser(p.data, p.caller));
     case "updateUser":         return _ok(updateUser(p.oldLogin, p.data, p.caller));
@@ -88,6 +88,30 @@ function _route(fn, p) {
     case "saveEmployee":       return _ok(saveEmployee(p.data, p.caller));
     case "deleteEmployee":     return _ok(deleteEmployee(p.id, p.reassignMode||"clear", p.reassignToId||"", p.newManager||null, p.caller));
     case "uploadEmployeePhoto":return _ok(uploadEmployeePhoto(p.fileName, p.base64, p.mimeType, p.caller));
+    case "getHrmBootstrap":         return _ok(getHrmBootstrap(p.caller));
+    case "getHrmRequest":           return _ok(getHrmRequest(p.id, p.caller));
+    case "getHrmVacancy":           return _ok(getHrmVacancy(p.id, p.caller));
+    case "getHrmCandidate":         return _ok(getHrmCandidate(p.id, p.caller));
+    case "getHrmOnboarding":        return _ok(getHrmOnboarding(p.id, p.caller));
+    case "searchHrm":               return _ok(searchHrm(p.query, p.caller));
+    case "saveHrRequest":           return _ok(saveHrRequest(p.data, p.caller));
+    case "reviewHrRequest":         return _ok(reviewHrRequest(p.id, p.action, p.payload||{}, p.caller));
+    case "updateHrVacancy":         return _ok(updateHrVacancy(p.id, p.data, p.caller));
+    case "checkCandidateDuplicate": return _ok(checkCandidateDuplicate(p.phone||"", p.email||"", p.caller));
+    case "saveHrCandidate":         return _ok(saveHrCandidate(p.data, p.caller));
+    case "attachCandidateToVacancy":return _ok(attachCandidateToVacancy(p.candidateId, p.vacancyId, p.caller));
+    case "moveCandidateStage":      return _ok(moveCandidateStage(p.appId, p.toStage, p.extraData||{}, p.caller));
+    case "saveInterviewFeedback":   return _ok(saveInterviewFeedback(p.appId, p.feedback, p.caller));
+    case "closeCandidateSelection": return _ok(closeCandidateSelection(p.appId, p.closeReason, p.closeComment||"", p.caller));
+    case "uploadHrResume":          return _ok(uploadHrResume(p.candidateId, p.fileName, p.base64, p.mimeType, p.caller));
+    case "confirmCandidateStart":   return _ok(confirmCandidateStart(p.id, p.actualDate||"", p.createEmployee === true, p.caller));
+    case "cancelPreboarding":       return _ok(cancelPreboarding(p.onboardingId || p.id, p.reason, p.caller));
+    case "saveOnboardingTask":      return _ok(saveOnboardingTask(p.data, p.caller));
+    case "toggleOnboardingTask":    return _ok(toggleOnboardingTask(p.taskId, p.done === true, p.caller));
+    case "completeOnboarding":      return _ok(completeOnboarding(p.id, p.result||"", p.force === true, p.caller));
+    case "saveChecklistTemplate":   return _ok(saveChecklistTemplate(p.data, p.caller));
+    case "deleteChecklistTemplate": return _ok(deleteChecklistTemplate(p.id, p.caller));
+    case "getHrDashboard":          return _ok(getHrDashboard(p.filters||{}, p.caller));
     default:                   return _err("Unknown function: " + fn);
   }
 }
@@ -133,7 +157,8 @@ function _ensureHeaderCell(sheet, col, header) {
   // cur === header — уже правильний заголовок, нічого не робимо
 }
 
-const NOTIF_KEYS = ["newTask", "comments", "status", "deadline", "executors", "reminders"];
+// hrm — сповіщення модуля HRM (заявки, рекрутинг, фідбек, офери, адаптація).
+const NOTIF_KEYS = ["newTask", "comments", "status", "deadline", "executors", "reminders", "hrm"];
 
 function getNotifPrefs(login) {
   const prefs = {};
@@ -157,9 +182,11 @@ function saveNotifPrefs(prefs, callerLogin) {
     const u = getUser(callerLogin);
     if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
     const cl = u.login;
+    // Ключі, яких клієнт не надіслав (напр. старий UI без «hrm»), зберігають поточне значення.
+    const current = getNotifPrefs(cl);
     const clean = {};
     NOTIF_KEYS.forEach(k => {
-      clean[k] = prefs && prefs[k] !== undefined ? Boolean(prefs[k]) : true;
+      clean[k] = prefs && prefs[k] !== undefined ? Boolean(prefs[k]) : current[k];
     });
     const key = "NOTIF_PREFS:" + cl;
     const sheet = getOrCreate("Settings", ["key", "value"]);
@@ -366,6 +393,25 @@ function hasHrAccess(u) {
   return Boolean(u && u.active && (u.role === "Адмін" || u.hrAccess === true));
 }
 
+// Прапорець ролі «Рекрутер» з 11-ї колонки Users (K). Формат значення — як у hrAccess.
+// Сам прапорець нічого не каже про HR-права: для розмежування в HRM
+// використовуйте isHrmAdminOrHr() / isHrmRecruiter().
+function hasRecruiterAccess(u) {
+  return Boolean(u && u.active && u.recruiterAccess === true);
+}
+
+// HRM: повний доступ (усі заявки, вакансії, кандидати, адаптація, шаблони, довідники).
+// Адмін або hrAccess; перекриває обмеження рекрутера.
+function isHrmAdminOrHr(u) {
+  return hasHrAccess(u);
+}
+
+// HRM: «чистий» рекрутер — бачить лише призначені йому заявки/вакансії та їхніх кандидатів.
+// Якщо в користувача є ще й HR-доступ, він вважається HR (isHrmAdminOrHr), а не рекрутером.
+function isHrmRecruiter(u) {
+  return hasRecruiterAccess(u) && !isHrmAdminOrHr(u);
+}
+
 function getUser(login) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
@@ -383,6 +429,7 @@ function getUser(login) {
           email:  String(rows[i][7]||""),   // окреме поле email (col 8)
           active: _isUserActive(rows[i][8]),
           hrAccess: _isHrFlag(rows[i][9]),
+          recruiterAccess: _isHrFlag(rows[i][10]),
           row:    i + 1
         };
     }
@@ -425,6 +472,7 @@ function loginUser(login, password) {
           role:  String(rows[i][3]||""),
           tg:    !!_normTgId(rows[i][5]),
           hrAccess: _isHrFlag(rows[i][9]),
+          recruiterAccess: _isHrFlag(rows[i][10]),
           notifPrefs: getNotifPrefs(cl)
         }
       };
@@ -455,8 +503,9 @@ function getAppData(callerLogin) {
       const uRole = String(userRows[i][3]||"").trim();
       const uActive = _isUserActive(userRows[i][8]);
       const uHr = _isHrFlag(userRows[i][9]);
+      const uRec = _isHrFlag(userRows[i][10]);
       uMap[ul] = { name: uName, dept: uDept, role: uRole, active: uActive };
-      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive, hrAccess: uHr });
+      userList.push({ login: ul, name: uName, dept: uDept, role: uRole, active: uActive, hrAccess: uHr, recruiterAccess: uRec });
     }
 
     const tasks = [];
@@ -512,11 +561,40 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), notifPrefs: getNotifPrefs(myLogin) };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), meRecruiterAccess: hasRecruiterAccess(caller), meHasOnboarding: _hrmHasOnboarding(myLogin), notifPrefs: getNotifPrefs(myLogin) };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
   }
+}
+
+// Lightweight check for the HRM menu: does the user take part in an active onboarding
+// (manager / mentor / newcomer) or have an open onboarding task? Never creates HRM sheets.
+function _hrmHasOnboarding(login) {
+  try {
+    const me = String(login || "").toLowerCase().trim();
+    if (!me) return false;
+    const os = sh("HR_Onboarding"), ts = sh("HR_OnboardingTasks");
+    if (!os || !ts) return false;
+    const oh = HRM_SHEETS.HR_Onboarding, th = HRM_SHEETS.HR_OnboardingTasks;
+    const oSt = oh.indexOf("status"), oId = oh.indexOf("id");
+    const oWho = ["managerLogin", "mentorLogin", "employeeLogin"].map(h => oh.indexOf(h));
+    const oVals = os.getDataRange().getValues();
+    const active = {};
+    for (let i = 1; i < oVals.length; i++) {
+      const r = oVals[i];
+      if (!r[oId] || HRM_ACTIVE_ONB.indexOf(String(r[oSt])) === -1) continue;
+      active[String(r[oId])] = true;
+      if (oWho.some(j => String(r[j] || "").toLowerCase().trim() === me)) return true;
+    }
+    const tOnb = th.indexOf("onboardingId"), tWho = th.indexOf("assigneeLogin"), tSt = th.indexOf("status");
+    const tVals = ts.getDataRange().getValues();
+    for (let i = 1; i < tVals.length; i++) {
+      const r = tVals[i];
+      if (String(r[tWho] || "").toLowerCase().trim() === me && String(r[tSt]) !== "Скасовано" && active[String(r[tOnb])]) return true;
+    }
+    return false;
+  } catch(_) { return false; }
 }
 
 function getRawUsers() {
@@ -1502,25 +1580,102 @@ function saveDayPlan(login, date, slots, callerLogin) {
 }
 
 // ─── БАЗА ЗНАНЬ ──────────────────────────────────
+// Колонки 9–13 (status, tags, ownerLogin, visibilityRoles, editRoles) додано для HRM.
+// Старі записи без цих полів вважаються опублікованими, видимими всім і редагованими ROLE_MGR.
+const INFO_HEADERS = ["id","dept","heading","category","content","author","createdAt","updatedAt",
+  "status","tags","ownerLogin","visibilityRoles","editRoles"];
+
+// Токени доступу користувача: роль + HR / Рекрутер за прапорцями.
+function _kbTokens(u) {
+  const t = [u.role];
+  if (hasHrAccess(u)) t.push("HR");
+  if (hasRecruiterAccess(u)) t.push("Рекрутер");
+  return t;
+}
+
+function _kbIsHrSection(category) {
+  const c = String(category || "").replace(/^[^\p{L}]+/u, "").trim();
+  return HRM_KB_SECTIONS.indexOf(c) !== -1;
+}
+
+function _kbList(v) {
+  if (Array.isArray(v)) return v.map(x => String(x).trim()).filter(Boolean);
+  const parsed = _hrmJson(v, null);
+  if (Array.isArray(parsed)) return parsed.map(x => String(x).trim()).filter(Boolean);
+  return String(v || "").split(/[,;]+/).map(x => x.trim()).filter(Boolean);
+}
+
+function _kbCanEdit(rec, u) {
+  if (u.role === "Адмін") return true;
+  if (rec.ownerLogin && rec.ownerLogin === u.login) return true;
+  const tokens = _kbTokens(u);
+  if (rec.editRoles.length) return rec.editRoles.some(r => tokens.indexOf(r) !== -1);
+  // HR sections default to HR only: a manager of any dept must not see or edit HR drafts.
+  if (_kbIsHrSection(rec.category)) return hasHrAccess(u);
+  return ROLE_MGR.indexOf(u.role) !== -1;
+}
+
+// Who may create a new article in this category (admin: any; HR sections: HR; others: managers).
+function _kbCanCreate(category, u) {
+  if (u.role === "Адмін") return true;
+  return _kbIsHrSection(category) ? hasHrAccess(u) : ROLE_MGR.indexOf(u.role) !== -1;
+}
+
+function _kbCanView(rec, u) {
+  if (_kbCanEdit(rec, u)) return true;
+  if (rec.status !== "Опубліковано") return false;
+  if (!rec.visibilityRoles.length) return true;
+  const tokens = _kbTokens(u);
+  return rec.visibilityRoles.some(r => tokens.indexOf(r) !== -1);
+}
+
+function _kbRow(r) {
+  const status = String(r[8] || "").trim();
+  return {
+    id: r[0], dept: r[1], heading: r[2], category: r[3], content: r[4], author: r[5], createdAt: r[6], updatedAt: r[7],
+    status: HRM_KB_STATUSES.indexOf(status) !== -1 ? status : "Опубліковано",
+    tags: _kbList(r[9]),
+    ownerLogin: String(r[10] || "").toLowerCase().trim(),
+    visibilityRoles: _kbList(r[11]),
+    editRoles: _kbList(r[12])
+  };
+}
+
+function _kbSheet(forWrite) {
+  const s = getOrCreate("InfoRecords", INFO_HEADERS.slice());
+  if (forWrite) {
+    for (let c = 9; c <= INFO_HEADERS.length; c++) _ensureHeaderCell(s, c, INFO_HEADERS[c - 1]);
+  }
+  return s;
+}
+
 function getInfoRecords(dept, callerLogin) {
   try {
     const u = getUser(callerLogin);
     if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
-    const rows = getOrCreate("InfoRecords",
-      ["id","dept","heading","category","content","author","createdAt","updatedAt"])
-      .getDataRange().getValues();
+    const rows = _kbSheet(false).getDataRange().getValues();
     const result = [];
     for (let i = 1; i < rows.length; i++) {
       if (!rows[i][0]) continue;
       if (dept && rows[i][1] !== dept) continue;
+      const rec = _kbRow(rows[i]);
+      if (!_kbCanView(rec, u)) continue;
       result.push({
-        id:        rows[i][0],
-        dept:      rows[i][1],
-        heading:   rows[i][2],
-        category:  rows[i][3],
-        content:   rows[i][4],
-        author:    rows[i][5],
-        createdAt: _fmtDateUA(rows[i][6])
+        id:        rec.id,
+        dept:      rec.dept,
+        heading:   rec.heading,
+        category:  rec.category,
+        content:   rec.content,
+        author:    rec.author,
+        createdAt: _fmtDateUA(rec.createdAt),
+        updatedAt: _fmtDateUA(rec.updatedAt || rec.createdAt),
+        status:    rec.status,
+        tags:      rec.tags,
+        ownerLogin: rec.ownerLogin,
+        visibilityRoles: rec.visibilityRoles,
+        editRoles: rec.editRoles,
+        isHrSection: _kbIsHrSection(rec.category),
+        canEdit:   _kbCanEdit(rec, u)
       });
     }
     return { ok: true, records: result };
@@ -1529,49 +1684,90 @@ function getInfoRecords(dept, callerLogin) {
 
 function saveInfoRecord(rec, callerLogin) {
   try {
-    checkRole(callerLogin, ROLE_MGR);
-    const u   = getUser(callerLogin);
-    const s   = getOrCreate("InfoRecords",
-      ["id","dept","heading","category","content","author","createdAt","updatedAt"]);
+    const u = getUser(callerLogin);
+    if (!u) throw new Error("Не авторизовано");
+    if (!u.active) throw new Error("Акаунт деактивовано");
+    const r = rec || {};
+    const category = r.category || "📋 Загальне";
+    const canCreate = _kbCanCreate(category, u);
+    const s   = _kbSheet(true);
     const now = Utilities.formatDate(new Date(), TZ, "dd.MM.yyyy");
+    const status = r.status === undefined ? undefined : String(r.status || "").trim();
+    if (status !== undefined && HRM_KB_STATUSES.indexOf(status) === -1) throw new Error("Невідомий статус статті");
+    const roleList = v => _kbList(v).map(x => _hrmCell(x, 50)).slice(0, 20);
 
-    if (rec.id) {
+    if (r.id) {
       const rows = s.getDataRange().getValues();
       for (let i = 1; i < rows.length; i++) {
-        if (rows[i][0] !== rec.id) continue;
-        s.getRange(i+1,2,1,7).setValues([[
-          rec.dept, rec.heading,
-          rec.category||"📋 Загальне",
-          rec.content,
+        if (rows[i][0] !== r.id) continue;
+        const cur = _kbRow(rows[i]);
+        if (!_kbCanEdit(cur, u)) throw new Error("Недостатньо прав: " + u.role);
+        if (!_kbCanEdit(Object.assign({}, cur, { category }), u)) throw new Error("Недостатньо прав для цього розділу");
+        const isOwnerOrAdmin = u.role === "Адмін" || cur.ownerLogin === u.login || (!cur.ownerLogin && ROLE_MGR.indexOf(u.role) !== -1);
+        s.getRange(i+1,2,1,12).setValues([[
+          r.dept, r.heading,
+          category,
+          r.content,
           u ? u.name : callerLogin,
-          rows[i][6], now
+          rows[i][6], now,
+          status !== undefined ? status : (cur.status),
+          r.tags !== undefined ? _hrmCell(_kbList(r.tags).join(", "), 500) : cur.tags.join(", "),
+          cur.ownerLogin || u.login,
+          (r.visibilityRoles !== undefined && isOwnerOrAdmin) ? JSON.stringify(roleList(r.visibilityRoles)) : (cur.visibilityRoles.length ? JSON.stringify(cur.visibilityRoles) : ""),
+          (r.editRoles !== undefined && isOwnerOrAdmin) ? JSON.stringify(roleList(r.editRoles)) : (cur.editRoles.length ? JSON.stringify(cur.editRoles) : "")
         ]]);
         return { ok: true };
       }
     }
+    if (!canCreate) throw new Error("Недостатньо прав: " + u.role);
     const id = Utilities.getUuid().substring(0,10).toUpperCase();
-    s.appendRow([id, rec.dept, rec.heading, rec.category||"📋 Загальне", rec.content,
-      u ? u.name : callerLogin, now, ""]);
+    s.appendRow([id, r.dept, r.heading, category, r.content,
+      u ? u.name : callerLogin, now, "",
+      status || "Опубліковано",
+      _hrmCell(_kbList(r.tags || []).join(", "), 500),
+      u.login,
+      r.visibilityRoles !== undefined && _kbList(r.visibilityRoles).length ? JSON.stringify(roleList(r.visibilityRoles)) : "",
+      r.editRoles !== undefined && _kbList(r.editRoles).length ? JSON.stringify(roleList(r.editRoles)) : ""]);
     return { ok: true, id };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
 function deleteInfoRecord(id, callerLogin) {
   try {
-    checkRole(callerLogin, ROLE_MGR);
-    const s    = getOrCreate("InfoRecords",
-      ["id","dept","heading","category","content","author","createdAt","updatedAt"]);
+    const u = getUser(callerLogin);
+    if (!u) throw new Error("Не авторизовано");
+    if (!u.active) throw new Error("Акаунт деактивовано");
+    const s    = _kbSheet(false);
     const rows = s.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
-      if (rows[i][0] === id) { s.deleteRow(i+1); return { ok: true }; }
+      if (rows[i][0] !== id) continue;
+      if (!_kbCanEdit(_kbRow(rows[i]), u)) throw new Error("Недостатньо прав: " + u.role);
+      s.deleteRow(i+1);
+      return { ok: true };
     }
     return { ok: false };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
+// Files follow the access of their KB record: view to read, edit to upload/delete.
+function _kbRecordById(infoId) {
+  const rows = _kbSheet(false).getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) if (rows[i][0] && String(rows[i][0]) === String(infoId)) return _kbRow(rows[i]);
+  return null;
+}
+
+function _kbActiveUser(callerLogin) {
+  const u = getUser(callerLogin);
+  if (!u) throw new Error("Не авторизовано");
+  if (!u.active) throw new Error("Акаунт деактивовано");
+  return u;
+}
+
 function uploadInfoFile(infoId, fileName, base64Data, mimeType, callerLogin) {
   try {
-    checkRole(callerLogin, ROLE_MGR);
+    const u = _kbActiveUser(callerLogin);
+    const rec = _kbRecordById(infoId);
+    if (!rec || !_kbCanEdit(rec, u)) throw new Error("Недостатньо прав: " + u.role);
     const bytes  = Utilities.base64Decode(base64Data);
     const blob   = Utilities.newBlob(bytes, mimeType||"application/octet-stream", fileName);
     const fl     = DriveApp.getFoldersByName("TaskTracker_InfoFiles");
@@ -1586,8 +1782,11 @@ function uploadInfoFile(infoId, fileName, base64Data, mimeType, callerLogin) {
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
-function getInfoFiles(infoId) {
+function getInfoFiles(infoId, callerLogin) {
   try {
+    const u = _kbActiveUser(callerLogin);
+    const rec = _kbRecordById(infoId);
+    if (!rec || !_kbCanView(rec, u)) return { ok: false, files: [], err: HRM_NOT_FOUND };
     const rows = getOrCreate("InfoFiles",
       ["id","infoId","fileName","fileUrl","uploadedBy","uploadedAt"])
       .getDataRange().getValues();
@@ -1602,12 +1801,17 @@ function getInfoFiles(infoId) {
 
 function deleteInfoFile(fileId, callerLogin) {
   try {
-    checkRole(callerLogin, ROLE_MGR);
+    const u = _kbActiveUser(callerLogin);
     const s    = getOrCreate("InfoFiles",
       ["id","infoId","fileName","fileUrl","uploadedBy","uploadedAt"]);
     const rows = s.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]) === String(fileId)) { s.deleteRow(i+1); return { ok: true }; }
+      if (String(rows[i][0]) !== String(fileId)) continue;
+      const rec = _kbRecordById(rows[i][1]);
+      // Orphan files (record already deleted) stay manageable by managers only.
+      if (rec ? !_kbCanEdit(rec, u) : ROLE_MGR.indexOf(u.role) === -1) throw new Error("Недостатньо прав: " + u.role);
+      s.deleteRow(i+1);
+      return { ok: true };
     }
     return { ok: false };
   } catch(e) { return { ok: false, err: e.message }; }
@@ -1621,14 +1825,16 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
-    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "", (data && data.hrAccess) ? "TRUE" : ""]);
+    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
+      (data && data.hrAccess) ? "TRUE" : "",
+      (data && data.recruiterAccess) ? "TRUE" : ""]);
     audit(callerLogin, "USER_ADD", nl, data.role);
     return { ok: true };
   } catch(e) { return { ok: false, err: e.message }; }
 }
 
 function updateUser(oldLogin, data, callerLogin) {
-  const needsHrLock = Boolean(data && (data.hrAccess !== undefined || data.role !== undefined));
+  const needsHrLock = Boolean(data && (data.hrAccess !== undefined || data.recruiterAccess !== undefined || data.role !== undefined));
   const lock = needsHrLock ? LockService.getScriptLock() : null;
   let locked = false;
   try {
@@ -1684,6 +1890,7 @@ function updateUser(oldLogin, data, callerLogin) {
     if (data && data.password) sheet.getRange(row,5).setValue(data.password);
     if (data && data.email !== undefined) sheet.getRange(row,8).setValue(String(data.email||"").trim());
     if (data && data.hrAccess !== undefined) sheet.getRange(row,10).setValue(data.hrAccess ? "TRUE" : "");
+    if (data && data.recruiterAccess !== undefined) sheet.getRange(row,11).setValue(data.recruiterAccess ? "TRUE" : "");
 
     // Останнім — атомарно логін+імʼя+відділ+роль, щоб роль і логін змінились разом
     if (nl !== ol) {
@@ -1870,6 +2077,9 @@ function _renameUserReferences(oldLogin, newLogin) {
       }
     }
   }
+
+  // 9. HRM (HR_*) та власник статей бази знань
+  _hrmRenameUserRefs(ol, nl);
 }
 
 function _userHasTasks(login) {
@@ -2714,6 +2924,7 @@ function deadlineReminders() {
       );
     }
   } catch(e) { Logger.log("deadlineReminders: " + e.message); }
+  hrmOnboardingReminders();
 }
 
 function weeklyBackup() {
@@ -3620,24 +3831,1962 @@ function seedEmployeesFromUsers() {
   }
 }
 
+// ─── HRM: ФУНДАМЕНТ (Фаза 0) ─────────────────────
+// Аркуші HRM ініціалізуються ліниво — лише з HRM-функцій через _ensureHrmSheets(),
+// НЕ з getAppData(), щоб не сповільнювати вхід у таск-трекер.
+//
+// Формат значень у клітинках:
+//   • дати — рядки "yyyy-MM-dd", мітки часу — "yyyy-MM-dd HH:mm:ss" (nowStr());
+//   • логіни — у нижньому регістрі;
+//   • списки/структури — JSON-рядки (interviewers, stages, items, kbLinks);
+//   • булеві прапорці — "TRUE" / "" (читати через _isHrFlag).
+
+function _hrmDeepFreeze(o) {
+  if (o && typeof o === "object" && !Object.isFrozen(o)) {
+    Object.getOwnPropertyNames(o).forEach(k => _hrmDeepFreeze(o[k]));
+    Object.freeze(o);
+  }
+  return o;
+}
+
+function _hrmClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+const HRM_SHEETS = _hrmDeepFreeze({
+  // Заявки на підбір (експертна / масова). number: "HR-Е-001" / "HR-М-001".
+  HR_Requests: [
+    "id","number","type","status",
+    "authorLogin","dept","customerLogin","contact",
+    "position","slots","facilityId","facilityName","city","address","workFormat","schedule",
+    "reason","priority","salaryRange","duties","requirements","conditions","selectionInfo",
+    "desiredStartDate","comment","returnComment",
+    "recruiterLogin","vacancyId","reviewedBy","reviewedAt",
+    "createdAt","updatedAt"
+  ],
+  // Вакансії: відкриваються HR із погодженої заявки.
+  HR_Vacancies: [
+    "id","requestId","requestNumber","type","title","dept",
+    "facilityId","facilityName","city","workFormat",
+    "slotsTotal","slotsFilled","status","priority","salaryRange","desiredStartDate",
+    "customerLogin","recruiterLogin","interviewers","funnelType","stages","kbLinks",
+    "openedAt","closedAt","createdBy","createdAt","updatedAt"
+  ],
+  // Профіль кандидата (один на людину). *Norm — для пошуку дублів.
+  HR_Candidates: [
+    "id","fullName","phone","phoneNorm","email","emailNorm",
+    "source","resumeUrl","resumeFileId","profileUrl",
+    "recruiterLogin","comment","createdBy","createdAt","updatedAt"
+  ],
+  // Зв'язка M:N кандидат ↔ вакансія: етап і результат окремо для кожної вакансії.
+  HR_CandidateVacancies: [
+    "id","candidateId","vacancyId","stage","prevStage","stageChangedAt","stageChangedBy",
+    "selectionStatus","closeReason","closeComment",
+    "salaryExpectation","screeningResult",
+    "interviewAt","interviewers","managerScore","managerFeedback",
+    "testTask","testDeadline","testResult",
+    "offerSentAt","offerStatus","offerTerms",
+    "plannedStartDate","actualStartDate",
+    "nextAction","nextActionDue","onboardingId",
+    "createdBy","createdAt","updatedAt"
+  ],
+  // Картка адаптації (одна на candidateVacancyId — ідемпотентність тригера «Офер прийнято»).
+  HR_Onboarding: [
+    "id","candidateVacancyId","candidateId","vacancyId",
+    "fullName","position","dept","location",
+    "managerLogin","mentorLogin","employeeLogin","templateId",
+    "status","plannedStartDate","actualStartDate","checkpointDate",
+    "completedAt","result","cancelReason",
+    "createdBy","createdAt","updatedAt"
+  ],
+  // Завдання чекліста адаптації.
+  HR_OnboardingTasks: [
+    "id","onboardingId","block","sortOrder","title","description",
+    "assigneeRole","assigneeLogin","deadline","status","required",
+    "kbRecordId","comment","templateItemId",
+    "completedAt","completedBy","createdAt","updatedAt"
+  ],
+  // Шаблони чеклістів: position порожня = загальний шаблон. blocks/items — JSON.
+  HR_ChecklistTemplates: [
+    "id","name","position","isDefault","active","blocks","items",
+    "createdBy","createdAt","updatedAt"
+  ],
+  // Довідник закладів (seed із facilities.json + ручне додавання). Контакти людей НЕ зберігаємо.
+  HR_Facilities: [
+    "id","name","region","city","address","aliases","source","active",
+    "createdBy","createdAt","updatedAt"
+  ],
+  // Журнал дій HRM: етапи кандидатів, статуси вакансій, дати виходу, результат адаптації, доступи.
+  HR_AuditLog: [
+    "id","timestamp","actor","entityType","entityId","action","field","oldValue","newValue","detail"
+  ]
+});
+
+// Типи заявок/вакансій. Префікси номерів — кириличні «Е»/«М», як у концепті (HR-Е-024, HR-М-017).
+const HRM_REQUEST_TYPES = _hrmDeepFreeze({
+  expert: { key: "expert", name: "Експертна", prefix: "HR-Е-" },
+  mass:   { key: "mass",   name: "Масова",    prefix: "HR-М-" }
+});
+
+const HRM_REQUEST_STATUSES = _hrmDeepFreeze(["Чернетка", "Нова", "На перевірці", "На уточненні", "Вакансію відкрито", "Відхилена", "Скасована"]);
+const HRM_VACANCY_STATUSES = _hrmDeepFreeze(["Чернетка", "На погодженні", "Відкрита", "На паузі", "Закрита наймом", "Скасована"]);
+const HRM_SELECTION_STATUSES = _hrmDeepFreeze(["В роботі", "Найнято", "Відбір завершено"]);
+const HRM_CLOSE_REASONS = _hrmDeepFreeze(["Відмова компанії", "Кандидат відмовився", "Не вийшов на зв'язок", "Не вийшов на роботу"]);
+const HRM_ONBOARDING_STATUSES = _hrmDeepFreeze(["Очікує виходу", "На адаптації", "Завершено", "Скасовано"]);
+const HRM_TASK_STATUSES = _hrmDeepFreeze(["Заплановано", "Готово", "Скасовано"]);
+const HRM_ASSIGNEE_ROLES = _hrmDeepFreeze(["HR", "Керівник", "Наставник", "Системний адміністратор", "Новачок"]);
+
+// Стартові шаблони воронок. key — стабільний ідентифікатор етапу (зберігається в даних),
+// name — підпис (HR може перейменовувати/додавати етапи на рівні вакансії).
+//   optional            — етап можна пропустити (Тестове);
+//   triggersOnboarding  — перехід + планова дата виходу створює/оновлює картку адаптації;
+//   hired               — підтверджений вихід, зараховує місце у вакансії.
+const HRM_FUNNEL_TEMPLATES = _hrmDeepFreeze({
+  expert: {
+    key: "expert", name: "Експертна",
+    stages: [
+      { key: "new",            name: "Новий" },
+      { key: "screening",      name: "Скринінг" },
+      { key: "interview",      name: "Співбесіда" },
+      { key: "test",           name: "Тестове", optional: true },
+      { key: "offer",          name: "Офер" },
+      { key: "offer_accepted", name: "Офер прийнято", triggersOnboarding: true },
+      { key: "hired",          name: "Вийшов на роботу", hired: true }
+    ]
+  },
+  mass: {
+    key: "mass", name: "Масова",
+    stages: [
+      { key: "new",          name: "Новий" },
+      { key: "contact",      name: "Контакт" },
+      { key: "interview",    name: "Співбесіда" },
+      { key: "start_agreed", name: "Вихід погоджено", triggersOnboarding: true },
+      { key: "hired",        name: "Вийшов", hired: true }
+    ]
+  }
+});
+
+// Блоки адаптації. offsetDays — дедлайн за замовчуванням відносно дати виходу.
+const HRM_ONBOARDING_BLOCKS = _hrmDeepFreeze([
+  { key: "before",     name: "До виходу",           offsetDays: -1 },
+  { key: "day1",       name: "Перший день",         offsetDays: 0 },
+  { key: "week1",      name: "Перший тиждень",      offsetDays: 6 },
+  { key: "month1",     name: "Перший місяць",       offsetDays: 29 },
+  { key: "completion", name: "Завершення адаптації", offsetDays: 30 }
+]);
+
+const HRM_DEFAULT_CHECKLIST_ID = "CLT-DEFAULT";
+
+// Загальний стартовий шаблон чекліста (зміст посадових шаблонів наповнює HR).
+const HRM_DEFAULT_CHECKLIST = _hrmDeepFreeze({
+  id: HRM_DEFAULT_CHECKLIST_ID,
+  name: "Загальний шаблон адаптації",
+  position: "",
+  items: [
+    { id: "i01", block: "before",     title: "Підготувати робоче місце",                  assigneeRole: "Керівник",                offsetDays: -1, required: true },
+    { id: "i02", block: "before",     title: "Створити облікові записи та доступи",       assigneeRole: "Системний адміністратор", offsetDays: -1, required: true },
+    { id: "i03", block: "day1",       title: "Провести вступну зустріч",                  assigneeRole: "HR",                      offsetDays: 0,  required: true },
+    { id: "i04", block: "day1",       title: "Познайомити з командою",                    assigneeRole: "Керівник",                offsetDays: 0,  required: true },
+    { id: "i05", block: "week1",      title: "Пройти посадові інструкції",                assigneeRole: "Новачок",                 offsetDays: 4,  required: true },
+    { id: "i06", block: "week1",      title: "Поставити завдання на перший місяць",       assigneeRole: "Керівник",                offsetDays: 4,  required: true },
+    { id: "i07", block: "week1",      title: "Ознайомити з робочими процесами",           assigneeRole: "Наставник",               offsetDays: 6,  required: false },
+    { id: "i08", block: "month1",     title: "Провести контрольну зустріч",               assigneeRole: "Керівник",                offsetDays: 29, required: true },
+    { id: "i09", block: "completion", title: "Провести зустріч за підсумками адаптації",  assigneeRole: "HR",                      offsetDays: 30, required: true }
+  ]
+});
+
+// Копія шаблону воронки (для запису у вакансію / редагування). null — невідомий тип.
+function _hrmFunnelTemplate(type) {
+  const t = HRM_FUNNEL_TEMPLATES[String(type || "")];
+  return t ? _hrmClone(t) : null;
+}
+
+function _hrmUid(prefix) {
+  return String(prefix || "HR") + "-" + Utilities.getUuid().substring(0, 8).toUpperCase();
+}
+
+// Текст у клітинку HRM-аркуша: обрізка + захист від формул (=, +, -, @).
+function _hrmCell(val, maxLen) {
+  return _litHistoryText(val, maxLen || 2000);
+}
+
+// Нормалізація назви для пошуку дублів (закладів тощо).
+function _hrmNormName(s) {
+  return String(s === null || s === undefined ? "" : s)
+    .toLowerCase()
+    .replace(/[’`ʼ‘]/g, "'")
+    .replace(/[«»"“”]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Перевіряє/дописує заголовки HRM-аркуша. Повертає true, якщо заголовок писали з нуля
+// (аркуш щойно створено або рядок 1 був порожній) — тоді можна сідити стартові дані.
+// Нові колонки в кінці дописуються (міграція); непорожній чужий заголовок або формула — помилка.
+function _hrmEnsureSchema(sheet, name, headers) {
+  if (!sheet) throw new Error("Аркуш «" + name + "» не знайдено");
+  const row1 = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
+  const isBlank = v => String(v === null || v === undefined ? "" : v).trim() === "";
+  const wasEmpty = sheet.getLastRow() === 0 || row1.every(isBlank);
+  const out = row1.slice();
+  let changed = false;
+  for (let i = 0; i < headers.length; i++) {
+    const actual = String(row1[i] === null || row1[i] === undefined ? "" : row1[i]).trim();
+    if (actual === headers[i]) continue;
+    if (actual) {
+      throw new Error("Конфлікт схеми аркуша «" + name + "» у стовпці " + (i + 1) +
+        ": очікувалось «" + headers[i] + "», знайдено «" + actual + "»");
+    }
+    const f = sheet.getRange(1, i + 1).getFormula();
+    if (f) {
+      throw new Error("Клітинка заголовка «" + name + "» (стовпець " + (i + 1) +
+        ") містить формулу " + f + " — заголовок не встановлено, щоб не перезаписати її");
+    }
+    out[i] = headers[i];
+    changed = true;
+  }
+  if (changed) sheet.getRange(1, 1, 1, headers.length).setValues([out]);
+  return wasEmpty;
+}
+
+const HRM_SCHEMA_CACHE_KEY = "hrm_schema_v1";
+
+// Лінива ініціалізація 9 HRM-аркушів. Повертає { HR_Requests: sheet, ... }.
+// Швидкий шлях: усі аркуші існують і схема перевірялась недавно (кеш 6 год).
+// Інакше — під скрипт-локом створює відсутні аркуші, перевіряє/дописує заголовки
+// і сідить стартові дані в щойно створені аркуші (шаблон чекліста, заклади).
+// hasLock = true — викликач уже тримає скрипт-лок.
+function _ensureHrmSheets(hasLock) {
+  const names = Object.keys(HRM_SHEETS);
+  const collect = () => {
+    const out = {};
+    for (const n of names) {
+      const s = sh(n);
+      if (!s) return null;
+      out[n] = s;
+    }
+    return out;
+  };
+
+  let cache = null;
+  try { cache = CacheService.getScriptCache(); } catch(_) {}
+  if (cache && cache.get(HRM_SCHEMA_CACHE_KEY)) {
+    const fast = collect();
+    if (fast) return fast;
+  }
+
+  const lock = hasLock ? null : LockService.getScriptLock();
+  let locked = false;
+  try {
+    if (lock) {
+      try { lock.waitLock(30000); locked = true; } catch(_) {
+        throw new Error("Система зайнята, спробуйте ще раз");
+      }
+    }
+    const result = {};
+    const fresh = {};
+    for (const n of names) {
+      const s = sh(n) || ss().insertSheet(n);
+      fresh[n] = _hrmEnsureSchema(s, n, HRM_SHEETS[n]);
+      result[n] = s;
+    }
+    if (fresh.HR_ChecklistTemplates) _hrmSeedDefaultChecklist(result.HR_ChecklistTemplates);
+    if (fresh.HR_Facilities && typeof HR_FACILITIES_SEED !== "undefined") {
+      _hrmSeedFacilitiesInto(result.HR_Facilities, HR_FACILITIES_SEED, "seed");
+    }
+    SpreadsheetApp.flush();
+    if (cache) { try { cache.put(HRM_SCHEMA_CACHE_KEY, "1", 21600); } catch(_) {} }
+    return result;
+  } finally {
+    if (locked) { try { lock.releaseLock(); } catch(_) {} }
+  }
+}
+
+function _hrmSeedDefaultChecklist(sheet) {
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === HRM_DEFAULT_CHECKLIST_ID) return false;
+  }
+  const t = HRM_DEFAULT_CHECKLIST;
+  const now = nowStr();
+  sheet.appendRow([
+    t.id, t.name, t.position, "TRUE", "TRUE",
+    JSON.stringify(HRM_ONBOARDING_BLOCKS), JSON.stringify(t.items),
+    "system", now, now
+  ]);
+  return true;
+}
+
+// Нормалізує запис закладу: компактний масив [id, name, region, address, aliases]
+// (формат HrFacilitiesSeed.gs) або обʼєкт у форматі facilities.json.
+function _hrmFacilityFromSeed(item) {
+  if (Array.isArray(item)) {
+    return {
+      id: String(item[0] || "").trim(),
+      name: String(item[1] || "").trim(),
+      region: String(item[2] || "").trim(),
+      address: String(item[3] || "").trim(),
+      aliases: String(item[4] || "").trim()
+    };
+  }
+  if (item && typeof item === "object") {
+    const al = Array.isArray(item.short_aliases) ? item.short_aliases : (item.aliases || "");
+    return {
+      id: String(item.id || "").trim(),
+      name: String(item.canonical_name || item.name || "").trim(),
+      region: String(item.region || "").trim(),
+      address: String(item.address || "").trim(),
+      aliases: Array.isArray(al) ? al.map(s => String(s).trim()).filter(Boolean).join("; ") : String(al).trim()
+    };
+  }
+  return null;
+}
+
+// Дописує в HR_Facilities записи, яких ще немає (за id або назва+регіон). Без локу — викликач тримає.
+function _hrmSeedFacilitiesInto(sheet, list, createdBy) {
+  const H = HRM_SHEETS.HR_Facilities;
+  const rows = sheet.getDataRange().getValues();
+  const ids = new Set();
+  const keys = new Set();
+  for (let i = 1; i < rows.length; i++) {
+    const id = String(rows[i][0] || "").trim();
+    if (id) ids.add(id);
+    keys.add(_hrmNormName(rows[i][1]) + "|" + _hrmNormName(rows[i][2]));
+  }
+  const now = nowStr();
+  const add = [];
+  let skipped = 0;
+  (list || []).forEach(raw => {
+    const f = _hrmFacilityFromSeed(raw);
+    if (!f || !f.name) { skipped++; return; }
+    const key = _hrmNormName(f.name) + "|" + _hrmNormName(f.region);
+    if ((f.id && ids.has(f.id)) || keys.has(key)) { skipped++; return; }
+    const id = f.id || _hrmUid("FAC");
+    ids.add(id);
+    keys.add(key);
+    add.push([
+      _hrmCell(id, 50), _hrmCell(f.name, 300), _hrmCell(f.region, 200), "",
+      _hrmCell(f.address, 300), _hrmCell(f.aliases, 500),
+      "facilities.json", "TRUE", createdBy || "seed", now, now
+    ]);
+  });
+  if (add.length) {
+    const start = Math.max(sheet.getLastRow(), 1) + 1;
+    sheet.getRange(start, 1, add.length, H.length).setValues(add);
+  }
+  return { created: add.length, skipped };
+}
+
+// Ручний / повторний сід довідника закладів. Ідемпотентний: наявні записи пропускає.
+// Запускати з редактора Apps Script: seedHrFacilities() — бере HR_FACILITIES_SEED
+// з файлу HrFacilitiesSeed.gs (генерується tools/build-hr-facilities-seed.js).
+// Навмисно НЕ підключено до doGet/doPost-роутера.
+function seedHrFacilities(list) {
+  const src = Array.isArray(list) ? list
+    : (typeof HR_FACILITIES_SEED !== "undefined" ? HR_FACILITIES_SEED : null);
+  if (!src) return { ok: false, err: "Немає даних: додайте файл HrFacilitiesSeed.gs у проєкт Apps Script" };
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  try {
+    try { lock.waitLock(30000); locked = true; } catch(_) {
+      return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+    }
+    const sheets = _ensureHrmSheets(true);
+    const res = _hrmSeedFacilitiesInto(sheets.HR_Facilities, src, "seed");
+    SpreadsheetApp.flush();
+    Logger.log("seedHrFacilities: created=" + res.created + ", skipped=" + res.skipped);
+    return { ok: true, created: res.created, skipped: res.skipped };
+  } catch(e) {
+    return { ok: false, err: e.message };
+  } finally {
+    if (locked) { try { lock.releaseLock(); } catch(_) {} }
+  }
+}
+
+// Запис у HR_AuditLog. Не кидає помилок — аудит не має ламати бізнес-операцію.
+function _hrmAudit(actor, entityType, entityId, action, field, oldValue, newValue, detail) {
+  try {
+    const s = sh("HR_AuditLog") || _ensureHrmSheets().HR_AuditLog;
+    s.appendRow([
+      _hrmUid("HAL"), nowStr(),
+      _hrmCell(String(actor || "").toLowerCase().trim(), 200),
+      _hrmCell(entityType, 50), _hrmCell(entityId, 100), _hrmCell(action, 100),
+      _hrmCell(field, 100), _hrmCell(oldValue, 500), _hrmCell(newValue, 500), _hrmCell(detail, 1000)
+    ]);
+  } catch(_) {}
+}
+
+// ─── HRM: API (Фаза 1) ───────────────────────────
+// Усі HRM-методи працюють з аркушами HR_* через табличний шар нижче.
+// Права перевіряються лише на сервері: _hrmScope() рахує, що саме бачить викликач,
+// а _hrmMask*() вирізає закриті поля (контакти, резюме, гроші, внутрішні коментарі).
+
+const HRM_KB_SECTIONS = _hrmDeepFreeze(["Рекрутинг", "Адаптація", "HR-процеси", "Робота в HRM"]);
+const HRM_KB_STATUSES = _hrmDeepFreeze(["Чернетка", "Опубліковано", "Архів"]);
+const HRM_DATE_FIELDS = _hrmDeepFreeze(["desiredStartDate", "plannedStartDate", "actualStartDate", "checkpointDate",
+  "deadline", "testDeadline", "nextActionDue", "closedAt"]);
+const HRM_NUM_FIELDS = _hrmDeepFreeze(["slots", "slotsTotal", "slotsFilled", "sortOrder"]);
+const HRM_FLAG_FIELDS = _hrmDeepFreeze(["required", "isDefault", "active"]);
+const HRM_JSON_FIELDS = _hrmDeepFreeze(["interviewers", "stages", "kbLinks", "blocks", "items"]);
+const HRM_LONG_FIELDS = _hrmDeepFreeze(["duties", "requirements", "conditions", "selectionInfo", "comment",
+  "description", "managerFeedback", "screeningResult", "testTask", "testResult", "offerTerms", "closeComment", "result"]);
+const HRM_CANDIDATE_PRIVATE = _hrmDeepFreeze(["phone", "phoneNorm", "email", "emailNorm", "resumeUrl", "resumeFileId",
+  "profileUrl", "comment"]);
+const HRM_APP_PRIVATE = _hrmDeepFreeze(["salaryExpectation", "offerTerms", "screeningResult", "closeComment"]);
+const HRM_ACTIVE_ONB = _hrmDeepFreeze(["Очікує виходу", "На адаптації"]);
+const HRM_NOT_FOUND = "Не знайдено або немає доступу";
+
+// ── Табличний шар ──
+function _hrmIn(h, v) {
+  if (HRM_FLAG_FIELDS.indexOf(h) !== -1) return _isHrFlag(v);
+  if (HRM_NUM_FIELDS.indexOf(h) !== -1) {
+    const n = Number(v);
+    return (v === "" || v === null || v === undefined || isNaN(n)) ? 0 : n;
+  }
+  if (v instanceof Date) return _cellIso(v, HRM_DATE_FIELDS.indexOf(h) !== -1);
+  if (v === null || v === undefined) return "";
+  let s = String(v);
+  // Захисний апостроф (див. _litHistoryText) у Sheets невидимий; прибираємо його, якщо він потрапив у значення.
+  if (/^'[=+\-@\t\r]/.test(s)) s = s.substring(1);
+  if (HRM_DATE_FIELDS.indexOf(h) !== -1) return _cellIso(s, true) || s;
+  return s;
+}
+
+function _hrmOut(h, v) {
+  if (HRM_NUM_FIELDS.indexOf(h) !== -1) return Number(v) || 0;
+  if (HRM_FLAG_FIELDS.indexOf(h) !== -1) return v === true || _isHrFlag(v) ? "TRUE" : "";
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") return _hrmCell(JSON.stringify(v), 45000);
+  const max = HRM_JSON_FIELDS.indexOf(h) !== -1 ? 45000 : (HRM_LONG_FIELDS.indexOf(h) !== -1 ? 5000 : 500);
+  return _hrmCell(v, max);
+}
+
+function _hrmTable(name, sheets) {
+  const sheet = (sheets && sheets[name]) || sh(name);
+  const headers = HRM_SHEETS[name];
+  const rows = [];
+  if (sheet) {
+    const vals = sheet.getDataRange().getValues();
+    for (let i = 1; i < vals.length; i++) {
+      if (!vals[i][0]) continue;
+      const o = { _row: i + 1 };
+      headers.forEach((h, j) => { o[h] = _hrmIn(h, vals[i][j]); });
+      rows.push(o);
+    }
+  }
+  return { name, sheet, headers, rows };
+}
+
+function _hrmWrite(T, obj, patch) {
+  if (patch) Object.keys(patch).forEach(k => { obj[k] = patch[k]; });
+  const vals = T.headers.map(h => _hrmOut(h, obj[h]));
+  T.sheet.getRange(obj._row, 1, 1, T.headers.length).setValues([vals]);
+  // Перечитуємо через _hrmIn, щоб кеш у пам'яті збігався з тим, що повернув би аркуш.
+  T.headers.forEach((h, j) => { obj[h] = _hrmIn(h, vals[j]); });
+  return obj;
+}
+
+function _hrmInsert(T, obj) {
+  const vals = T.headers.map(h => _hrmOut(h, obj[h]));
+  T.sheet.appendRow(vals);
+  const o = { _row: T.sheet.getLastRow() };
+  T.headers.forEach((h, j) => { o[h] = _hrmIn(h, vals[j]); });
+  T.rows.push(o);
+  return o;
+}
+
+function _hrmPublic(o) {
+  const out = {};
+  Object.keys(o).forEach(k => { if (k !== "_row") out[k] = o[k]; });
+  HRM_JSON_FIELDS.forEach(k => { if (k in out) out[k] = _hrmJson(out[k], k === "stages" || k === "items" || k === "blocks" ? null : []); });
+  return out;
+}
+
+function _hrmJson(v, fallback) {
+  if (Array.isArray(v) || (v && typeof v === "object")) return v;
+  const s = String(v === null || v === undefined ? "" : v).trim();
+  if (!s) return fallback;
+  try { return JSON.parse(s); } catch(_) { return fallback; }
+}
+
+function _hrmLogins(v) {
+  let arr = _hrmJson(v, null);
+  if (!Array.isArray(arr)) arr = String(v || "").split(/[,;\s]+/);
+  return [...new Set(arr.map(l => String(l || "").toLowerCase().trim()).filter(Boolean))];
+}
+
+function _hrmLogin(v) { return String(v || "").toLowerCase().trim(); }
+
+// ── Дати ──
+function _hrmToday() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"); }
+
+function _hrmDate(v, label) {
+  if (v === null || v === undefined || v === "") return "";
+  const iso = _cellIso(v, true);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    if (d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]) return iso;
+  }
+  throw new Error("Некоректна дата" + (label ? " «" + label + "»" : "") + ": " + v);
+}
+
+function _hrmAddDays(iso, n) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  return Utilities.formatDate(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + (Number(n) || 0), 12)), "UTC", "yyyy-MM-dd");
+}
+
+// ── Нормалізація пошуку та контактів ──
+// Кириличні двійники латиниці → латиниця, щоб HR-E-024 знаходив HR-Е-024 (і навпаки), а 24 — 024.
+const HRM_CONFUSABLES = { "А":"A","В":"B","Е":"E","К":"K","М":"M","Н":"H","О":"O","Р":"P","С":"C","Т":"T","Х":"X","І":"I","У":"Y" };
+function _hrmCanon(s) {
+  let out = String(s === null || s === undefined ? "" : s).toUpperCase().trim()
+    .replace(/[АВЕКМНОРСТХІУ]/g, ch => HRM_CONFUSABLES[ch] || ch)
+    .replace(/[‐-―−]/g, "-")
+    .replace(/\s+/g, " ");
+  out = out.replace(/\bHP(?=[-\s]?[EM][-\s]?\d)/g, "HR");
+  out = out.replace(/\bHR[-\s]?([EM])[-\s]?(\d+)/g, (_, t, d) => "HR-" + t + "-" + String(Number(d)).padStart(3, "0"));
+  return out;
+}
+
+function _hrmMatches(q, values) {
+  const n = _hrmCanon(q);
+  if (!n) return true;
+  return values.some(v => _hrmCanon(v).indexOf(n) !== -1);
+}
+
+function _hrmNormPhone(v) {
+  let d = String(v || "").replace(/\D/g, "");
+  if (!d) return "";
+  if (d.length === 10 && d.charAt(0) === "0") d = "38" + d;
+  else if (d.length === 9) d = "380" + d;
+  else if (d.length === 11 && d.indexOf("80") === 0) d = "3" + d;
+  return d;
+}
+
+function _hrmNormEmail(v) {
+  const s = String(v || "").toLowerCase().trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : "";
+}
+
+function _hrmUrl(v, label) {
+  const s = String(v || "").trim();
+  if (!s) return "";
+  if (!/^https?:\/\//i.test(s)) throw new Error("Некоректне посилання" + (label ? " «" + label + "»" : ""));
+  return s;
+}
+
+// ── Користувачі ──
+function _hrmUsers() {
+  const out = [];
+  const s = sh("Users");
+  if (!s) return out;
+  const rows = s.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (_isSkipUserRow(rows[i])) continue;
+    if (!_isUserActive(rows[i][8])) continue;
+    out.push({
+      login: String(rows[i][0]).toLowerCase().trim(),
+      name: String(rows[i][1] || ""),
+      dept: String(rows[i][2] || ""),
+      role: String(rows[i][3] || ""),
+      hrAccess: rows[i][3] === "Адмін" || _isHrFlag(rows[i][9]),
+      recruiterAccess: _isHrFlag(rows[i][10])
+    });
+  }
+  return out;
+}
+
+function _hrmHrLogins(ctx) {
+  const all = ctx.users();
+  const hr = all.filter(u => u.role !== "Адмін" && u.hrAccess).map(u => u.login);
+  return hr.length ? hr : all.filter(u => u.role === "Адмін").map(u => u.login);
+}
+
+function _hrmRequireUser(ctx, login, what, needRecruiter) {
+  const l = _hrmLogin(login);
+  if (!l) return "";
+  const u = ctx.users().find(x => x.login === l);
+  if (!u) throw new Error((what || "Користувача") + " «" + l + "» не знайдено або деактивовано");
+  if (needRecruiter && !u.recruiterAccess && !u.hrAccess)
+    throw new Error("Користувач «" + l + "» не має ролі рекрутера");
+  return l;
+}
+
+// ── Контекст і транзакції ──
+function _hrmCtx(callerLogin, sheets) {
+  const u = getUser(callerLogin);
+  if (!u) return { err: "Не авторизовано" };
+  if (!u.active) return { err: "Акаунт деактивовано" };
+  const cache = {};
+  let usersCache = null;
+  const ctx = {
+    u,
+    me: u.login,
+    isHr: isHrmAdminOrHr(u),
+    isRec: hasRecruiterAccess(u),
+    isDir: u.role === "Дирекція",
+    isMgr: ROLE_MGR.indexOf(u.role) !== -1,
+    outbox: [],
+    t(name) { if (!cache[name]) cache[name] = _hrmTable(name, sheets); return cache[name]; },
+    users() { if (!usersCache) usersCache = _hrmUsers(); return usersCache; },
+    notify(logins, subject, body) {
+      const list = (Array.isArray(logins) ? logins : [logins]).map(_hrmLogin).filter(l => l && l !== u.login);
+      if (list.length) ctx.outbox.push({ logins: list, subject, body });
+    }
+  };
+  return ctx;
+}
+
+function _hrmFlushOutbox(outbox) {
+  (outbox || []).forEach(m => {
+    try { _notifyMany(m.logins, m.subject, m.body, "hrm"); } catch(e) { Logger.log("HRM notify: " + e.message); }
+  });
+}
+
+// Читання без лока (аркуші створюються ліниво під локом усередині _ensureHrmSheets).
+function _hrmRead(callerLogin, fn) {
+  try {
+    const sheets = _ensureHrmSheets();
+    const ctx = _hrmCtx(callerLogin, sheets);
+    if (ctx.err) return { ok: false, err: ctx.err };
+    return fn(ctx);
+  } catch(e) { return { ok: false, err: e.message }; }
+}
+
+// Запис під скрипт-локом; права перевіряються вже після взяття лока (TOCTOU).
+// Сповіщення відправляються після звільнення лока.
+function _hrmTx(callerLogin, fn) {
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  let ctx = null;
+  let res;
+  try {
+    try { lock.waitLock(30000); locked = true; } catch(_) {
+      return { ok: false, err: "Система зайнята, спробуйте ще раз" };
+    }
+    const sheets = _ensureHrmSheets(true);
+    ctx = _hrmCtx(callerLogin, sheets);
+    if (ctx.err) return { ok: false, err: ctx.err };
+    res = fn(ctx);
+    SpreadsheetApp.flush();
+  } catch(e) {
+    return { ok: false, err: e.message };
+  } finally {
+    if (locked) { try { lock.releaseLock(); } catch(_) {} }
+  }
+  if (ctx && res && res.ok !== false) _hrmFlushOutbox(ctx.outbox);
+  return res;
+}
+
+// ── RBAC: що бачить викликач ──
+// Рівні: "full" — HR / рекрутер вакансії (бачить контакти, резюме, гроші);
+// "mgr" — керівник / інтервʼюер (кандидати з маскуванням); для онбордингу ще "self" (сам новачок)
+// і "tasks" (лише власні задачі).
+function _hrmScope(ctx) {
+  if (ctx._scope) return ctx._scope;
+  const me = ctx.me, u = ctx.u;
+  const reqs = ctx.t("HR_Requests").rows;
+  const vacs = ctx.t("HR_Vacancies").rows;
+  const apps = ctx.t("HR_CandidateVacancies").rows;
+  const cands = ctx.t("HR_Candidates").rows;
+  const onbs = ctx.t("HR_Onboarding").rows;
+  const tasks = ctx.t("HR_OnboardingTasks").rows;
+
+  const reqById = {};
+  reqs.forEach(r => { reqById[r.id] = r; });
+  const vacById = {};
+  vacs.forEach(v => { vacById[v.id] = v; });
+
+  const vac = {};
+  vacs.forEach(v => {
+    const r = reqById[v.requestId];
+    if (ctx.isHr || (ctx.isRec && _hrmLogin(v.recruiterLogin) === me)) { vac[v.id] = "full"; return; }
+    if (ctx.isDir) { vac[v.id] = "mgr"; return; }
+    const mgrScope = ctx.isMgr && (v.dept === u.dept || _hrmLogin(v.customerLogin) === me ||
+      (r && _hrmLogin(r.authorLogin) === me));
+    if (mgrScope || _hrmLogins(v.interviewers).indexOf(me) !== -1) vac[v.id] = "mgr";
+  });
+
+  const req = {};
+  reqs.forEach(r => {
+    const author = _hrmLogin(r.authorLogin) === me;
+    if (r.status === "Чернетка") { if (author) req[r.id] = true; return; }
+    if (ctx.isHr || ctx.isDir || author) { req[r.id] = true; return; }
+    if (ctx.isRec && _hrmLogin(r.recruiterLogin) === me) { req[r.id] = true; return; }
+    if (ctx.isMgr && (r.dept === u.dept || _hrmLogin(r.customerLogin) === me)) { req[r.id] = true; return; }
+    if (r.vacancyId && vac[r.vacancyId]) req[r.id] = true;
+  });
+
+  const app = {};
+  apps.forEach(a => {
+    const lv = vac[a.vacancyId];
+    if (lv === "full") app[a.id] = "full";
+    else if (lv === "mgr" || _hrmLogins(a.interviewers).indexOf(me) !== -1) app[a.id] = "mgr";
+  });
+  // Інтервʼюер окремого кандидата бачить картку вакансії (обмежено), але лише свої застосунки в ній.
+  apps.forEach(a => { if (app[a.id] && !vac[a.vacancyId]) vac[a.vacancyId] = "mgr"; });
+
+  const cand = {};
+  cands.forEach(c => {
+    if (ctx.isHr || (ctx.isRec && (_hrmLogin(c.createdBy) === me || _hrmLogin(c.recruiterLogin) === me))) cand[c.id] = "full";
+  });
+  apps.forEach(a => {
+    const lv = app[a.id];
+    if (!lv) return;
+    if (lv === "full") cand[a.candidateId] = "full";
+    else if (!cand[a.candidateId]) cand[a.candidateId] = "mgr";
+  });
+
+  const onb = {};
+  onbs.forEach(o => {
+    const v = vacById[o.vacancyId];
+    if (ctx.isHr || (ctx.isRec && v && _hrmLogin(v.recruiterLogin) === me)) onb[o.id] = "full";
+    else if (ctx.isDir || _hrmLogin(o.managerLogin) === me || _hrmLogin(o.mentorLogin) === me) onb[o.id] = "mgr";
+    else if (_hrmLogin(o.employeeLogin) === me) onb[o.id] = "self";
+  });
+
+  const task = {};
+  tasks.forEach(tk => {
+    if (onb[tk.onboardingId]) task[tk.id] = true;
+    else if (_hrmLogin(tk.assigneeLogin) === me) {
+      task[tk.id] = true;
+      onb[tk.onboardingId] = "tasks";
+    }
+  });
+
+  ctx._scope = { req, vac, app, cand, onb, task, reqById, vacById };
+  return ctx._scope;
+}
+
+function _hrmMaskCandidate(c, level) {
+  const out = _hrmPublic(c);
+  if (level !== "full") {
+    HRM_CANDIDATE_PRIVATE.forEach(k => { delete out[k]; });
+    out.masked = true;
+  }
+  return out;
+}
+
+function _hrmMaskApp(a, level) {
+  const out = _hrmPublic(a);
+  if (level !== "full") {
+    HRM_APP_PRIVATE.forEach(k => { delete out[k]; });
+    out.masked = true;
+  }
+  out.accessLevel = level;
+  return out;
+}
+
+function _hrmOnbView(o, level) {
+  const out = _hrmPublic(o);
+  out.accessLevel = level;
+  if (level === "tasks") {
+    // Виконавцю задачі — лише шапка картки.
+    return { id: out.id, fullName: out.fullName, position: out.position, dept: out.dept, location: out.location,
+      status: out.status, plannedStartDate: out.plannedStartDate, actualStartDate: out.actualStartDate, accessLevel: level };
+  }
+  if (level !== "full") delete out.cancelReason;
+  return out;
+}
+
+function _hrmVacView(v, level) {
+  const out = _hrmPublic(v);
+  out.stages = _hrmVacStages(v);
+  out.accessLevel = level;
+  return out;
+}
+
+function _hrmFunnelStages(type) {
+  const tpl = _hrmFunnelTemplate(type) || _hrmFunnelTemplate("expert");
+  return tpl.stages;
+}
+
+// Етапи вакансії: власні (stages JSON) або шаблон воронки за типом.
+function _hrmVacStages(v) {
+  const custom = _hrmJson(v.stages, null);
+  if (Array.isArray(custom) && custom.length) return custom;
+  return _hrmFunnelStages(v.funnelType || v.type);
+}
+
+function _hrmStage(stages, keyOrName) {
+  const s = String(keyOrName || "").trim().toLowerCase();
+  if (!s) return null;
+  for (let i = 0; i < stages.length; i++) {
+    if (String(stages[i].key).toLowerCase() === s || String(stages[i].name).toLowerCase() === s) return { idx: i, st: stages[i] };
+  }
+  return null;
+}
+
+// ── Довідники ──
+function _hrmConstants() {
+  return {
+    requestTypes: _hrmClone(HRM_REQUEST_TYPES),
+    requestStatuses: _hrmClone(HRM_REQUEST_STATUSES),
+    vacancyStatuses: _hrmClone(HRM_VACANCY_STATUSES),
+    selectionStatuses: _hrmClone(HRM_SELECTION_STATUSES),
+    closeReasons: _hrmClone(HRM_CLOSE_REASONS),
+    onboardingStatuses: _hrmClone(HRM_ONBOARDING_STATUSES),
+    taskStatuses: _hrmClone(HRM_TASK_STATUSES),
+    assigneeRoles: _hrmClone(HRM_ASSIGNEE_ROLES),
+    funnels: { expert: _hrmFunnelTemplate("expert"), mass: _hrmFunnelTemplate("mass") },
+    onboardingBlocks: _hrmClone(HRM_ONBOARDING_BLOCKS),
+    kbSections: _hrmClone(HRM_KB_SECTIONS),
+    kbStatuses: _hrmClone(HRM_KB_STATUSES)
+  };
+}
+
+function _hrmFacilitiesList(ctx) {
+  return ctx.t("HR_Facilities").rows.filter(f => f.active !== false)
+    .map(f => ({ id: f.id, name: f.name, region: f.region, city: f.city, address: f.address, aliases: f.aliases }));
+}
+
+function _hrmTemplatesList(ctx) {
+  return ctx.t("HR_ChecklistTemplates").rows
+    .filter(tp => ctx.isHr || tp.active !== false)
+    .map(tp => _hrmPublic(tp));
+}
+
+// ── Bootstrap ──
+function getHrmBootstrap(callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const T = n => ctx.t(n).rows;
+    return {
+      ok: true,
+      me: { login: ctx.me, name: ctx.u.name, dept: ctx.u.dept, role: ctx.u.role,
+        isHr: ctx.isHr, isRecruiter: ctx.isRec, isManager: ctx.isMgr },
+      constants: _hrmConstants(),
+      requests: T("HR_Requests").filter(r => sc.req[r.id]).map(_hrmPublic),
+      vacancies: T("HR_Vacancies").filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id])),
+      applications: T("HR_CandidateVacancies").filter(a => sc.app[a.id]).map(a => _hrmMaskApp(a, sc.app[a.id])),
+      candidates: T("HR_Candidates").filter(c => sc.cand[c.id]).map(c => _hrmMaskCandidate(c, sc.cand[c.id])),
+      onboarding: T("HR_Onboarding").filter(o => sc.onb[o.id]).map(o => _hrmOnbView(o, sc.onb[o.id])),
+      onboardingTasks: T("HR_OnboardingTasks").filter(tk => sc.task[tk.id]).map(_hrmPublic),
+      checklistTemplates: _hrmTemplatesList(ctx),
+      facilities: _hrmFacilitiesList(ctx),
+      users: ctx.users().map(x => ({ login: x.login, name: x.name, dept: x.dept, role: x.role,
+        hrAccess: x.hrAccess, recruiterAccess: x.recruiterAccess }))
+    };
+  });
+}
+
+// ── Прямі запити за ID (та сама відповідь для «немає» і «немає доступу») ──
+function getHrmRequest(id, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const r = ctx.t("HR_Requests").rows.find(x => x.id === String(id || ""));
+    if (!r || !sc.req[r.id]) return { ok: false, err: HRM_NOT_FOUND };
+    return { ok: true, request: _hrmPublic(r) };
+  });
+}
+
+function getHrmVacancy(id, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const v = ctx.t("HR_Vacancies").rows.find(x => x.id === String(id || ""));
+    if (!v || !sc.vac[v.id]) return { ok: false, err: HRM_NOT_FOUND };
+    const apps = ctx.t("HR_CandidateVacancies").rows.filter(a => a.vacancyId === v.id && sc.app[a.id]);
+    const candIds = new Set(apps.map(a => a.candidateId));
+    return {
+      ok: true,
+      vacancy: _hrmVacView(v, sc.vac[v.id]),
+      request: sc.req[v.requestId] && sc.reqById[v.requestId] ? _hrmPublic(sc.reqById[v.requestId]) : null,
+      applications: apps.map(a => _hrmMaskApp(a, sc.app[a.id])),
+      candidates: ctx.t("HR_Candidates").rows.filter(c => candIds.has(c.id) && sc.cand[c.id])
+        .map(c => _hrmMaskCandidate(c, sc.cand[c.id]))
+    };
+  });
+}
+
+function getHrmCandidate(id, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const c = ctx.t("HR_Candidates").rows.find(x => x.id === String(id || ""));
+    if (!c || !sc.cand[c.id]) return { ok: false, err: HRM_NOT_FOUND };
+    const apps = ctx.t("HR_CandidateVacancies").rows.filter(a => a.candidateId === c.id && sc.app[a.id]);
+    const appIds = new Set(apps.filter(a => sc.app[a.id] === "full").map(a => a.id));
+    const history = ctx.t("HR_AuditLog").rows
+      .filter(h => (h.entityType === "candidate" && h.entityId === c.id && sc.cand[c.id] === "full") ||
+        (h.entityType === "application" && appIds.has(h.entityId)))
+      .map(h => _hrmPublic(h));
+    return {
+      ok: true,
+      candidate: _hrmMaskCandidate(c, sc.cand[c.id]),
+      applications: apps.map(a => _hrmMaskApp(a, sc.app[a.id])),
+      vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] && apps.some(a => a.vacancyId === v.id))
+        .map(v => _hrmVacView(v, sc.vac[v.id])),
+      history
+    };
+  });
+}
+
+function getHrmOnboarding(id, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const o = ctx.t("HR_Onboarding").rows.find(x => x.id === String(id || ""));
+    if (!o || !sc.onb[o.id]) return { ok: false, err: HRM_NOT_FOUND };
+    return {
+      ok: true,
+      onboarding: _hrmOnbView(o, sc.onb[o.id]),
+      tasks: ctx.t("HR_OnboardingTasks").rows.filter(tk => tk.onboardingId === o.id && sc.task[tk.id])
+        .sort((a, b) => a.sortOrder - b.sortOrder).map(_hrmPublic)
+    };
+  });
+}
+
+// Пошук по всьому HRM у межах прав. Контакти шукаються лише там, де викликач їх бачить.
+function searchHrm(query, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const q = String(query || "").trim();
+    if (!q) return { ok: true, requests: [], vacancies: [], candidates: [], onboarding: [] };
+    const sc = _hrmScope(ctx);
+    const qPhone = _hrmNormPhone(q);
+    return {
+      ok: true,
+      requests: ctx.t("HR_Requests").rows.filter(r => sc.req[r.id] &&
+        _hrmMatches(q, [r.number, r.position, r.dept, r.facilityName, r.city])).map(_hrmPublic),
+      vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] &&
+        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id])),
+      candidates: ctx.t("HR_Candidates").rows.filter(c => {
+        const lv = sc.cand[c.id];
+        if (!lv) return false;
+        if (_hrmMatches(q, [c.fullName])) return true;
+        if (lv !== "full") return false;
+        if (qPhone.length >= 5 && String(c.phoneNorm).indexOf(qPhone) !== -1) return true;
+        return _hrmMatches(q, [c.email]);
+      }).map(c => _hrmMaskCandidate(c, sc.cand[c.id])),
+      onboarding: ctx.t("HR_Onboarding").rows.filter(o => sc.onb[o.id] &&
+        _hrmMatches(q, [o.fullName, o.position, o.dept, o.location])).map(o => _hrmOnbView(o, sc.onb[o.id]))
+    };
+  });
+}
+
+// ── Заявки ──
+const HRM_REQUEST_FIELDS = _hrmDeepFreeze(["dept", "customerLogin", "contact", "position", "slots", "facilityId",
+  "facilityName", "city", "address", "workFormat", "schedule", "reason", "priority", "salaryRange", "duties",
+  "requirements", "conditions", "selectionInfo", "desiredStartDate", "comment"]);
+
+function _hrmNextNumber(T, type) {
+  const prefix = HRM_REQUEST_TYPES[type].prefix;
+  const canonPrefix = _hrmCanon(prefix);
+  let max = 0;
+  T.rows.forEach(r => {
+    const c = _hrmCanon(r.number);
+    if (c.indexOf(canonPrefix) !== 0) return;
+    const n = parseInt(c.substring(canonPrefix.length), 10);
+    if (!isNaN(n) && n > max) max = n;
+  });
+  return prefix + String(max + 1).padStart(3, "0");
+}
+
+function _hrmApplyFacility(ctx, obj) {
+  if (!obj.facilityId) return;
+  const f = ctx.t("HR_Facilities").rows.find(x => x.id === obj.facilityId);
+  if (!f) throw new Error("Заклад не знайдено");
+  if (!obj.facilityName) obj.facilityName = f.name;
+  if (!obj.city) obj.city = f.city || f.region;
+  if (!obj.address) obj.address = f.address;
+}
+
+function saveHrRequest(data, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const d = data || {};
+    const T = ctx.t("HR_Requests");
+    const now = nowStr();
+    const draft = d.draft === true || d.status === "Чернетка";
+    const patch = {};
+    HRM_REQUEST_FIELDS.forEach(k => { if (d[k] !== undefined) patch[k] = typeof d[k] === "string" ? d[k].trim() : d[k]; });
+    if (patch.desiredStartDate !== undefined) patch.desiredStartDate = _hrmDate(patch.desiredStartDate, "Бажана дата виходу");
+    if (patch.customerLogin !== undefined) patch.customerLogin = _hrmRequireUser(ctx, patch.customerLogin, "Замовника");
+    if (patch.slots !== undefined) {
+      const n = Number(patch.slots);
+      if (!Number.isInteger(n) || n < 1 || n > 500) throw new Error("Кількість позицій має бути цілим числом від 1");
+      patch.slots = n;
+    }
+
+    let r = d.id ? T.rows.find(x => x.id === String(d.id)) : null;
+    if (d.id && !r) return { ok: false, err: HRM_NOT_FOUND };
+
+    if (!r) {
+      const type = String(d.type || "").trim();
+      if (!HRM_REQUEST_TYPES[type]) return { ok: false, err: "Оберіть тип заявки: експертна або масова" };
+      const obj = Object.assign({
+        id: _hrmUid("HRQ"), number: _hrmNextNumber(T, type), type,
+        status: draft ? "Чернетка" : "Нова", authorLogin: ctx.me,
+        dept: ctx.u.dept, customerLogin: ctx.me, slots: 1, priority: "Середній",
+        createdAt: now, updatedAt: now
+      }, patch);
+      _hrmApplyFacility(ctx, obj);
+      if (!draft) _hrmValidateRequest(obj);
+      r = _hrmInsert(T, obj);
+      _hrmAudit(ctx.me, "request", r.id, "create", "status", "", r.status, r.number);
+      if (r.status === "Нова") _hrmNotifyNewRequest(ctx, r);
+      return { ok: true, id: r.id, number: r.number, status: r.status };
+    }
+
+    const isAuthor = _hrmLogin(r.authorLogin) === ctx.me;
+    const authorEditable = ["Чернетка", "Нова", "На уточненні"].indexOf(r.status) !== -1;
+    const hrEditable = ["Чернетка", "Вакансію відкрито", "Відхилена", "Скасована"].indexOf(r.status) === -1;
+    if (!((isAuthor && authorEditable) || (ctx.isHr && hrEditable)))
+      return { ok: false, err: r.status === "Чернетка" ? HRM_NOT_FOUND : "Заявку в статусі «" + r.status + "» редагувати не можна" };
+    if (d.type !== undefined && d.type !== r.type) return { ok: false, err: "Тип заявки змінити не можна" };
+
+    const prevStatus = r.status;
+    if (d.cancel === true) {
+      patch.status = "Скасована";
+    } else if (isAuthor && (r.status === "Чернетка" || r.status === "На уточненні") && !draft) {
+      patch.status = "Нова";
+    }
+    const next = Object.assign({}, r, patch);
+    if (patch.facilityId !== undefined && patch.facilityId !== r.facilityId) {
+      if (d.facilityName === undefined) next.facilityName = "";
+      if (d.city === undefined) next.city = "";
+      if (d.address === undefined) next.address = "";
+    }
+    _hrmApplyFacility(ctx, next);
+    if (next.status !== "Чернетка" && next.status !== "Скасована") _hrmValidateRequest(next);
+    next.updatedAt = now;
+    _hrmWrite(T, r, next);
+    if (prevStatus !== r.status) {
+      _hrmAudit(ctx.me, "request", r.id, "status", "status", prevStatus, r.status, "");
+      if (r.status === "Нова") _hrmNotifyNewRequest(ctx, r);
+    } else {
+      _hrmAudit(ctx.me, "request", r.id, "update", "", "", "", "");
+    }
+    return { ok: true, id: r.id, number: r.number, status: r.status };
+  });
+}
+
+function _hrmValidateRequest(r) {
+  if (!String(r.position || "").trim()) throw new Error("Вкажіть посаду");
+  if (!String(r.dept || "").trim()) throw new Error("Вкажіть відділ");
+  if (!(Number(r.slots) >= 1)) throw new Error("Вкажіть кількість позицій");
+}
+
+function _hrmNotifyNewRequest(ctx, r) {
+  ctx.notify(_hrmHrLogins(ctx), "Нова заявка на підбір " + r.number,
+    r.position + " · " + r.dept + (r.facilityName ? " · " + r.facilityName : "") + "\nПозицій: " + r.slots);
+}
+
+// action: "take" (взяти в роботу), "return" (на уточнення), "approve" (відкрити вакансію), "reject".
+function reviewHrRequest(id, action, payload, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr) return { ok: false, err: "Недостатньо прав" };
+    const p = payload || {};
+    const T = ctx.t("HR_Requests");
+    const r = T.rows.find(x => x.id === String(id || ""));
+    if (!r || r.status === "Чернетка") return { ok: false, err: HRM_NOT_FOUND };
+    if (["Нова", "На перевірці", "На уточненні"].indexOf(r.status) === -1)
+      return { ok: false, err: "Заявка вже опрацьована (статус «" + r.status + "»)" };
+    const now = nowStr();
+    const prev = r.status;
+    const act = String(action || "");
+
+    if (act === "take") {
+      _hrmWrite(T, r, { status: "На перевірці", reviewedBy: ctx.me, reviewedAt: now, updatedAt: now });
+    } else if (act === "return") {
+      const comment = String(p.returnComment || "").trim();
+      if (!comment) return { ok: false, err: "Вкажіть, що потрібно уточнити" };
+      _hrmWrite(T, r, { status: "На уточненні", returnComment: comment, reviewedBy: ctx.me, reviewedAt: now, updatedAt: now });
+      ctx.notify(r.authorLogin, "Заявку " + r.number + " повернуто на уточнення", comment);
+    } else if (act === "reject") {
+      const comment = String(p.returnComment || p.comment || "").trim();
+      if (!comment) return { ok: false, err: "Вкажіть причину відхилення" };
+      _hrmWrite(T, r, { status: "Відхилена", returnComment: comment, reviewedBy: ctx.me, reviewedAt: now, updatedAt: now });
+      ctx.notify(r.authorLogin, "Заявку " + r.number + " відхилено", comment);
+    } else if (act === "approve") {
+      if (r.vacancyId) return { ok: false, err: "Для заявки вже відкрито вакансію" };
+      const recruiter = _hrmRequireUser(ctx, p.recruiterLogin, "Рекрутера", true);
+      if (!recruiter) return { ok: false, err: "Призначте рекрутера" };
+      const interviewers = _hrmLogins(p.interviewers || []).map(l => _hrmRequireUser(ctx, l, "Інтервʼюера"));
+      const V = ctx.t("HR_Vacancies");
+      const v = _hrmInsert(V, {
+        id: _hrmUid("VAC"), requestId: r.id, requestNumber: r.number, type: r.type,
+        title: String(p.title || r.position).trim(), dept: r.dept, facilityId: r.facilityId,
+        facilityName: r.facilityName, city: r.city, workFormat: r.workFormat,
+        slotsTotal: Number(r.slots) || 1, slotsFilled: 0, status: "Відкрита", priority: r.priority,
+        salaryRange: r.salaryRange, desiredStartDate: r.desiredStartDate,
+        customerLogin: r.customerLogin || r.authorLogin, recruiterLogin: recruiter,
+        interviewers: interviewers, funnelType: r.type, stages: _hrmFunnelStages(r.type), kbLinks: [],
+        openedAt: now, closedAt: "", createdBy: ctx.me, createdAt: now, updatedAt: now
+      });
+      _hrmWrite(T, r, { status: "Вакансію відкрито", recruiterLogin: recruiter, vacancyId: v.id,
+        reviewedBy: ctx.me, reviewedAt: now, updatedAt: now });
+      _hrmAudit(ctx.me, "vacancy", v.id, "create", "status", "", "Відкрита", r.number);
+      ctx.notify(recruiter, "Вам призначено вакансію " + r.number, v.title + " · " + v.dept + "\nПозицій: " + v.slotsTotal);
+      ctx.notify(r.authorLogin, "Заявку " + r.number + " погоджено", "Відкрито вакансію «" + v.title + "».");
+      _hrmAudit(ctx.me, "request", r.id, "status", "status", prev, r.status, v.id);
+      return { ok: true, id: r.id, status: r.status, vacancyId: v.id };
+    } else {
+      return { ok: false, err: "Невідома дія" };
+    }
+    _hrmAudit(ctx.me, "request", r.id, "status", "status", prev, r.status, String(p.returnComment || ""));
+    return { ok: true, id: r.id, status: r.status };
+  });
+}
+
+// ── Вакансії ──
+function updateHrVacancy(id, data, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const d = data || {};
+    const V = ctx.t("HR_Vacancies");
+    const v = V.rows.find(x => x.id === String(id || ""));
+    const lv = v ? _hrmScope(ctx).vac[v.id] : null;
+    if (!v || !lv) return { ok: false, err: HRM_NOT_FOUND };
+    if (lv !== "full") return { ok: false, err: "Недостатньо прав" };
+    const patch = {};
+    const now = nowStr();
+
+    if (d.status !== undefined && d.status !== v.status) {
+      const allowed = { "Відкрита": ["На паузі", "Скасована", "Закрита наймом"], "На паузі": ["Відкрита", "Скасована", "Закрита наймом"],
+        "Чернетка": ["Відкрита", "Скасована"], "На погодженні": ["Відкрита", "Скасована"] };
+      if (!(allowed[v.status] || []).includes(d.status))
+        return { ok: false, err: "Перехід «" + v.status + "» → «" + d.status + "» недоступний" };
+      if (d.status === "Скасована" && !ctx.isHr) return { ok: false, err: "Скасувати вакансію може лише HR" };
+      patch.status = d.status;
+      if (d.status === "Закрита наймом" || d.status === "Скасована") patch.closedAt = _hrmToday();
+      if (d.status === "Відкрита") patch.closedAt = "";
+    }
+    if (d.recruiterLogin !== undefined) {
+      if (!ctx.isHr) return { ok: false, err: "Змінити рекрутера може лише HR" };
+      const rec = _hrmRequireUser(ctx, d.recruiterLogin, "Рекрутера", true);
+      if (!rec) return { ok: false, err: "Призначте рекрутера" };
+      if (rec !== _hrmLogin(v.recruiterLogin)) {
+        patch.recruiterLogin = rec;
+        ctx.notify(rec, "Вам призначено вакансію " + v.requestNumber, v.title + " · " + v.dept);
+      }
+    }
+    if (d.interviewers !== undefined) patch.interviewers = _hrmLogins(d.interviewers).map(l => _hrmRequireUser(ctx, l, "Інтервʼюера"));
+    if (d.stages !== undefined) patch.stages = _hrmValidateStages(d.stages, v.funnelType || v.type);
+    if (d.kbLinks !== undefined) {
+      const links = Array.isArray(d.kbLinks) ? d.kbLinks : _hrmJson(d.kbLinks, null);
+      if (!Array.isArray(links)) return { ok: false, err: "Некоректний список матеріалів" };
+      patch.kbLinks = links.slice(0, 50).map(x => (x && typeof x === "object")
+        ? { title: String(x.title || "").substring(0, 200), recordId: String(x.recordId || "").substring(0, 50), url: x.url ? _hrmUrl(x.url, "матеріал") : "" }
+        : { title: "", recordId: String(x || "").substring(0, 50), url: "" });
+    }
+    ["title", "priority", "salaryRange", "workFormat"].forEach(k => {
+      if (d[k] !== undefined && ctx.isHr) patch[k] = String(d[k] || "").trim();
+    });
+    if (d.desiredStartDate !== undefined && ctx.isHr) patch.desiredStartDate = _hrmDate(d.desiredStartDate, "Бажана дата виходу");
+    if (d.slotsTotal !== undefined) {
+      if (!ctx.isHr) return { ok: false, err: "Змінити кількість позицій може лише HR" };
+      const n = Number(d.slotsTotal);
+      if (!Number.isInteger(n) || n < 1 || n < v.slotsFilled) return { ok: false, err: "Кількість позицій не може бути меншою за вже закриті" };
+      patch.slotsTotal = n;
+    }
+    if (!Object.keys(patch).length) return { ok: true, id: v.id, status: v.status };
+    const prevStatus = v.status;
+    patch.updatedAt = now;
+    _hrmWrite(V, v, patch);
+    _hrmAudit(ctx.me, "vacancy", v.id, prevStatus !== v.status ? "status" : "update",
+      prevStatus !== v.status ? "status" : Object.keys(patch).filter(k => k !== "updatedAt").join(","),
+      prevStatus !== v.status ? prevStatus : "", prevStatus !== v.status ? v.status : "", "");
+    return { ok: true, id: v.id, status: v.status };
+  });
+}
+
+// Власні етапи: можна перейменовувати, робити необовʼязковими та додавати проміжні;
+// ключові етапи шаблону (старт, тригер онбордингу, вихід) лишаються обовʼязково.
+function _hrmValidateStages(raw, type) {
+  const list = Array.isArray(raw) ? raw : _hrmJson(raw, null);
+  if (!Array.isArray(list) || !list.length) throw new Error("Некоректний список етапів");
+  const tpl = _hrmFunnelStages(type);
+  const seen = {};
+  const out = list.slice(0, 20).map(s => {
+    const key = String(s && s.key || "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+    const name = String(s && s.name || "").trim().substring(0, 60);
+    if (!key || !name || seen[key]) throw new Error("Некоректний або повторний етап: " + (name || key));
+    seen[key] = true;
+    const base = tpl.find(x => x.key === key) || {};
+    const st = { key, name };
+    if (s.optional === true || (s.optional === undefined && base.optional)) st.optional = true;
+    if (base.triggersOnboarding) st.triggersOnboarding = true;
+    if (base.hired) st.hired = true;
+    return st;
+  });
+  tpl.filter(s => s.key === "new" || s.triggersOnboarding || s.hired).forEach(s => {
+    if (!seen[s.key]) throw new Error("Етап «" + s.name + "» обовʼязковий");
+  });
+  if (out[0].key !== "new" || !out[out.length - 1].hired) throw new Error("Воронка має починатися етапом «Новий» і закінчуватися виходом");
+  return out;
+}
+
+// ── Кандидати ──
+function _hrmFindDuplicates(ctx, phoneNorm, emailNorm, exceptId) {
+  return ctx.t("HR_Candidates").rows.filter(c => c.id !== exceptId &&
+    ((phoneNorm && c.phoneNorm === phoneNorm) || (emailNorm && c.emailNorm === emailNorm)));
+}
+
+// Підказка про дубль. Деталі — лише якщо викликач і так бачить кандидата повністю.
+function checkCandidateDuplicate(phone, email, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    if (!ctx.isHr && !ctx.isRec) return { ok: false, err: "Недостатньо прав" };
+    const pn = _hrmNormPhone(phone), en = _hrmNormEmail(email);
+    if (!pn && !en) return { ok: true, duplicate: false, matches: [] };
+    const sc = _hrmScope(ctx);
+    const found = _hrmFindDuplicates(ctx, pn, en, "");
+    const matches = found.filter(c => sc.cand[c.id] === "full").map(c => ({
+      id: c.id, fullName: c.fullName, phone: c.phone, email: c.email,
+      matchedBy: (pn && c.phoneNorm === pn) ? "phone" : "email",
+      applications: ctx.t("HR_CandidateVacancies").rows.filter(a => a.candidateId === c.id && sc.app[a.id])
+        .map(a => ({ id: a.id, vacancyId: a.vacancyId, stage: a.stage, selectionStatus: a.selectionStatus }))
+    }));
+    return { ok: true, duplicate: found.length > 0, matches, hiddenMatches: found.length - matches.length };
+  });
+}
+
+function saveHrCandidate(data, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr && !ctx.isRec) return { ok: false, err: "Недостатньо прав" };
+    const d = data || {};
+    const C = ctx.t("HR_Candidates");
+    const now = nowStr();
+    let c = d.id ? C.rows.find(x => x.id === String(d.id)) : null;
+    if (d.id && (!c || _hrmScope(ctx).cand[c.id] !== "full")) return { ok: false, err: HRM_NOT_FOUND };
+
+    const patch = {};
+    if (d.fullName !== undefined) patch.fullName = String(d.fullName || "").trim().replace(/\s+/g, " ");
+    if (d.phone !== undefined) {
+      patch.phone = String(d.phone || "").trim();
+      patch.phoneNorm = _hrmNormPhone(patch.phone);
+      if (patch.phone && patch.phoneNorm.length < 10) return { ok: false, err: "Некоректний номер телефону" };
+    }
+    if (d.email !== undefined) {
+      patch.email = String(d.email || "").trim();
+      patch.emailNorm = _hrmNormEmail(patch.email);
+      if (patch.email && !patch.emailNorm) return { ok: false, err: "Некоректний email" };
+    }
+    if (d.source !== undefined) patch.source = String(d.source || "").trim();
+    if (d.comment !== undefined) patch.comment = String(d.comment || "");
+    if (d.profileUrl !== undefined) patch.profileUrl = _hrmUrl(d.profileUrl, "профіль");
+    if (d.resumeUrl !== undefined) patch.resumeUrl = _hrmUrl(d.resumeUrl, "резюме");
+    if (d.recruiterLogin !== undefined) {
+      if (!ctx.isHr) return { ok: false, err: "Змінити рекрутера може лише HR" };
+      patch.recruiterLogin = _hrmRequireUser(ctx, d.recruiterLogin, "Рекрутера", true);
+    }
+
+    const next = Object.assign({}, c || {}, patch);
+    if (!next.fullName) return { ok: false, err: "Вкажіть ПІБ кандидата" };
+    if (!next.phoneNorm && !next.emailNorm) return { ok: false, err: "Вкажіть телефон або email" };
+    const dups = _hrmFindDuplicates(ctx, patch.phoneNorm, patch.emailNorm, c ? c.id : "");
+    if (dups.length && d.allowDuplicate !== true) {
+      const sc = _hrmScope(ctx);
+      return { ok: false, duplicate: true, err: "Схоже, такий кандидат уже є в базі",
+        matches: dups.filter(x => sc.cand[x.id] === "full").map(x => ({ id: x.id, fullName: x.fullName })),
+        hiddenMatches: dups.filter(x => sc.cand[x.id] !== "full").length };
+    }
+
+    if (!c) {
+      c = _hrmInsert(C, Object.assign({ id: _hrmUid("CND"), recruiterLogin: ctx.isRec ? ctx.me : "",
+        createdBy: ctx.me, createdAt: now }, next, { updatedAt: now }));
+      _hrmAudit(ctx.me, "candidate", c.id, "create", "", "", "", c.fullName);
+    } else {
+      next.updatedAt = now;
+      _hrmWrite(C, c, next);
+      _hrmAudit(ctx.me, "candidate", c.id, "update", Object.keys(patch).join(","), "", "", "");
+    }
+    if (d.vacancyId) {
+      const res = _hrmAttach(ctx, c, String(d.vacancyId));
+      if (res.ok === false) return res;
+      return { ok: true, id: c.id, applicationId: res.id };
+    }
+    return { ok: true, id: c.id };
+  });
+}
+
+function _hrmAttach(ctx, c, vacancyId) {
+  const sc = _hrmScope(ctx);
+  const v = ctx.t("HR_Vacancies").rows.find(x => x.id === vacancyId);
+  if (!v || sc.vac[v.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+  if (v.status !== "Відкрита") return { ok: false, err: "Вакансія не відкрита (статус «" + v.status + "»)" };
+  const A = ctx.t("HR_CandidateVacancies");
+  const existing = A.rows.find(a => a.candidateId === c.id && a.vacancyId === v.id && a.selectionStatus === "В роботі");
+  if (existing) return { ok: true, id: existing.id, existing: true };
+  const now = nowStr();
+  const stages = _hrmVacStages(v);
+  const a = _hrmInsert(A, {
+    id: _hrmUid("APP"), candidateId: c.id, vacancyId: v.id, stage: stages[0].key, prevStage: "",
+    stageChangedAt: now, stageChangedBy: ctx.me, selectionStatus: "В роботі", interviewers: [],
+    createdBy: ctx.me, createdAt: now, updatedAt: now
+  });
+  ctx._scope = null;
+  _hrmAudit(ctx.me, "application", a.id, "create", "stage", "", a.stage, c.id + " → " + v.id);
+  return { ok: true, id: a.id };
+}
+
+function attachCandidateToVacancy(candidateId, vacancyId, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr && !ctx.isRec) return { ok: false, err: "Недостатньо прав" };
+    const c = ctx.t("HR_Candidates").rows.find(x => x.id === String(candidateId || ""));
+    if (!c || _hrmScope(ctx).cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+    return _hrmAttach(ctx, c, String(vacancyId || ""));
+  });
+}
+
+// Застосунок (кандидат у вакансії) з перевіркою рівня доступу.
+function _hrmApp(ctx, appId, needFull) {
+  const a = ctx.t("HR_CandidateVacancies").rows.find(x => x.id === String(appId || ""));
+  const sc = _hrmScope(ctx);
+  const lv = a ? sc.app[a.id] : null;
+  if (!a || !lv) throw new Error(HRM_NOT_FOUND);
+  if (needFull && lv !== "full") throw new Error("Недостатньо прав");
+  const v = sc.vacById[a.vacancyId];
+  const c = ctx.t("HR_Candidates").rows.find(x => x.id === a.candidateId);
+  if (!v || !c) throw new Error(HRM_NOT_FOUND);
+  return { a, v, c, level: lv };
+}
+
+const HRM_APP_EXTRA = _hrmDeepFreeze(["salaryExpectation", "screeningResult", "interviewAt", "testTask", "testDeadline",
+  "testResult", "offerSentAt", "offerStatus", "offerTerms", "plannedStartDate", "nextAction", "nextActionDue"]);
+
+function _hrmAppPatch(ctx, extra) {
+  const e = extra || {};
+  const patch = {};
+  HRM_APP_EXTRA.forEach(k => {
+    if (e[k] === undefined) return;
+    if (k === "plannedStartDate" || k === "testDeadline" || k === "nextActionDue") patch[k] = _hrmDate(e[k], k);
+    else if (k === "interviewAt") patch[k] = e[k] ? (_cellIso(e[k], false) || (() => { throw new Error("Некоректна дата співбесіди"); })()) : "";
+    else patch[k] = String(e[k] === null ? "" : e[k]).trim();
+  });
+  if (e.interviewers !== undefined) patch.interviewers = _hrmLogins(e.interviewers).map(l => _hrmRequireUser(ctx, l, "Інтервʼюера"));
+  return patch;
+}
+
+function moveCandidateStage(appId, toStage, extraData, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const { a, v, c } = _hrmApp(ctx, appId, true);
+    if (a.selectionStatus !== "В роботі") return { ok: false, err: "Відбір по кандидату вже завершено" };
+    if (["Відкрита", "На паузі"].indexOf(v.status) === -1) return { ok: false, err: "Вакансія не активна (статус «" + v.status + "»)" };
+    const stages = _hrmVacStages(v);
+    const cur = _hrmStage(stages, a.stage) || { idx: 0, st: stages[0] };
+    const to = _hrmStage(stages, toStage);
+    if (!to) return { ok: false, err: "Невідомий етап: " + toStage };
+    if (to.st.hired) return { ok: false, err: "Вихід на роботу підтверджується окремо (confirmCandidateStart)" };
+    for (let i = cur.idx + 1; i < to.idx; i++) {
+      if (!stages[i].optional) return { ok: false, err: "Не можна пропустити етап «" + stages[i].name + "»" };
+    }
+    const extra = extraData || {};
+    const patch = _hrmAppPatch(ctx, extra);
+    const A = ctx.t("HR_CandidateVacancies");
+    const now = nowStr();
+    const fromKey = a.stage;
+    if (to.st.key !== fromKey) Object.assign(patch, { prevStage: fromKey, stage: to.st.key, stageChangedAt: now, stageChangedBy: ctx.me });
+    if (to.st.triggersOnboarding) {
+      const planned = patch.plannedStartDate !== undefined ? patch.plannedStartDate : a.plannedStartDate;
+      if (!planned) return { ok: false, err: "Вкажіть плановану дату виходу" };
+      if (patch.offerStatus === undefined && v.type === "expert") patch.offerStatus = "Прийнято";
+    }
+    const prevInterviewers = _hrmLogins(a.interviewers);
+    patch.updatedAt = now;
+    _hrmWrite(A, a, patch);
+    if (to.st.key !== fromKey) _hrmAudit(ctx.me, "application", a.id, "stage", "stage", fromKey, to.st.key, String(extra.comment || ""));
+
+    // Запит фідбеку новим інтервʼюерам
+    const newInterviewers = _hrmLogins(a.interviewers).filter(l => prevInterviewers.indexOf(l) === -1);
+    if (newInterviewers.length) {
+      ctx.notify(newInterviewers, "Потрібен ваш фідбек: " + c.fullName,
+        v.title + " (" + v.requestNumber + ")" + (a.interviewAt ? "\nСпівбесіда: " + a.interviewAt : ""));
+    }
+    let onboardingId = a.onboardingId || "";
+    if (to.st.triggersOnboarding) {
+      const onb = _hrmUpsertOnboarding(ctx, a, v, c, extra);
+      onboardingId = onb.id;
+    }
+    return { ok: true, id: a.id, stage: a.stage, prevStage: a.prevStage, onboardingId };
+  });
+}
+
+function saveInterviewFeedback(appId, feedback, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const { a, v, c, level } = _hrmApp(ctx, appId, false);
+    const f = feedback || {};
+    const patch = {};
+    if (f.managerScore !== undefined && f.managerScore !== "") {
+      const n = Number(f.managerScore);
+      if (!Number.isInteger(n) || n < 1 || n > 5) return { ok: false, err: "Оцінка має бути від 1 до 5" };
+      patch.managerScore = String(n);
+    }
+    if (f.managerFeedback !== undefined) patch.managerFeedback = String(f.managerFeedback || "").trim();
+    if (level === "full") {
+      ["testResult", "screeningResult", "interviewAt"].forEach(k => { if (f[k] !== undefined) Object.assign(patch, _hrmAppPatch(ctx, { [k]: f[k] })); });
+    }
+    if (!Object.keys(patch).length) return { ok: false, err: "Немає даних для збереження" };
+    patch.updatedAt = nowStr();
+    _hrmWrite(ctx.t("HR_CandidateVacancies"), a, patch);
+    _hrmAudit(ctx.me, "application", a.id, "feedback", "managerScore", "", patch.managerScore || "", "");
+    if (level !== "full" && v.recruiterLogin) {
+      ctx.notify(v.recruiterLogin, "Новий фідбек по кандидату " + c.fullName,
+        v.title + (patch.managerScore ? "\nОцінка: " + patch.managerScore + "/5" : ""));
+    }
+    return { ok: true, id: a.id };
+  });
+}
+
+function closeCandidateSelection(appId, closeReason, closeComment, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const { a } = _hrmApp(ctx, appId, true);
+    if (a.selectionStatus !== "В роботі") return { ok: false, err: "Відбір по кандидату вже завершено" };
+    if (HRM_CLOSE_REASONS.indexOf(closeReason) === -1) return { ok: false, err: "Оберіть причину закриття" };
+    const onb = a.onboardingId ? ctx.t("HR_Onboarding").rows.find(o => o.id === a.onboardingId) : null;
+    if (onb && onb.status === "На адаптації") return { ok: false, err: "Кандидат уже вийшов на роботу" };
+    const now = nowStr();
+    _hrmWrite(ctx.t("HR_CandidateVacancies"), a, { selectionStatus: "Відбір завершено", closeReason,
+      closeComment: String(closeComment || "").trim(), updatedAt: now });
+    _hrmAudit(ctx.me, "application", a.id, "close", "selectionStatus", "В роботі", "Відбір завершено", closeReason);
+    if (onb && onb.status === "Очікує виходу") _hrmCancelOnboarding(ctx, onb, closeReason + (closeComment ? ": " + closeComment : ""), false);
+    return { ok: true, id: a.id };
+  });
+}
+
+const HRM_RESUME_MIME = _hrmDeepFreeze(["application/pdf", "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/rtf", "text/rtf",
+  "application/vnd.oasis.opendocument.text", "image/jpeg", "image/png", "text/plain"]);
+
+function uploadHrResume(candidateId, fileName, base64Data, mimeType, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr && !ctx.isRec) return { ok: false, err: "Недостатньо прав" };
+    const C = ctx.t("HR_Candidates");
+    const c = C.rows.find(x => x.id === String(candidateId || ""));
+    if (!c || _hrmScope(ctx).cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+    const mime = String(mimeType || "application/octet-stream").toLowerCase();
+    if (HRM_RESUME_MIME.indexOf(mime) === -1) return { ok: false, err: "Непідтримуваний тип файлу резюме" };
+    const b64 = String(base64Data || "");
+    if (!b64) return { ok: false, err: "Порожній файл" };
+    if (b64.length > 14 * 1024 * 1024) return { ok: false, err: "Файл завеликий (максимум 10 МБ)" };
+    const name = String(fileName || "resume").replace(/[\\/:*?"<>|]+/g, "_").substring(0, 150);
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, c.id + "_" + name);
+    const fl = DriveApp.getFoldersByName("RamPuls_HRM_Resumes");
+    const folder = fl.hasNext() ? fl.next() : DriveApp.createFolder("RamPuls_HRM_Resumes");
+    const file = folder.createFile(blob);
+    // Як і файли задач: доступ за посиланням; саме посилання бачать лише HR і рекрутер (маскування).
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const prevId = c.resumeFileId;
+    _hrmWrite(C, c, { resumeUrl: file.getUrl(), resumeFileId: file.getId(), updatedAt: nowStr() });
+    if (prevId && prevId !== c.resumeFileId) { try { DriveApp.getFileById(prevId).setTrashed(true); } catch(_) {} }
+    _hrmAudit(ctx.me, "candidate", c.id, "resume", "resumeFileId", prevId, c.resumeFileId, name);
+    return { ok: true, id: c.id, resumeUrl: c.resumeUrl };
+  });
+}
+
+// ── Онбординг ──
+function _hrmTemplateRow(ctx, id) {
+  return ctx.t("HR_ChecklistTemplates").rows.find(tp => tp.id === id) || null;
+}
+
+// Шаблон: явно обраний → за назвою посади → позначений за замовчуванням → CLT-DEFAULT → вбудований.
+function _hrmPickTemplate(ctx, templateId, position) {
+  const rows = ctx.t("HR_ChecklistTemplates").rows.filter(tp => tp.active !== false);
+  let tp = null;
+  if (templateId) {
+    tp = rows.find(x => x.id === templateId);
+    if (!tp) throw new Error("Шаблон чекліста не знайдено або неактивний");
+  }
+  const pos = _hrmNormName(position);
+  if (!tp && pos) tp = rows.find(x => x.position && _hrmNormName(x.position) === pos);
+  if (!tp) tp = rows.find(x => x.isDefault && x.id !== HRM_DEFAULT_CHECKLIST_ID) || rows.find(x => x.id === HRM_DEFAULT_CHECKLIST_ID);
+  if (!tp) return { id: HRM_DEFAULT_CHECKLIST_ID, items: _hrmClone(HRM_DEFAULT_CHECKLIST.items) };
+  const items = _hrmJson(tp.items, []);
+  return { id: tp.id, items: Array.isArray(items) ? items : [] };
+}
+
+function _hrmTemplateItems(ctx, templateId) {
+  const tp = _hrmTemplateRow(ctx, templateId);
+  if (tp) { const it = _hrmJson(tp.items, []); return Array.isArray(it) ? it : []; }
+  return templateId === HRM_DEFAULT_CHECKLIST_ID ? _hrmClone(HRM_DEFAULT_CHECKLIST.items) : [];
+}
+
+function _hrmAssigneeFor(role, onb, vac, ctx) {
+  switch (role) {
+    case "Керівник": return onb.managerLogin || "";
+    case "Наставник": return onb.mentorLogin || "";
+    case "Новачок": return onb.employeeLogin || "";
+    case "Системний адміністратор": return _hrmLogin(cfg("HRM_SYSADMIN_LOGIN"));
+    case "HR": return ctx.isHr ? ctx.me : _hrmLogin(vac && vac.recruiterLogin);
+    default: return "";
+  }
+}
+
+// Ідемпотентно створює/оновлює ОДНУ картку онбордингу на кандидата у вакансії.
+// Повторне збереження або зміна дати не дублює задачі: зсуваються дедлайни відкритих шаблонних задач.
+function _hrmUpsertOnboarding(ctx, a, v, c, extra) {
+  const O = ctx.t("HR_Onboarding");
+  const K = ctx.t("HR_OnboardingTasks");
+  const e = extra || {};
+  const now = nowStr();
+  const planned = a.plannedStartDate;
+  let onb = O.rows.find(o => o.candidateVacancyId === a.id && o.status !== "Скасовано");
+  const people = {};
+  if (e.managerLogin !== undefined) people.managerLogin = _hrmRequireUser(ctx, e.managerLogin, "Керівника");
+  if (e.mentorLogin !== undefined) people.mentorLogin = _hrmRequireUser(ctx, e.mentorLogin, "Наставника");
+  if (e.employeeLogin !== undefined) people.employeeLogin = _hrmRequireUser(ctx, e.employeeLogin, "Новачка");
+
+  if (onb) {
+    if (onb.status !== "Очікує виходу") return onb;
+    const before = { managerLogin: onb.managerLogin, mentorLogin: onb.mentorLogin, employeeLogin: onb.employeeLogin };
+    _hrmWrite(O, onb, Object.assign({ plannedStartDate: planned, checkpointDate: _hrmAddDays(planned, 29), updatedAt: now }, people));
+    _hrmRescheduleTasks(ctx, onb, planned, before, v);
+    if (a.onboardingId !== onb.id) _hrmWrite(ctx.t("HR_CandidateVacancies"), a, { onboardingId: onb.id });
+    _hrmAudit(ctx.me, "onboarding", onb.id, "update", "plannedStartDate", "", planned, "");
+    return onb;
+  }
+
+  const tpl = _hrmPickTemplate(ctx, e.templateId, v.title);
+  onb = _hrmInsert(O, Object.assign({
+    id: _hrmUid("ONB"), candidateVacancyId: a.id, candidateId: c.id, vacancyId: v.id,
+    fullName: c.fullName, position: v.title, dept: v.dept, location: v.facilityName || v.city,
+    managerLogin: _hrmLogin(v.customerLogin), mentorLogin: "", employeeLogin: "",
+    templateId: tpl.id, status: "Очікує виходу", plannedStartDate: planned, actualStartDate: "",
+    checkpointDate: _hrmAddDays(planned, 29), completedAt: "", result: "", cancelReason: "",
+    createdBy: ctx.me, createdAt: now, updatedAt: now
+  }, people));
+  tpl.items.forEach((it, i) => {
+    _hrmInsert(K, {
+      id: _hrmUid("OBT"), onboardingId: onb.id, block: it.block, sortOrder: i + 1,
+      title: it.title, description: it.description || "", assigneeRole: it.assigneeRole,
+      assigneeLogin: _hrmAssigneeFor(it.assigneeRole, onb, v, ctx),
+      deadline: _hrmAddDays(planned, it.offsetDays), status: "Заплановано", required: it.required !== false,
+      kbRecordId: it.kbRecordId || "", comment: "", templateItemId: it.id, completedAt: "", completedBy: "",
+      createdAt: now, updatedAt: now
+    });
+  });
+  _hrmWrite(ctx.t("HR_CandidateVacancies"), a, { onboardingId: onb.id });
+  ctx._scope = null;
+  _hrmAudit(ctx.me, "onboarding", onb.id, "create", "status", "", onb.status, a.id);
+  const title = (v.type === "mass" ? "Вихід погоджено: " : "Офер прийнято: ") + c.fullName;
+  const body = v.title + " · " + v.dept + "\nПланова дата виходу: " + _fmtDateUA(planned);
+  ctx.notify([onb.managerLogin, onb.mentorLogin].concat(_hrmHrLogins(ctx)), title, body);
+  return onb;
+}
+
+// Зсуває дедлайни відкритих шаблонних задач від нової базової дати й доповнює
+// виконавців за роллю, якщо їх раніше не було або змінилась відповідальна особа.
+function _hrmRescheduleTasks(ctx, onb, baseDate, before, v) {
+  const K = ctx.t("HR_OnboardingTasks");
+  const items = _hrmTemplateItems(ctx, onb.templateId);
+  const byItem = {};
+  items.forEach(it => { byItem[it.id] = it; });
+  const roleField = { "Керівник": "managerLogin", "Наставник": "mentorLogin", "Новачок": "employeeLogin" };
+  K.rows.filter(tk => tk.onboardingId === onb.id && tk.status === "Заплановано").forEach(tk => {
+    const patch = {};
+    const it = byItem[tk.templateItemId];
+    if (it) {
+      const dl = _hrmAddDays(baseDate, it.offsetDays);
+      if (dl && dl !== tk.deadline) patch.deadline = dl;
+    }
+    const f = roleField[tk.assigneeRole];
+    if (f && before && onb[f] !== before[f] && (!tk.assigneeLogin || tk.assigneeLogin === before[f])) patch.assigneeLogin = onb[f];
+    if (Object.keys(patch).length) { patch.updatedAt = nowStr(); _hrmWrite(K, tk, patch); }
+  });
+}
+
+function _hrmResolveOnboarding(ctx, idOrApp) {
+  const id = String(idOrApp || "");
+  const O = ctx.t("HR_Onboarding");
+  return O.rows.find(o => o.id === id) ||
+    O.rows.filter(o => o.candidateVacancyId === id).sort((x, y) => (x.status === "Скасовано") - (y.status === "Скасовано"))[0] || null;
+}
+
+function _hrmOnbAccess(ctx, onb, needFull) {
+  const lv = onb ? _hrmScope(ctx).onb[onb.id] : null;
+  if (!onb || !lv) throw new Error(HRM_NOT_FOUND);
+  if (needFull === "full" && lv !== "full") throw new Error("Недостатньо прав");
+  if (needFull === "manage" && lv !== "full" && !(lv === "mgr" && _hrmLogin(onb.managerLogin) === ctx.me))
+    throw new Error("Недостатньо прав");
+  return lv;
+}
+
+function confirmCandidateStart(appIdOrOnboardingId, actualDate, createEmployeeFlag, callerLogin) {
+  const res = _hrmTx(callerLogin, ctx => {
+    const onb = _hrmResolveOnboarding(ctx, appIdOrOnboardingId);
+    if (!onb) {
+      const app = ctx.t("HR_CandidateVacancies").rows.find(a => a.id === String(appIdOrOnboardingId || ""));
+      if (app && _hrmScope(ctx).app[app.id]) return { ok: false, err: "Спершу переведіть кандидата на етап «Офер прийнято» / «Вихід погоджено»" };
+      return { ok: false, err: HRM_NOT_FOUND };
+    }
+    _hrmOnbAccess(ctx, onb, "full");
+    if (onb.status !== "Очікує виходу") return { ok: false, err: "Картка онбордингу в статусі «" + onb.status + "»" };
+    const date = actualDate ? _hrmDate(actualDate, "Фактична дата виходу") : _hrmToday();
+    const A = ctx.t("HR_CandidateVacancies"), V = ctx.t("HR_Vacancies"), O = ctx.t("HR_Onboarding");
+    const a = A.rows.find(x => x.id === onb.candidateVacancyId);
+    const v = V.rows.find(x => x.id === onb.vacancyId);
+    if (!a || !v) return { ok: false, err: HRM_NOT_FOUND };
+    const now = nowStr();
+
+    _hrmWrite(O, onb, { status: "На адаптації", actualStartDate: date, checkpointDate: _hrmAddDays(date, 29), updatedAt: now });
+    _hrmRescheduleTasks(ctx, onb, date, null, v);
+    const stages = _hrmVacStages(v);
+    const hired = stages.find(s => s.hired) || stages[stages.length - 1];
+    const prevStage = a.stage;
+    _hrmWrite(A, a, { prevStage, stage: hired.key, stageChangedAt: now, stageChangedBy: ctx.me,
+      selectionStatus: "Найнято", actualStartDate: date, updatedAt: now });
+    _hrmAudit(ctx.me, "application", a.id, "stage", "stage", prevStage, hired.key, "start " + date);
+
+    const filled = (Number(v.slotsFilled) || 0) + 1;
+    const total = Number(v.slotsTotal) || 1;
+    const vPatch = { slotsFilled: filled, updatedAt: now };
+    if (filled >= total && v.status !== "Закрита наймом") { vPatch.status = "Закрита наймом"; vPatch.closedAt = date; }
+    const prevVacStatus = v.status;
+    _hrmWrite(V, v, vPatch);
+    _hrmAudit(ctx.me, "vacancy", v.id, "slot", "slotsFilled", String(filled - 1), String(filled), onb.id);
+    if (prevVacStatus !== v.status) _hrmAudit(ctx.me, "vacancy", v.id, "status", "status", prevVacStatus, v.status, "");
+    _hrmAudit(ctx.me, "onboarding", onb.id, "status", "status", "Очікує виходу", "На адаптації", date);
+
+    ctx.notify([onb.managerLogin, onb.mentorLogin], "Новий співробітник вийшов: " + onb.fullName,
+      onb.position + " · " + onb.dept + "\nДата виходу: " + _fmtDateUA(date));
+
+    const out = { ok: true, onboardingId: onb.id, applicationId: a.id, vacancyId: v.id,
+      slotsFilled: v.slotsFilled, slotsTotal: v.slotsTotal, vacancyStatus: v.status };
+    if (createEmployeeFlag === true) {
+      if (!ctx.isHr) out.employeeErr = "Картку співробітника може створити лише HR";
+      else {
+        const c = ctx.t("HR_Candidates").rows.find(x => x.id === onb.candidateId) || {};
+        out._employee = { fullName: onb.fullName, dept: onb.dept, position: onb.position, phone: c.phone || "",
+          email: c.email || "", city: onb.location || v.city || "", startDate: date };
+      }
+    }
+    return out;
+  });
+  // Картку співробітника створюємо після звільнення лока (saveEmployee бере власний лок).
+  if (res && res.ok && res._employee) {
+    const emp = saveEmployee(res._employee, callerLogin);
+    if (emp && emp.ok) res.employeeId = emp.id; else res.employeeErr = (emp && emp.err) || "Не вдалося створити картку";
+  }
+  if (res) delete res._employee;
+  return res;
+}
+
+function _hrmCancelOnboarding(ctx, onb, reason, touchApp) {
+  const now = nowStr();
+  const K = ctx.t("HR_OnboardingTasks");
+  _hrmWrite(ctx.t("HR_Onboarding"), onb, { status: "Скасовано", cancelReason: reason, updatedAt: now });
+  K.rows.filter(tk => tk.onboardingId === onb.id && tk.status === "Заплановано")
+    .forEach(tk => _hrmWrite(K, tk, { status: "Скасовано", comment: (tk.comment ? tk.comment + "\n" : "") + "Скасовано: " + reason, updatedAt: now }));
+  if (touchApp) {
+    const a = ctx.t("HR_CandidateVacancies").rows.find(x => x.id === onb.candidateVacancyId);
+    if (a && a.selectionStatus === "В роботі") {
+      _hrmWrite(ctx.t("HR_CandidateVacancies"), a, { selectionStatus: "Відбір завершено",
+        closeReason: "Не вийшов на роботу", closeComment: reason, updatedAt: now });
+      _hrmAudit(ctx.me, "application", a.id, "close", "selectionStatus", "В роботі", "Відбір завершено", "Не вийшов на роботу");
+    }
+  }
+  _hrmAudit(ctx.me, "onboarding", onb.id, "status", "status", "Очікує виходу", "Скасовано", reason);
+  ctx.notify([onb.managerLogin, onb.mentorLogin], "Вихід скасовано: " + onb.fullName, reason);
+}
+
+// Кандидат не вийшов: картка «Скасовано», передстартові задачі закриваються, слот вакансії лишається відкритим.
+function cancelPreboarding(onboardingId, reason, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const onb = ctx.t("HR_Onboarding").rows.find(o => o.id === String(onboardingId || ""));
+    _hrmOnbAccess(ctx, onb, "full");
+    if (onb.status !== "Очікує виходу") return { ok: false, err: "Скасувати можна лише картку «Очікує виходу»" };
+    const why = String(reason || "").trim();
+    if (!why) return { ok: false, err: "Вкажіть причину" };
+    _hrmCancelOnboarding(ctx, onb, why, true);
+    return { ok: true, id: onb.id, status: onb.status };
+  });
+}
+
+function saveOnboardingTask(data, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const d = data || {};
+    const K = ctx.t("HR_OnboardingTasks");
+    let tk = d.id ? K.rows.find(x => x.id === String(d.id)) : null;
+    if (d.id && !tk) return { ok: false, err: HRM_NOT_FOUND };
+    const onb = ctx.t("HR_Onboarding").rows.find(o => o.id === String(tk ? tk.onboardingId : d.onboardingId || ""));
+    _hrmOnbAccess(ctx, onb, "manage");
+    if (HRM_ACTIVE_ONB.indexOf(onb.status) === -1) return { ok: false, err: "Онбординг уже закрито" };
+    const patch = {};
+    if (d.title !== undefined) patch.title = String(d.title || "").trim();
+    if (d.description !== undefined) patch.description = String(d.description || "");
+    if (d.comment !== undefined) patch.comment = String(d.comment || "");
+    if (d.block !== undefined) {
+      if (!HRM_ONBOARDING_BLOCKS.some(b => b.key === d.block)) return { ok: false, err: "Невідомий блок" };
+      patch.block = d.block;
+    }
+    if (d.assigneeRole !== undefined) {
+      if (d.assigneeRole && HRM_ASSIGNEE_ROLES.indexOf(d.assigneeRole) === -1) return { ok: false, err: "Невідома роль виконавця" };
+      patch.assigneeRole = d.assigneeRole || "";
+    }
+    if (d.assigneeLogin !== undefined) patch.assigneeLogin = _hrmRequireUser(ctx, d.assigneeLogin, "Виконавця");
+    if (d.deadline !== undefined) patch.deadline = _hrmDate(d.deadline, "Дедлайн");
+    if (d.required !== undefined) patch.required = d.required === true;
+    if (d.kbRecordId !== undefined) patch.kbRecordId = String(d.kbRecordId || "").trim();
+    if (d.sortOrder !== undefined) patch.sortOrder = Number(d.sortOrder) || 0;
+    const now = nowStr();
+    if (!tk) {
+      if (!patch.title) return { ok: false, err: "Вкажіть назву задачі" };
+      const maxSort = K.rows.filter(x => x.onboardingId === onb.id).reduce((m, x) => Math.max(m, x.sortOrder), 0);
+      tk = _hrmInsert(K, Object.assign({ id: _hrmUid("OBT"), onboardingId: onb.id, block: "week1", sortOrder: maxSort + 1,
+        assigneeRole: "", status: "Заплановано", required: false, templateItemId: "", createdAt: now }, patch, { updatedAt: now }));
+      _hrmAudit(ctx.me, "onboardingTask", tk.id, "create", "", "", "", onb.id);
+      if (tk.assigneeLogin) ctx.notify(tk.assigneeLogin, "Нова задача адаптації: " + tk.title,
+        onb.fullName + " · " + onb.position + (tk.deadline ? "\nДедлайн: " + _fmtDateUA(tk.deadline) : ""));
+    } else {
+      if (patch.title === "") return { ok: false, err: "Вкажіть назву задачі" };
+      const prevAssignee = tk.assigneeLogin;
+      patch.updatedAt = now;
+      _hrmWrite(K, tk, patch);
+      _hrmAudit(ctx.me, "onboardingTask", tk.id, "update", Object.keys(patch).join(","), "", "", "");
+      if (tk.assigneeLogin && tk.assigneeLogin !== prevAssignee) ctx.notify(tk.assigneeLogin,
+        "Вам призначено задачу адаптації: " + tk.title, onb.fullName + " · " + onb.position);
+    }
+    return { ok: true, id: tk.id };
+  });
+}
+
+function toggleOnboardingTask(taskId, done, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const K = ctx.t("HR_OnboardingTasks");
+    const tk = K.rows.find(x => x.id === String(taskId || ""));
+    const sc = _hrmScope(ctx);
+    if (!tk || !sc.task[tk.id]) return { ok: false, err: HRM_NOT_FOUND };
+    const onb = ctx.t("HR_Onboarding").rows.find(o => o.id === tk.onboardingId);
+    const lv = sc.onb[tk.onboardingId];
+    const canToggle = lv === "full" || (onb && (_hrmLogin(onb.managerLogin) === ctx.me || _hrmLogin(onb.mentorLogin) === ctx.me)) ||
+      _hrmLogin(tk.assigneeLogin) === ctx.me;
+    if (!canToggle) return { ok: false, err: "Недостатньо прав" };
+    if (!onb || HRM_ACTIVE_ONB.indexOf(onb.status) === -1) return { ok: false, err: "Онбординг уже закрито" };
+    if (tk.status === "Скасовано") return { ok: false, err: "Задачу скасовано" };
+    const now = nowStr();
+    const prev = tk.status;
+    if (done === true || done === "true") _hrmWrite(K, tk, { status: "Готово", completedAt: now, completedBy: ctx.me, updatedAt: now });
+    else _hrmWrite(K, tk, { status: "Заплановано", completedAt: "", completedBy: "", updatedAt: now });
+    if (prev !== tk.status) _hrmAudit(ctx.me, "onboardingTask", tk.id, "status", "status", prev, tk.status, "");
+    return { ok: true, id: tk.id, status: tk.status };
+  });
+}
+
+function completeOnboarding(id, result, force, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const onb = ctx.t("HR_Onboarding").rows.find(o => o.id === String(id || ""));
+    _hrmOnbAccess(ctx, onb, "manage");
+    if (onb.status !== "На адаптації") return { ok: false, err: "Завершити можна лише картку «На адаптації»" };
+    const open = ctx.t("HR_OnboardingTasks").rows.filter(tk => tk.onboardingId === onb.id && tk.required && tk.status === "Заплановано");
+    if (open.length && force !== true) {
+      return { ok: false, warning: true, err: "Є незакриті обовʼязкові задачі",
+        openTasks: open.map(tk => ({ id: tk.id, title: tk.title, block: tk.block, deadline: tk.deadline, assigneeLogin: tk.assigneeLogin })) };
+    }
+    const now = nowStr();
+    _hrmWrite(ctx.t("HR_Onboarding"), onb, { status: "Завершено", completedAt: now, result: String(result || "").trim(), updatedAt: now });
+    _hrmAudit(ctx.me, "onboarding", onb.id, "status", "status", "На адаптації", "Завершено",
+      (open.length ? "force, open required: " + open.length + "; " : "") + String(result || ""));
+    return { ok: true, id: onb.id, status: onb.status, forcedOpenTasks: open.length };
+  });
+}
+
+// ── Шаблони чеклістів ──
+function saveChecklistTemplate(data, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr) return { ok: false, err: "Недостатньо прав" };
+    const d = data || {};
+    const T = ctx.t("HR_ChecklistTemplates");
+    let tp = d.id ? T.rows.find(x => x.id === String(d.id)) : null;
+    if (d.id && !tp) return { ok: false, err: HRM_NOT_FOUND };
+    const name = d.name !== undefined ? String(d.name || "").trim() : (tp ? tp.name : "");
+    if (!name) return { ok: false, err: "Вкажіть назву шаблону" };
+    const patch = { name, updatedAt: nowStr() };
+    if (d.position !== undefined) patch.position = String(d.position || "").trim();
+    if (d.active !== undefined) {
+      if (d.active !== true && tp && tp.id === HRM_DEFAULT_CHECKLIST_ID) return { ok: false, err: "Базовий шаблон не можна вимкнути" };
+      patch.active = d.active === true;
+    }
+    if (d.isDefault !== undefined) patch.isDefault = d.isDefault === true;
+    if (d.items !== undefined) {
+      const raw = Array.isArray(d.items) ? d.items : _hrmJson(d.items, null);
+      if (!Array.isArray(raw) || !raw.length) return { ok: false, err: "Додайте хоча б один пункт" };
+      const ids = {};
+      patch.items = raw.slice(0, 100).map((it, i) => {
+        const title = String(it && it.title || "").trim();
+        if (!title) throw new Error("Пункт " + (i + 1) + ": вкажіть назву");
+        const block = HRM_ONBOARDING_BLOCKS.find(b => b.key === it.block);
+        if (!block) throw new Error("Пункт «" + title + "»: невідомий блок");
+        if (HRM_ASSIGNEE_ROLES.indexOf(it.assigneeRole) === -1) throw new Error("Пункт «" + title + "»: невідома роль виконавця");
+        let itemId = String(it.id || "").trim().replace(/[^A-Za-z0-9_-]/g, "").substring(0, 20);
+        if (!itemId || ids[itemId]) itemId = "i" + _hrmUid("X").substring(2, 8).toLowerCase();
+        ids[itemId] = true;
+        const off = it.offsetDays === undefined || it.offsetDays === "" ? block.offsetDays : Number(it.offsetDays);
+        if (!Number.isInteger(off) || off < -60 || off > 365) throw new Error("Пункт «" + title + "»: некоректний зсув днів");
+        return { id: itemId, block: block.key, title: title.substring(0, 300), description: String(it.description || "").substring(0, 2000),
+          assigneeRole: it.assigneeRole, offsetDays: off, required: it.required !== false, kbRecordId: String(it.kbRecordId || "").substring(0, 50) };
+      });
+    } else if (!tp) return { ok: false, err: "Додайте хоча б один пункт" };
+    if (patch.isDefault) {
+      T.rows.filter(x => x.isDefault && (!tp || x.id !== tp.id)).forEach(x => _hrmWrite(T, x, { isDefault: false }));
+    }
+    if (!tp) {
+      tp = _hrmInsert(T, Object.assign({ id: _hrmUid("CLT"), position: "", isDefault: false, active: true,
+        blocks: HRM_ONBOARDING_BLOCKS, createdBy: ctx.me, createdAt: patch.updatedAt }, patch));
+      _hrmAudit(ctx.me, "checklistTemplate", tp.id, "create", "", "", "", name);
+    } else {
+      _hrmWrite(T, tp, patch);
+      _hrmAudit(ctx.me, "checklistTemplate", tp.id, "update", "", "", "", name);
+    }
+    return { ok: true, id: tp.id };
+  });
+}
+
+// Видалення: задачі вже створених онбордингів зберігаються (вони копії пунктів).
+function deleteChecklistTemplate(id, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr) return { ok: false, err: "Недостатньо прав" };
+    if (String(id) === HRM_DEFAULT_CHECKLIST_ID) return { ok: false, err: "Базовий шаблон видалити не можна" };
+    const T = ctx.t("HR_ChecklistTemplates");
+    const tp = T.rows.find(x => x.id === String(id || ""));
+    if (!tp) return { ok: false, err: HRM_NOT_FOUND };
+    const used = ctx.t("HR_Onboarding").rows.some(o => o.templateId === tp.id && HRM_ACTIVE_ONB.indexOf(o.status) !== -1);
+    if (used) {
+      _hrmWrite(T, tp, { active: false, isDefault: false, updatedAt: nowStr() });
+      _hrmAudit(ctx.me, "checklistTemplate", tp.id, "deactivate", "", "", "", tp.name);
+      return { ok: true, id: tp.id, deactivated: true };
+    }
+    T.sheet.deleteRow(tp._row);
+    _hrmAudit(ctx.me, "checklistTemplate", tp.id, "delete", "", "", "", tp.name);
+    return { ok: true, id: tp.id, deleted: true };
+  });
+}
+
+// ── Дашборд ──
+// filters: { month: "yyyy-MM", dept, location, recruiter, manager }. Місяць впливає лише на періодні KPI
+// (закрито наймом, виходи). Кожен KPI = довжина свого drill-down списку.
+function getHrDashboard(filters, callerLogin) {
+  return _hrmRead(callerLogin, ctx => {
+    const f = filters || {};
+    const month = /^\d{4}-\d{2}$/.test(String(f.month || "")) ? String(f.month) : _hrmToday().substring(0, 7);
+    const today = _hrmToday();
+    const sc = _hrmScope(ctx);
+    const loc = _hrmCanon(f.location || "");
+    const recF = _hrmLogin(f.recruiter), mgrF = _hrmLogin(f.manager), deptF = String(f.dept || "").trim();
+    const inMonth = d => String(d || "").substring(0, 7) === month;
+
+    const vacOk = v => (!deptF || v.dept === deptF) &&
+      (!loc || _hrmCanon(v.city).indexOf(loc) !== -1 || _hrmCanon(v.facilityName).indexOf(loc) !== -1) &&
+      (!recF || _hrmLogin(v.recruiterLogin) === recF) && (!mgrF || _hrmLogin(v.customerLogin) === mgrF);
+    const onbOk = o => {
+      const v = sc.vacById[o.vacancyId];
+      return (!deptF || o.dept === deptF) && (!loc || _hrmCanon(o.location).indexOf(loc) !== -1 || (v && _hrmCanon(v.city).indexOf(loc) !== -1)) &&
+        (!recF || (v && _hrmLogin(v.recruiterLogin) === recF)) && (!mgrF || _hrmLogin(o.managerLogin) === mgrF);
+    };
+
+    const vacs = ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] && vacOk(v));
+    const onbs = ctx.t("HR_Onboarding").rows.filter(o => sc.onb[o.id] && sc.onb[o.id] !== "tasks" && onbOk(o));
+    const onbById = {};
+    onbs.forEach(o => { onbById[o.id] = o; });
+    const vacItem = v => ({ id: v.id, requestId: sc.req[v.requestId] ? v.requestId : "", requestNumber: v.requestNumber, title: v.title, dept: v.dept, city: v.city,
+      facilityName: v.facilityName, status: v.status, slotsTotal: v.slotsTotal, slotsFilled: v.slotsFilled,
+      recruiterLogin: v.recruiterLogin, customerLogin: v.customerLogin, openedAt: v.openedAt, closedAt: v.closedAt });
+    const onbItem = o => ({ id: o.id, candidateId: o.candidateId, vacancyId: o.vacancyId, candidateVacancyId: o.candidateVacancyId, fullName: o.fullName, position: o.position, dept: o.dept, location: o.location,
+      status: o.status, plannedStartDate: o.plannedStartDate, actualStartDate: o.actualStartDate, managerLogin: o.managerLogin });
+
+    const lists = {
+      openVacancies: vacs.filter(v => v.status === "Відкрита").map(vacItem),
+      closedByHire: vacs.filter(v => v.status === "Закрита наймом" && inMonth(v.closedAt)).map(vacItem),
+      onAdaptation: onbs.filter(o => o.status === "На адаптації").map(onbItem),
+      awaitingStart: onbs.filter(o => o.status === "Очікує виходу").map(onbItem),
+      startsInMonth: onbs.filter(o => (o.status === "На адаптації" || o.status === "Завершено") && inMonth(o.actualStartDate)).map(onbItem),
+      overdueTasks: ctx.t("HR_OnboardingTasks").rows.filter(tk => {
+        const o = onbById[tk.onboardingId];
+        return o && sc.task[tk.id] && HRM_ACTIVE_ONB.indexOf(o.status) !== -1 &&
+          tk.status === "Заплановано" && tk.deadline && tk.deadline < today;
+      }).map(tk => ({ id: tk.id, onboardingId: tk.onboardingId, fullName: onbById[tk.onboardingId].fullName,
+        title: tk.title, block: tk.block, deadline: tk.deadline, assigneeLogin: tk.assigneeLogin, required: tk.required }))
+    };
+    const kpi = {};
+    Object.keys(lists).forEach(k => { kpi[k] = lists[k].length; });
+    return { ok: true, month, today, filters: { dept: deptF, location: f.location || "", recruiter: recF, manager: mgrF }, kpi, lists };
+  });
+}
+
+// ── Нагадування по задачах адаптації (викликається з deadlineReminders) ──
+// Дедлайн завтра → виконавцю; прострочено (вчора) → виконавцю й керівнику (один раз, без щоденного спаму).
+function hrmOnboardingReminders() {
+  try {
+    if (!sh("HR_OnboardingTasks") || !sh("HR_Onboarding")) return;
+    const today = _hrmToday();
+    const tomorrow = _hrmAddDays(today, 1), yesterday = _hrmAddDays(today, -1);
+    const onbs = {};
+    _hrmTable("HR_Onboarding").rows.forEach(o => { onbs[o.id] = o; });
+    _hrmTable("HR_OnboardingTasks").rows.forEach(tk => {
+      const o = onbs[tk.onboardingId];
+      if (!o || HRM_ACTIVE_ONB.indexOf(o.status) === -1 || tk.status !== "Заплановано" || !tk.deadline) return;
+      if (tk.deadline === tomorrow && tk.assigneeLogin) {
+        _notifyMany([tk.assigneeLogin], "Адаптація: дедлайн завтра — " + tk.title, o.fullName + " · " + o.position, "hrm");
+      } else if (tk.deadline === yesterday) {
+        _notifyMany([tk.assigneeLogin, o.managerLogin], "Адаптація: прострочено — " + tk.title,
+          o.fullName + " · " + o.position + "\nДедлайн був " + _fmtDateUA(tk.deadline), "hrm");
+      }
+    });
+  } catch(e) { Logger.log("hrmOnboardingReminders: " + e.message); }
+}
+
+// ── Перейменування логіна в HR_* (викликається з _renameUserReferences) ──
+const HRM_LOGIN_COLUMNS = _hrmDeepFreeze({
+  HR_Requests: { plain: ["authorLogin", "customerLogin", "recruiterLogin", "reviewedBy"] },
+  HR_Vacancies: { plain: ["customerLogin", "recruiterLogin", "createdBy"], list: ["interviewers"] },
+  HR_Candidates: { plain: ["recruiterLogin", "createdBy"] },
+  HR_CandidateVacancies: { plain: ["stageChangedBy", "createdBy"], list: ["interviewers"] },
+  HR_Onboarding: { plain: ["managerLogin", "mentorLogin", "employeeLogin", "createdBy"] },
+  HR_OnboardingTasks: { plain: ["assigneeLogin", "completedBy"] },
+  HR_ChecklistTemplates: { plain: ["createdBy"] },
+  HR_Facilities: { plain: ["createdBy"] },
+  HR_AuditLog: { plain: ["actor"] }
+});
+
+function _hrmRenameUserRefs(ol, nl) {
+  Object.keys(HRM_LOGIN_COLUMNS).forEach(name => {
+    const s = sh(name);
+    if (!s) return;
+    const rows = s.getDataRange().getValues();
+    if (!rows.length) return;
+    const hdr = rows[0].map(h => String(h || "").trim());
+    const spec = HRM_LOGIN_COLUMNS[name];
+    const plain = (spec.plain || []).map(h => hdr.indexOf(h)).filter(i => i !== -1);
+    const list = (spec.list || []).map(h => hdr.indexOf(h)).filter(i => i !== -1);
+    for (let i = 1; i < rows.length; i++) {
+      if (!rows[i][0]) continue;
+      plain.forEach(c => {
+        if (String(rows[i][c] || "").toLowerCase().trim() === ol) s.getRange(i + 1, c + 1).setValue(nl);
+      });
+      list.forEach(c => {
+        const arr = _hrmLogins(rows[i][c]);
+        if (arr.indexOf(ol) !== -1) s.getRange(i + 1, c + 1).setValue(JSON.stringify([...new Set(arr.map(l => l === ol ? nl : l))]));
+      });
+    }
+  });
+  const kb = sh("InfoRecords");
+  if (kb) {
+    const rows = kb.getDataRange().getValues();
+    const c = rows.length ? rows[0].map(h => String(h || "").trim()).indexOf("ownerLogin") : -1;
+    if (c !== -1) {
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i][0] && String(rows[i][c] || "").toLowerCase().trim() === ol) kb.getRange(i + 1, c + 1).setValue(nl);
+      }
+    }
+  }
+}
+
 // ─── ІНІЦІАЛІЗАЦІЯ ───────────────────────────────
 function initSheets() {
-  // Users — додано поле email (col 8), status (col 9) та hrAccess (col 10)
-  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess"]);
-  // Наявний 9-колонковий аркуш: дописуємо лише заголовок J, дані не чіпаємо.
+  // Users — додано поле email (col 8), status (col 9), hrAccess (col 10) та recruiterAccess (col 11)
+  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess","recruiterAccess"]);
+  // Наявний аркуш: дописуємо лише заголовки J/K, дані не чіпаємо.
   // Помилку/конфлікт не ковтаємо — повідомляємо, щоб оператор міг виправити й повторити.
   let usersHeaderOk = true;
-  try {
-    _ensureHeaderCell(usersSheet, 10, "hrAccess");
-  } catch (e) {
-    usersHeaderOk = false;
-    Logger.log("❌ Заголовок Users!J «hrAccess» не встановлено: " + e.message +
-      " — усуньте причину (захист/формула) та повторіть initSheets()");
-  }
+  // Після першої невдачі зупиняємось: K без J лишив би «дірку» в заголовках.
+  [[10, "hrAccess", "J"], [11, "recruiterAccess", "K"]].forEach(([col, header, letter]) => {
+    if (!usersHeaderOk) return;
+    try {
+      _ensureHeaderCell(usersSheet, col, header);
+    } catch (e) {
+      usersHeaderOk = false;
+      Logger.log("❌ Заголовок Users!" + letter + " «" + header + "» не встановлено: " + e.message +
+        " — усуньте причину (захист/формула) та повторіть initSheets()");
+    }
+  });
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);
-  getOrCreate("InfoRecords",  ["id","dept","heading","category","content","author","createdAt","updatedAt"]);
+  getOrCreate("InfoRecords",  INFO_HEADERS.slice());
   getOrCreate("InfoFiles",    ["id","infoId","fileName","fileUrl","uploadedBy","uploadedAt"]);
   getOrCreate("Settings",     ["key","value"]);
   getOrCreate("TgCodes",      ["code","login","createdAt","expiresAt"]);
@@ -3650,7 +5799,7 @@ function initSheets() {
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);
   Logger.log(usersHeaderOk
     ? "✅ Всі листи ініціалізовано (v5)"
-    : "⚠️ Листи ініціалізовано (v5), але заголовок Users!J «hrAccess» відсутній — див. повідомлення вище та повторіть initSheets()");
+    : "⚠️ Листи ініціалізовано (v5), але заголовок Users!J «hrAccess» або Users!K «recruiterAccess» відсутній — див. повідомлення вище та повторіть initSheets()");
 }
 
 function setupTriggers() {

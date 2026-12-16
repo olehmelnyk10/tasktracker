@@ -53,6 +53,7 @@ function makeElement(id, tagName) {
     contains: () => false,
     addEventListener: () => {},
     focus: () => {},
+    click: () => {},
     querySelectorAll: (sel) => {
       if (sel && sel.startsWith('.')) {
         const cls = sel.slice(1);
@@ -104,8 +105,31 @@ function createUiSandbox(opts) {
     body: makeElement('body', 'BODY')
   };
 
+  // location.hash and history are kept in sync, so deep-link code (#hrm-cand=..., #task=...) can be tested.
+  const baseHref = String(opts.href || 'https://example.github.io/tasktracker/').split('#')[0];
+  const location = {
+    hostname: 'example.github.io',
+    hash: opts.hash || '',
+    get href() { return baseHref + this.hash; },
+    set href(v) { const i = String(v).indexOf('#'); this.hash = i === -1 ? '' : String(v).slice(i); }
+  };
+  const historyCalls = [];
+  const history = {
+    state: null,
+    replaceState: (state, _t, url) => { historyCalls.push({ op: 'replace', url }); location.href = url; },
+    pushState: (state, _t, url) => { historyCalls.push({ op: 'push', url }); location.href = url; }
+  };
+  // Captures CSV/file downloads made through Blob + URL.createObjectURL.
+  const downloads = [];
+  function Blob(parts, o) { this.parts = parts || []; this.type = (o && o.type) || ''; this.text = this.parts.join(''); }
+  const URLStub = {
+    createObjectURL: (b) => { downloads.push(b); return 'blob:test/' + downloads.length; },
+    revokeObjectURL: () => {}
+  };
+
   const windowObj = {
-    location: { href: opts.href || 'https://example.github.io/tasktracker/', hostname: 'example.github.io' },
+    location,
+    history,
     addEventListener: (ev, fn) => { (listeners['win:' + ev] = listeners['win:' + ev] || []).push(fn); },
     localStorage,
     document
@@ -135,6 +159,9 @@ function createUiSandbox(opts) {
     console,
     navigator: { userAgent: 'node-test' },
     location: windowObj.location,
+    history,
+    Blob,
+    URL: URLStub,
     localStorage,
     document,
     window: windowObj,
@@ -151,6 +178,8 @@ function createUiSandbox(opts) {
     sandbox,
     api: sandbox,
     elements,
+    historyCalls,
+    downloads,
     makeElement,
     setElement: (id, el) => { elements[id] = el || makeElement(id); return elements[id]; },
     run: (js) => vm.runInContext(js, sandbox)

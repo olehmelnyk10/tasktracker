@@ -85,10 +85,10 @@ describe('GAS InfoRecords & InfoFiles (Knowledge Base)', () => {
     // InfoFiles
     const up = t.api.uploadInfoFile(s1.id, 'guide.pdf', Buffer.from('pdf').toString('base64'), 'application/pdf', 'mgr');
     assert.equal(up.ok, true);
-    const files = t.api.getInfoFiles(s1.id);
+    const files = t.api.getInfoFiles(s1.id, 'mgr');
     assert.equal(files.files.length, 1);
     assert.equal(t.api.deleteInfoFile(files.files[0].id, 'mgr').ok, true);
-    assert.equal(t.api.getInfoFiles(s1.id).files.length, 0);
+    assert.equal(t.api.getInfoFiles(s1.id, 'mgr').files.length, 0);
 
     // Delete record
     assert.equal(t.api.deleteInfoRecord(s1.id, 'mgr').ok, true);

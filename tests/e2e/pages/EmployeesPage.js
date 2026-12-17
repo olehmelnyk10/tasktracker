@@ -33,6 +33,7 @@ class EmployeesPage {
     this.formEmail = page.locator('#efEmail');
     this.formCity = page.locator('#efCity');
     this.formSched = page.locator('#efSched');
+    this.formMgrText = page.locator('#efMgrText');
     this.formMgr = page.locator('#efMgr');
     this.formTopics = page.locator('#efTopics');
     this.formBirth = page.locator('#efBirth');

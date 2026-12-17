@@ -1,6 +1,10 @@
 'use strict';
 
+const path = require('path');
 const { createSandbox } = require('../../helpers/gas-sandbox');
+
+// HR_Facilities seed (411 facilities) - loaded like a second .gs file in the GAS project.
+const HR_FACILITIES_GS = path.join(__dirname, '..', '..', '..', 'HrFacilitiesSeed.gs');
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -8,7 +12,7 @@ const TINY_PNG = Buffer.from(
 );
 
 const SHEET_HEADERS = {
-  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status', 'hrAccess'],
+  Users: ['login', 'name', 'dept', 'role', 'password', 'tgId', 'note', 'email', 'status', 'hrAccess', 'recruiterAccess'],
   Employees: [
     'id', 'fullName', 'dept', 'position', 'phone', 'email', 'birthDate', 'managerId',
     'city', 'workSchedule', 'startDate', 'topics', 'photoUrl', 'createdAt', 'updatedAt', 'updatedBy',
@@ -46,6 +50,7 @@ function mapUser(u) {
     u.email !== undefined ? u.email : `${u.login}`,
     status,
     u.hrAccess ? 'TRUE' : '',
+    u.recruiterAccess ? 'TRUE' : '',
   ];
 }
 
@@ -170,9 +175,12 @@ async function attachHarness(page, seed = {}) {
     tz: seed.tz || 'Europe/Kyiv',
     sheets: buildSheets(seed),
     props: buildProps(seed),
+    extraGsPaths: seed.withFacilities ? [HR_FACILITIES_GS] : [],
   });
 
   const nextFailures = new Map();
+  // Artificial response delay in ms, to reproduce the latency of the real Apps Script backend.
+  let latencyMs = seed.latencyMs || 0;
 
   await page.route('https://drive.google.com/thumbnail**', async (route) => {
     await route.fulfill({
@@ -182,6 +190,8 @@ async function attachHarness(page, seed = {}) {
     });
   });
 
+  // Every API call in order, for tests that check how often the client talks to the server.
+  const apiLog = [];
   await page.route('https://script.google.com/**', async (route) => {
     const req = route.request();
     let fn = '';
@@ -200,6 +210,7 @@ async function attachHarness(page, seed = {}) {
         p = rawP ? JSON.parse(rawP) : {};
       }
 
+      apiLog.push({ fn, p });
       if (nextFailures.has(fn)) {
         const errMsg = nextFailures.get(fn);
         nextFailures.delete(fn);
@@ -213,6 +224,7 @@ async function attachHarness(page, seed = {}) {
       }
 
       const output = sandbox.api._route(fn, p);
+      if (latencyMs) await new Promise((r) => setTimeout(r, latencyMs));
       const jsonText = output && typeof output.getContent === 'function'
         ? output.getContent()
         : JSON.stringify(output);
@@ -237,9 +249,15 @@ async function attachHarness(page, seed = {}) {
     async open(urlPath = '/') {
       await page.goto(urlPath);
     },
+    setLatency(ms) {
+      latencyMs = ms || 0;
+    },
     failNext(fn, errMessage = 'Simulated API error') {
       nextFailures.set(fn, errMessage);
     },
+    apiLog,
+    // Direct access to the backend sandbox (sheet rows, mail calls) for assertions.
+    sandbox,
   };
 }
 

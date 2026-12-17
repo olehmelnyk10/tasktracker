@@ -160,6 +160,18 @@ describe('GAS saveEmployee: права, валідація, нормалізац
     assert.match(res.err, /Керівника не знайдено/);
   });
 
+  it('приймає ручний ввід керівника (managerName) без managerId і повертає його у getEmployees', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+    const res = t.api.saveEmployee({
+      fullName: 'Олена Ручна', dept: 'HR', position: 'Рекрутер',
+      managerId: '', managerName: 'Зовнішній Керівник'
+    }, 'admin');
+    assert.equal(res.ok, true);
+    const saved = t.api.getEmployees('admin').items.find(i => i.id === res.id);
+    assert.equal(saved.managerId, '');
+    assert.equal(saved.managerName, 'Зовнішній Керівник');
+  });
+
   it('при редагуванні зберігає createdAt і photoUrl, якщо photoUrl не передано', () => {
     const t = createSandbox({
       sheets: baseSheets({

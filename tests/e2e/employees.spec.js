@@ -292,6 +292,13 @@ test.describe('Employees directory', () => {
     await emp.viewEditBtn.click();
     await expect(emp.formModal).toBeVisible();
     await expect(emp.formMgr.locator('option[value="E-1"]')).toHaveCount(0);
+
+    // Manual free-text manager + manual DD.MM.YYYY start date
+    await emp.formMgrText.fill('Зовнішній Куратор');
+    await emp.formStart.fill('15.05.2018');
+    await emp.submitForm();
+    await expect(emp.viewBody).toContainText('Зовнішній Куратор');
+    await expect(emp.viewBody).toContainText('15.05.2018');
   });
 
   test('deletes employee without subordinates via simple confirmation', async ({ page }) => {

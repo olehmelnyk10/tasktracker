@@ -477,6 +477,8 @@ function createSandbox(opts) {
       getScriptCache: () => ({
         get: k => cacheGet(k),
         put: (k, v, expirationInSeconds) => { cachePut(k, v, expirationInSeconds); },
+        getAll: ks => { const o = {}; (ks || []).forEach(k => { const v = cacheGet(k); if (v != null) o[k] = v; }); return o; },
+        putAll: (vals, expirationInSeconds) => { Object.keys(vals || {}).forEach(k => cachePut(k, vals[k], expirationInSeconds)); },
         remove: k => { delete cacheMap[k]; }
       })
     },
@@ -509,6 +511,11 @@ function createSandbox(opts) {
   const gsPath = opts.gsPath || DEFAULT_GS;
   const code = fs.readFileSync(gsPath, 'utf8');
   vm.runInContext(code, sandbox, { filename: 'Code_v5_api.gs' });
+  // Extra project .gs files (e.g. HrFacilitiesSeed.gs): in Apps Script all files share
+  // one global scope, so they are loaded into the same context.
+  (opts.extraGsPaths || []).forEach(p => {
+    vm.runInContext(fs.readFileSync(p, 'utf8'), sandbox, { filename: path.basename(p) });
+  });
 
   // api.updateUser(...) -> реальна функція з vm-контексту
   const api = new Proxy({}, { get: (_t, k) => sandbox[k] });

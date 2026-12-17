@@ -410,6 +410,9 @@ body.light .wait-preset.on{background:rgba(124,58,237,.12);border-color:rgba(124
 .task-spinner{width:22px;height:22px;border:2px solid var(--bd2);border-top-color:var(--ac);border-radius:50%;animation:task-spin .75s linear infinite;}
 .btn-spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:task-spin .75s linear infinite;flex-shrink:0;}
 @keyframes task-spin{to{transform:rotate(360deg);}}
+.hrm-bspin{width:12px;height:12px;border-color:currentColor;border-right-color:transparent;border-top-color:currentColor;margin-right:6px;vertical-align:-2px;}
+button.is-busy{opacity:.75;cursor:progress;}
+.hrm-sync-pill{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9999;display:none;align-items:center;gap:2px;padding:8px 14px;border-radius:999px;background:var(--sf);color:var(--tx);border:1px solid var(--bd2);box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:12px;}
 /* ════════════════ STATS ════════════════ */
 .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;}
 .scard{background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);padding:12px;position:relative;overflow:hidden;}
@@ -7974,8 +7977,39 @@ function closeM(id){
   if (id==='mDet') { curDetId=''; detViewSeq++; detActSeq++; if (getTaskHash()!==null) updateTaskUrl('', true); }
 }
 function showE(id){ var el=document.getElementById(id); if(el) el.style.display=''; }
-function barOn(){ document.getElementById('tbar').style.opacity='1'; }
-function barOff(){ document.getElementById('tbar').style.opacity='0'; }
+// A button clicked in an HRM modal shows a spinner and stays disabled while the request it started runs.
+var _hrmLastBtn = null, _hrmLastBtnAt = 0, _hrmBusyBtn = null;
+document.addEventListener('click', function(e) {
+  var b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (b && !b.disabled && b.closest('.ovl[id^="mHr"]')) { _hrmLastBtn = b; _hrmLastBtnAt = Date.now(); }
+}, true);
+function barOn(){
+  document.getElementById('tbar').style.opacity='1';
+  var b = _hrmLastBtn; _hrmLastBtn = null;
+  if (!_hrmBusyBtn && b && Date.now() - _hrmLastBtnAt < 500 && document.body.contains(b)) {
+    _hrmBusyBtn = b; b.disabled = true; b.classList.add('is-busy'); b.setAttribute('aria-busy', 'true');
+    b.insertAdjacentHTML('afterbegin', '<span class="btn-spin hrm-bspin" aria-hidden="true"></span>');
+  }
+}
+function barOff(){
+  document.getElementById('tbar').style.opacity='0';
+  var b = _hrmBusyBtn; _hrmBusyBtn = null;
+  if (b) {
+    b.disabled = false; b.classList.remove('is-busy'); b.removeAttribute('aria-busy');
+    var s = b.querySelector('.hrm-bspin'); if (s) s.remove();
+  }
+}
+// Floating "refreshing" pill while HRM data reloads in the background after a save.
+function hrmSyncPill(on) {
+  var el = document.getElementById('hrmSyncPill');
+  if (!el && on) {
+    el = document.createElement('div'); el.id = 'hrmSyncPill'; el.className = 'hrm-sync-pill';
+    el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.innerHTML = '<span class="btn-spin hrm-bspin" aria-hidden="true"></span>Оновлюю дані…';
+    document.body.appendChild(el);
+  }
+  if (el) el.style.display = on ? 'flex' : 'none';
+}
 
 function toast(msg, type, ms) {
   type=type||'info'; ms=ms||2800;
@@ -8364,12 +8398,12 @@ function hrmLoad(force, cb) {
   if (hrm.loading) { if (force) hrm.dirty = true; return; }
   if (hrm.data && !force) { hrmFlush(); return; }
   hrm.loading = true; hrm.dirty = false; hrm.err = '';
-  barOn(); hrmRenderCurrent();
+  barOn(); hrmSyncPill(!!hrm.data); hrmRenderCurrent();
   var seq = ++hrm.seq, sseq = sessionSeq;
   google.script.run
     .withSuccessHandler(function(r) {
       if (seq !== hrm.seq || sseq !== sessionSeq || !me) return;
-      hrm.loading = false; barOff();
+      hrm.loading = false; barOff(); hrmSyncPill(false);
       if (!r || !r.ok) {
         hrm.waiters = []; hrm.dirty = false;
         if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) { toast(r.err, 'err'); logout(); return; }
@@ -8387,7 +8421,7 @@ function hrmLoad(force, cb) {
     })
     .withFailureHandler(function() {
       if (seq !== hrm.seq || sseq !== sessionSeq) return;
-      hrm.loading = false; hrm.dirty = false; hrm.waiters = []; barOff();
+      hrm.loading = false; hrm.dirty = false; hrm.waiters = []; barOff(); hrmSyncPill(false);
       hrm.err = 'Помилка зʼєднання з сервером';
       hrmRenderCurrent();
     })

@@ -722,7 +722,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div class="sb-sep"></div>
       <button id="pc-workload" class="sbn"     onclick="goTab('workload')"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4"/></svg></span> Графік</button>
       <button id="pc-stats"    class="sbn"     onclick="goTab('stats')"   style="display:none;"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="M4 20h16"/><rect x="5" y="11" width="3.2" height="7" rx="1"/><rect x="10.4" y="6" width="3.2" height="12" rx="1"/><rect x="15.8" y="14" width="3.2" height="4" rx="1"/></svg></span> Аналітика</button>
-      <div class="sb-sep"></div>
+      <div class="sb-sep" id="sb-hrm-sep"></div>
       <button type="button" class="sb-grp sb-grp-btn" id="sb-hrm-lbl" aria-expanded="true" onclick="hrmToggleSidebarGroup()"><span>HRM</span><span class="sb-chev">▾</span></button>
       <div id="sb-hrm-items" style="display:flex;flex-direction:column;gap:1px;">
       <button id="pc-hrdash" class="sbn" onclick="goTab('hrdash')" style="display:none;"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span> Дашборд HR</button>
@@ -3090,9 +3090,10 @@ function goTab(t) {
   if (me && !RMGR.includes(me.role) && (t==='mine'||t==='all'||t==='archive'||t==='stats')) {
     goTab('exec'); return;
   }
-  // HRM sections the user has no access to fall back to "Заявки" (visible to everyone)
-  if (me && typeof hrmIsTab === 'function' && hrmIsTab(t) && t !== 'hrreq' && !hrmTabVisible(t)) {
-    goTab('hrreq'); return;
+  // HRM sections the user has no access to fall back to the first visible one, else "Мої завдання"
+  if (me && typeof hrmIsTab === 'function' && hrmIsTab(t) && !hrmTabVisible(t)) {
+    var alt = HRM_NAV_TABS.filter(function(x) { return hrmTabVisible(x); })[0];
+    goTab(alt || 'exec'); return;
   }
   document.querySelectorAll('[id^="tab-"]').forEach(function(s){ s.style.display='none'; });
   var el=document.getElementById('tab-'+t);
@@ -3157,6 +3158,7 @@ function startAutoRefresh() {
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
         if (typeof r.meRecruiterAccess === 'boolean' && me.recruiterAccess !== r.meRecruiterAccess) { me.recruiterAccess = r.meRecruiterAccess; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHasOnboarding === 'boolean' && me.hasOnboarding !== r.meHasOnboarding) { me.hasOnboarding = r.meHasOnboarding; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
+        if (typeof r.meHasSelection === 'boolean' && me.hasSelection !== r.meHasSelection) { me.hasSelection = r.meHasSelection; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
           me.hrAccess = r.meHrAccess; try { _updateSession(me); } catch(_) {}
         if (typeof hrmSyncNav === 'function') hrmSyncNav();
@@ -3316,6 +3318,7 @@ function refresh() {
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
       if (typeof r.meRecruiterAccess === 'boolean' && me.recruiterAccess !== r.meRecruiterAccess) { me.recruiterAccess = r.meRecruiterAccess; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
       if (typeof r.meHasOnboarding === 'boolean' && me.hasOnboarding !== r.meHasOnboarding) { me.hasOnboarding = r.meHasOnboarding; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
+        if (typeof r.meHasSelection === 'boolean' && me.hasSelection !== r.meHasSelection) { me.hasSelection = r.meHasSelection; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
         me.hrAccess = r.meHrAccess; try { _updateSession(me); } catch(_) {}
         if (typeof hrmSyncNav === 'function') hrmSyncNav();
@@ -8082,16 +8085,25 @@ function hrmCaps() {
   };
 }
 
-// Which HRM sections the current user sees. Staff without HR roles sees "Заявки" always and
-// other sections only when the bootstrap returned something for them (e.g. onboarding tasks).
+// Spec: hiring requests are created by managers (directorate/admin included), HR and recruiters.
+function hrmCanCreateRequest() {
+  if (!me) return false;
+  var c = hrmCaps();
+  return c.isHr || c.isRec || c.isMgr;
+}
+
+// Which HRM sections the current user sees. Staff without HR roles sees a section only when
+// getAppData flagged their part in it (onboarding / active selection) or the bootstrap
+// returned something for them.
 function hrmTabVisible(t) {
   if (!me) return false;
   var c = hrmCaps(), d = hrm.data || {};
   var has = function(k) { return !!(d[k] && d[k].length); };
-  if (t === 'hrreq') return true;
+  var sel = me.hasSelection === true;
+  if (t === 'hrreq') return hrmCanCreateRequest() || has('requests');
   if (t === 'hrdash') return c.isHr || c.isRec || c.isMgr;
-  if (t === 'hrvac' || t === 'hrfunnel') return c.isHr || c.isRec || c.isMgr || has('vacancies');
-  if (t === 'hrcand') return c.isHr || c.isRec || c.isMgr || has('applications');
+  if (t === 'hrvac' || t === 'hrfunnel') return c.isHr || c.isRec || c.isMgr || sel || has('vacancies');
+  if (t === 'hrcand') return c.isHr || c.isRec || c.isMgr || sel || has('applications');
   if (t === 'hronb') return c.isHr || c.isMgr || me.hasOnboarding === true || has('onboarding') || has('onboardingTasks');
   return false;
 }
@@ -8105,9 +8117,14 @@ function hrmToggleSidebarGroup(forceOpen) {
 }
 
 function hrmSyncNav() {
+  var any = false;
   HRM_NAV_TABS.forEach(function(t) {
-    var b = document.getElementById('pc-' + t); if (b) b.style.display = hrmTabVisible(t) ? '' : 'none';
+    var v = hrmTabVisible(t); if (v) any = true;
+    var b = document.getElementById('pc-' + t); if (b) b.style.display = v ? '' : 'none';
   });
+  // No HRM section at all: hide the group header and its separator too.
+  ['sb-hrm-lbl', 'sb-hrm-sep'].forEach(function(id) { var el = document.getElementById(id); if (el) el.style.display = any ? '' : 'none'; });
+  var add = document.getElementById('hrReqAddBtn'); if (add) add.style.display = hrmCanCreateRequest() ? '' : 'none';
   if (me && _mobileRoleType && typeof buildMobileMore === 'function') buildMobileMore(_mobileRoleType);
 }
 
@@ -8629,6 +8646,7 @@ function hrmResetReqFilters() {
 
 // ── create / edit request ──
 function hrmOpenTypeChooser() {
+  if (!hrmCanCreateRequest()) { toast('Створювати заявки на підбір можуть лише керівники та HR', 'err'); return; }
   if (!hrm.data) { hrmLoad(false, function() { hrmOpenTypeChooser(); }); return; }
   openM('mHrType');
 }

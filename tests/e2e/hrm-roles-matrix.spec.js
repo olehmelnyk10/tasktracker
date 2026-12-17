@@ -120,8 +120,11 @@ test.describe('HRM full role matrix & UI polish', () => {
     //    - Sees Vacancy brief (duties/requirements) on Vacancy card, but salaryRange is masked!
     //    - Sees Candidate masked (no phone/email/salary/notes), CAN submit interview feedback!
     await relogin(auth, 'bob@x');
-    await hrm.openRequests();
-    await expect(hrm.reqList.locator('tr')).toHaveCount(0);
+    // Spec: only managers / HR create requests, so the "Заявки" section is hidden for staff;
+    // getAppData meHasSelection shows "Вакансії" / "Кандидати" before the HRM bootstrap.
+    await expect(page.locator('#pc-hrreq')).toBeHidden();
+    await expect(page.locator('#pc-hrvac')).toBeVisible();
+    await expect(page.locator('#pc-hrcand')).toBeVisible();
     await hrm.openVacancies();
     await hrm.vacancyRow('Фінансовий аналітик').click();
     await hrm.vacModal.waitFor({ state: 'visible' });
@@ -160,12 +163,14 @@ test.describe('HRM full role matrix & UI polish', () => {
     await expect(hrm.candList.locator('tr')).toHaveCount(0);
 
     await relogin(auth, 'plain@x');
-    await expect(page.locator('#pc-hrreq')).toBeVisible();
-    for (const tab of ['hrdash', 'hrvac', 'hrcand', 'hronb', 'admin']) {
+    for (const tab of ['hrreq', 'hrdash', 'hrvac', 'hrcand', 'hronb', 'admin']) {
       await expect(page.locator('#pc-' + tab)).toBeHidden();
     }
-    await hrm.openRequests();
-    await expect(hrm.reqList.locator('tr')).toHaveCount(0);
+    await expect(page.locator('#sb-hrm-lbl')).toBeHidden();
+    // A pasted link to an HRM section falls back to "Мої завдання" instead of an empty HRM page.
+    await page.evaluate(() => goTab('hrreq'));
+    await expect(page.locator('#tab-hrreq')).toBeHidden();
+    await expect(page.locator('#tab-exec')).toBeVisible();
 
     // 7. Directorate (dir@x): company-wide oversight (sees vacancy & candidate masked, read-only on feedback!)
     await relogin(auth, 'dir@x');
@@ -191,6 +196,7 @@ test.describe('HRM full role matrix & UI polish', () => {
     // 9. Mentor (mentor@x): sees Адаптація immediately on login, sees ONLY mentor tasks, can tick own task
     await relogin(auth, 'mentor@x');
     await expect(page.locator('#pc-hronb')).toBeVisible();
+    await expect(page.locator('#pc-hrreq')).toBeHidden();
     await expect(page.locator('#pc-hrvac')).toBeHidden();
     await expect(page.locator('#pc-hrcand')).toBeHidden();
     await hrm.openOnboardingList();

@@ -605,7 +605,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " active tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), meRecruiterAccess: hasRecruiterAccess(caller), meHasOnboarding: _hrmHasOnboarding(myLogin), notifPrefs: getNotifPrefs(myLogin), archiveDeferred: true };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), meRecruiterAccess: hasRecruiterAccess(caller), meHasOnboarding: _hrmHasOnboarding(myLogin), meHasSelection: _hrmHasSelection(myLogin), notifPrefs: getNotifPrefs(myLogin), archiveDeferred: true };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -641,6 +641,35 @@ function _hrmHasOnboarding(login) {
     for (let i = 1; i < tVals.length; i++) {
       const r = tVals[i];
       if (String(r[tWho] || "").toLowerCase().trim() === me && String(r[tSt]) !== "Скасовано" && active[String(r[tOnb])]) return true;
+    }
+    return false;
+  } catch(_) { return false; }
+}
+
+// Lightweight check for the HRM menu: is the user a customer or interviewer of an active
+// vacancy, or an interviewer of a candidate still in selection? Never creates HRM sheets.
+function _hrmHasSelection(login) {
+  try {
+    const me = String(login || "").toLowerCase().trim();
+    if (!me) return false;
+    const vs = sh("HR_Vacancies"), as = sh("HR_CandidateVacancies");
+    if (!vs || !as) return false;
+    const vh = HRM_SHEETS.HR_Vacancies, ah = HRM_SHEETS.HR_CandidateVacancies;
+    const vId = vh.indexOf("id"), vSt = vh.indexOf("status"), vCust = vh.indexOf("customerLogin"), vInt = vh.indexOf("interviewers");
+    const vVals = vs.getDataRange().getValues();
+    const active = {};
+    for (let i = 1; i < vVals.length; i++) {
+      const r = vVals[i];
+      if (!r[vId] || ["Відкрита", "На паузі"].indexOf(String(r[vSt])) === -1) continue;
+      active[String(r[vId])] = true;
+      if (_hrmLogin(r[vCust]) === me || _hrmLogins(r[vInt]).indexOf(me) !== -1) return true;
+    }
+    const aVac = ah.indexOf("vacancyId"), aSel = ah.indexOf("selectionStatus"), aInt = ah.indexOf("interviewers");
+    const aVals = as.getDataRange().getValues();
+    for (let i = 1; i < aVals.length; i++) {
+      const r = aVals[i];
+      if (String(r[aSel]) !== "В роботі" || !active[String(r[aVac])]) continue;
+      if (_hrmLogins(r[aInt]).indexOf(me) !== -1) return true;
     }
     return false;
   } catch(_) { return false; }
@@ -5336,6 +5365,8 @@ function saveHrRequest(data, callerLogin) {
     if (d.id && !r) return { ok: false, err: HRM_NOT_FOUND };
 
     if (!r) {
+      // Spec: a hiring request is created by a manager (directorate/admin included), HR or a recruiter.
+      if (!ctx.isMgr && !ctx.isHr && !ctx.isRec) return { ok: false, err: "Створювати заявки на підбір можуть лише керівники та HR" };
       const type = String(d.type || "").trim();
       if (!HRM_REQUEST_TYPES[type]) return { ok: false, err: "Оберіть тип заявки: експертна або масова" };
       const obj = Object.assign({

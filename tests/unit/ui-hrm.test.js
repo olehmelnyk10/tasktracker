@@ -63,11 +63,20 @@ describe('UI HRM: API mapping, canon, demo', () => {
     ['requests', 'vacancies', 'facilities', 'users', 'constants'].forEach((k) => assert.ok(boot[k], k));
   });
 
-  it('hrmTabVisible: plain staff sees only "Заявки" until bootstrap brings data', () => {
+  it('hrmTabVisible: plain staff sees no HRM section until a flag or the bootstrap brings data', () => {
     const u = createUiSandbox();
     u.run(`me = { login:'ann', name:'Анна', role:'Співробітник', hrAccess:false, recruiterAccess:false }; hrm.data = null;`);
+    ['hrreq', 'hrdash', 'hrvac', 'hrcand', 'hronb'].forEach((t) => assert.equal(u.api.hrmTabVisible(t), false, t));
+    assert.equal(u.api.hrmCanCreateRequest(), false);
+    u.run(`me.hasSelection = true;`);
+    assert.equal(u.api.hrmTabVisible('hrvac'), true, 'interviewer sees vacancies before the bootstrap');
+    assert.equal(u.api.hrmTabVisible('hrcand'), true);
+    assert.equal(u.api.hrmTabVisible('hrreq'), false);
+    u.run(`me.hasSelection = false;`);
+    u.run(`me = { login:'boss', role:'Керівник' }; hrm.data = null;`);
     assert.equal(u.api.hrmTabVisible('hrreq'), true);
-    ['hrdash', 'hrvac', 'hrcand', 'hronb'].forEach((t) => assert.equal(u.api.hrmTabVisible(t), false, t));
+    assert.equal(u.api.hrmCanCreateRequest(), true);
+    u.run(`me = { login:'ann', name:'Анна', role:'Співробітник', hrAccess:false, recruiterAccess:false }; hrm.data = null;`);
     u.run(`hrm.data = { me:{ isHr:false, isRecruiter:false, isManager:false }, onboardingTasks:[{ id:'x' }] };`);
     assert.equal(u.api.hrmTabVisible('hronb'), true);
     u.run(`me = { login:'rec', role:'Співробітник', recruiterAccess:true }; hrm.data = null;`);

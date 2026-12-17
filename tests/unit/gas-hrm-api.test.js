@@ -446,13 +446,33 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 3 }, 'mgr3').ok, true);
   });
 
-  it('plain employee sees only own requests', () => {
+  it('plain employee cannot create a hiring request and sees nothing (spec: a manager creates it)', () => {
     const { t } = world();
-    const own = t.api.saveHrRequest({ type: 'mass', position: 'Офіціант' }, 'ann');
+    const res = t.api.saveHrRequest({ type: 'mass', position: 'Офіціант' }, 'ann');
+    assert.equal(res.ok, false);
+    assert.match(res.err, /лише керівники та HR/);
+    const draft = t.api.saveHrRequest({ type: 'mass', position: 'Офіціант', draft: true }, 'ann');
+    assert.equal(draft.ok, false, 'drafts are refused too');
     const boot = t.api.getHrmBootstrap('', 'ann');
-    assert.deepEqual(j(boot.requests.map(r => r.id)), [own.id]);
+    assert.equal(boot.requests.length, 0);
     assert.equal(boot.vacancies.length, 0);
     assert.equal(boot.candidates.length, 0);
+    assert.equal(t.api.saveHrRequest({ type: 'mass', position: 'Офіціант' }, 'rec').ok, true, 'recruiter may create');
+    assert.equal(t.api.saveHrRequest({ type: 'mass', position: 'Офіціант' }, 'dir').ok, true, 'Дирекція may create');
+  });
+
+  it('getAppData meHasSelection: customer / vacancy or candidate interviewer of an active selection', () => {
+    const { t, vacancyId, a } = world();
+    const flag = who => t.api.getAppData(who).meHasSelection;
+    assert.equal(flag('ann'), false);
+    t.api.updateHrVacancy(vacancyId, { interviewers: ['ann'] }, 'hr');
+    assert.equal(flag('ann'), true, 'vacancy interviewer');
+    t.api.updateHrVacancy(vacancyId, { interviewers: [] }, 'hr');
+    assert.equal(flag('ann'), false);
+    t.api.moveCandidateStage(a.applicationId, 'interview', { interviewers: ['ann'] }, 'rec');
+    assert.equal(flag('ann'), true, 'interviewer of one candidate');
+    t.api.updateHrVacancy(vacancyId, { status: 'Скасована' }, 'hr');
+    assert.equal(flag('ann'), false, 'inactive vacancy does not count');
   });
 
   it('Дирекція sees all non-draft requests, vacancies, masked candidates, onboarding and dashboard across depts', () => {

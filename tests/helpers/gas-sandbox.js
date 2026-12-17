@@ -484,6 +484,14 @@ function createSandbox(opts) {
       fetch: (url, o) => {
         calls.fetch.push({ url, opts: o });
         return { getContentText: () => (opts.fetchResponse || '{}'), getResponseCode: () => 200, getHeaders: () => ({}) };
+      },
+      fetchAll: (reqs) => {
+        calls.fetchAll = (calls.fetchAll || 0) + 1;
+        return (reqs || []).map(r => {
+          const url = typeof r === 'string' ? r : r.url;
+          calls.fetch.push({ url, opts: r });
+          return { getContentText: () => (opts.fetchResponse || '{}'), getResponseCode: () => 200, getHeaders: () => ({}) };
+        });
       }
     },
     MailApp: { sendEmail: (...a) => { calls.mail.push(a); } },

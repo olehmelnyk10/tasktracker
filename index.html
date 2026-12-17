@@ -150,7 +150,7 @@ body.light .bwait:hover{background:rgba(124,58,237,.16);color:#5b21b6;}
 .bsm{padding:5px 11px;font-size:11px;border-radius:8px;}
 .bfl{width:100%;}
 /* ════════════════ STATUS CHIPS ════════════════ */
-.ch{display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:99px;font-size:9px;font-weight:800;letter-spacing:.04em;white-space:nowrap;text-transform:uppercase;}
+.ch{display:inline-flex;align-items:center;gap:3px;padding:5px 9px 4px;border-radius:99px;font-size:9px;font-weight:800;line-height:1;letter-spacing:.04em;white-space:nowrap;text-transform:uppercase;}
 .cn{background:rgba(247,132,17,.15);color:var(--ac);}
 .cw{background:rgba(255,167,79,.15);color:var(--ac2);}
 .cr{background:rgba(255,200,80,.15);color:var(--am);}
@@ -159,6 +159,7 @@ body.light .bwait:hover{background:rgba(124,58,237,.16);color:#5b21b6;}
 body.light .cwait{background:rgba(124,58,237,.12);color:#6d28d9;}
 .cd{background:rgba(191,208,91,.15);color:var(--gr);}
 .cc{background:rgba(255,255,255,.06);color:var(--tx3);}
+body.light .cc{background:rgba(0,0,0,.06);}
 /* ════════════════ PRIORITY ════════════════ */
 .pc{border-left:3px solid var(--rd);}
 .pi{border-left:3px solid var(--am);}
@@ -195,9 +196,9 @@ select.inp option{background:var(--sf2);color:var(--tx);}
 .act-time{font-size:9px;color:var(--tx3);font-family:'JetBrains Mono',monospace;flex-shrink:0;}
 .act-txt{font-size:11px;color:var(--tx2);line-height:1.45;word-break:break-word;}
 .act-note{font-size:10px;color:var(--tx3);text-align:center;padding:8px 10px;border:1px dashed var(--bd);border-radius:8px;margin-top:2px;}
-.act-inp-row{display:flex;gap:7px;margin-top:9px;}
-.act-spin{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px;color:var(--tx3);font-size:11px;}
-.act-spin .task-spinner{width:16px;height:16px;border-width:2px;}
+.act-inp-row{display:flex;align-items:center;gap:7px;margin-top:9px;padding-bottom:2px;}
+.act-spin{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;color:var(--tx3);font-size:11px;}
+.act-spin .task-spinner{width:20px;height:20px;border-width:2px;}
 .det-grid{display:flex;flex-direction:column;gap:8px;}
 .det-left{display:flex;flex-direction:column;}
 .det-right{display:flex;flex-direction:column;}
@@ -262,8 +263,9 @@ body.light .wait-preset.on{background:rgba(124,58,237,.12);border-color:rgba(124
 .task-search-clear:hover{background:var(--bd);color:var(--tx);}
 .task-search-clear:focus-visible{outline:2px solid var(--ac);}
 .task-search-clear[hidden]{display:none;}
-.task-loading,.task-load-error{display:flex;align-items:center;justify-content:center;gap:9px;padding:24px;color:var(--tx2);font-size:12px;}
-.task-spinner{width:16px;height:16px;border:2px solid var(--bd2);border-top-color:var(--ac);border-radius:50%;animation:task-spin .75s linear infinite;}
+.task-loading,.task-load-error{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px;color:var(--tx2);font-size:12px;}
+.task-spinner{width:22px;height:22px;border:2px solid var(--bd2);border-top-color:var(--ac);border-radius:50%;animation:task-spin .75s linear infinite;}
+.btn-spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:task-spin .75s linear infinite;flex-shrink:0;}
 @keyframes task-spin{to{transform:rotate(360deg);}}
 /* ════════════════ STATS ════════════════ */
 .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;}
@@ -394,7 +396,11 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
 .emp-del-opts{display:flex;flex-direction:column;gap:6px;}
 .emp-del-opt{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--tx);cursor:pointer;line-height:1.4;}
 .emp-del-opt input[type=radio]{margin-top:2px;flex-shrink:0;accent-color:var(--ac);}
-#empSr{width:260px;max-width:100%;}
+#tab-employees .fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+#tab-employees .fbar .task-search{flex:1 1 250px;min-width:220px;}
+#empSr{width:100%;max-width:100%;}
+#empFD{flex:1 1 220px;min-width:180px;max-width:100%;}
+#empFC{flex:0 1 200px;min-width:170px;max-width:100%;}
 .req{color:var(--rd);font-size:12px;font-weight:800;line-height:1;margin-left:2px;vertical-align:-1px;}
 .st-row{cursor:pointer;}
 .st-row .st-ttl{display:flex;align-items:center;gap:7px;color:var(--tx);font-weight:600;}
@@ -465,6 +471,24 @@ body.light .st-det .st-wt{color:#5b21b6;}
   #toasts{top:7px;right:7px;left:7px;min-width:0;}
   .sgrid{grid-template-columns:1fr 1fr;}
   #tab-stats .stats-filters select.inp{max-width:100%!important;width:100%!important;flex:1 1 100%;}
+  #tab-employees .fbar .task-search,#tab-employees .fbar #empSr,#tab-employees .fbar select.inp{width:100%!important;max-width:100%!important;min-width:0!important;flex:1 1 100%;}
+  #tab-employees .emp-add-full{display:none;}
+  #empTableCard{padding:4px 12px;overflow-x:visible!important;}
+  #empTableCard .tbl,#empTableCard tbody{display:block;width:100%;}
+  #empTableCard thead{display:none;}
+  #empTableCard tbody tr{display:flex;flex-direction:column;gap:3px;padding:11px 0;border-bottom:1px solid var(--bd);}
+  #empTableCard tbody tr:last-child{border-bottom:none;}
+  #empTableCard tbody tr:hover td{background:none;}
+  #empTableCard tbody td{display:block;padding:0;border:none;}
+  #empTableCard tbody td:first-child{margin-bottom:2px;}
+  #empTableCard tbody td:first-child .emp-link{font-size:13px;}
+  #empTableCard tbody td[data-lbl]{display:flex;align-items:baseline;gap:6px;padding-left:36px;font-size:11px;line-height:1.4;color:var(--tx2);word-break:break-word;}
+  #empTableCard tbody td[data-lbl]::before{content:attr(data-lbl) ':';color:var(--tx3);font-size:10px;font-weight:700;flex-shrink:0;}
+}
+@media(max-width:520px){
+  .emp-form-grid{grid-template-columns:1fr!important;}
+  .emp-form-grid>*{grid-column:auto!important;}
+  .emp-grid{grid-template-columns:1fr!important;}
 }
 
 .ct>section{display:flex;flex-direction:column;gap:16px;}
@@ -838,7 +862,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
         <div class="ph">
           <div><div class="pt">Співробітники</div><div class="ps" id="empCount"></div></div>
           <div style="display:flex;gap:7px;align-items:center;">
-            <button id="addEmpBtn" class="btn bp bsm" onclick="onAddEmployee()" style="display:none;">+ Додати співробітника</button>
+            <button id="addEmpBtn" class="btn bp bsm" onclick="onAddEmployee()" style="display:none;">+ Додати<span class="emp-add-full"> співробітника</span></button>
             <button class="btn bgh bsm" onclick="loadEmployees(true)" title="Оновити список" aria-label="Оновити список"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2 5"/><path d="M20 5v6h-6"/></svg></button>
           </div>
         </div>
@@ -847,7 +871,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
           <select class="inp" id="empFD" onchange="renderEmployees()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі відділи</option></select>
           <select class="inp" id="empFC" onchange="renderEmployees()" style="width:auto;font-size:11px;padding:5px 10px;"><option value="">Всі міста</option></select>
         </div>
-        <div id="empLoading" style="display:none;text-align:center;padding:36px;color:var(--tx2);font-size:12px;">Завантаження…</div>
+        <div id="empLoading" class="task-loading" role="status" aria-live="polite" style="display:none;flex-direction:column;gap:10px;padding:44px 16px;"><span class="task-spinner" aria-hidden="true" style="width:22px;height:22px;"></span><span>Завантаження…</span></div>
         <div class="card" id="empTableCard" style="overflow-x:auto;display:none;">
           <table class="tbl">
             <thead><tr>
@@ -992,15 +1016,15 @@ body.light .st-det .st-wt{color:#5b21b6;}
   <div class="mdl su">
     <div class="mhdr"><div class="mttl" id="mTT">Нова задача</div><button class="mcl" onclick="closeM('mTask')">x</button></div>
     <div style="display:flex;flex-direction:column;gap:10px;">
-      <div><label class="lbl">Назва *</label><input id="fTi" type="text" class="inp" placeholder="Чітко та конкретно..."></div>
-      <div><label class="lbl">Опис</label><textarea id="fDe" rows="2" class="inp" style="resize:none;" placeholder="Деталі завдання..."></textarea></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
+      <div><label class="lbl">Назва <span class="req">*</span></label><input id="fTi" type="text" class="inp" placeholder="Чітко та конкретно..."></div>
+      <div><label class="lbl">Опис</label><textarea id="fDe" rows="4" class="inp" style="resize:vertical;min-height:92px;line-height:1.45;" placeholder="Деталі завдання..."></textarea></div>
+      <div class="emp-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
         <div><label class="lbl">Тип</label><select id="fTy" class="inp"><option>Операційна</option><option>Проєктна</option><option>Термінова</option><option>Нарада</option></select></div>
         <div><label class="lbl">Пріоритет</label><select id="fPr" class="inp"><option>Середній</option><option>Низький</option><option>Важливий</option><option>Критичний</option></select></div>
       </div>
       <div><label class="lbl">Відділ</label><select id="fDp" class="inp" onchange="onDeptChange()"><option value="">— Усі відділи —</option></select></div>
       <div>
-        <label class="lbl">Виконавці *</label>
+        <label class="lbl">Виконавці <span class="req">*</span></label>
         <div class="exw" id="exW">
           <div class="exd" id="exD" onclick="toggleExDrop()"><span id="exTxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Оберіть виконавців або пошук за прізвищем...</span><span style="color:var(--tx3);font-size:10px;flex-shrink:0;">▼</span></div>
           <div id="exDrop" class="exdrop" style="display:none;">
@@ -1055,7 +1079,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div style="font-size:8px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2);margin-bottom:2px;">Задача</div>
       <div id="rvTN" style="font-size:11px;font-weight:700;color:var(--tx);font-family:'JetBrains Mono',monospace;"></div>
     </div>
-    <div style="margin-bottom:12px;"><label class="lbl">Коментар для виконавця *</label><textarea id="rvCm" rows="3" class="inp" style="resize:none;" placeholder="Що потрібно виправити..."></textarea></div>
+    <div style="margin-bottom:12px;"><label class="lbl">Коментар для виконавця <span class="req">*</span></label><textarea id="rvCm" rows="3" class="inp" style="resize:none;" placeholder="Що потрібно виправити..."></textarea></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
       <button class="btn bgh" onclick="closeM('mRev')">Скасувати</button>
       <button class="btn bdn" onclick="submitRev()">Повернути ↩</button>
@@ -1096,7 +1120,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
     <div id="cmList" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:7px;min-height:0;padding:3px 0;"></div>
     <div style="display:flex;gap:7px;flex-shrink:0;margin-top:9px;">
       <input id="cmInp" type="text" class="inp" placeholder="Написати коментар..." style="flex:1;" onkeydown="if(event.key==='Enter')submitComm()">
-      <button class="btn bp" onclick="submitComm()" style="padding:8px 14px;">→</button>
+      <button class="btn bp" type="button" onclick="submitComm()" aria-label="Надіслати" title="Надіслати" style="width:38px;height:38px;padding:0;flex-shrink:0;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
     </div>
   </div>
 </div>
@@ -1176,7 +1200,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
           <div id="dActList" class="act-list"></div>
           <div class="act-inp-row">
             <input id="dCmInp" type="text" class="inp" placeholder="Написати коментар..." style="flex:1;" onkeydown="if(event.key==='Enter')submitDetComm()">
-            <button id="dCmBtn" class="btn bp" onclick="submitDetComm()" style="padding:8px 14px;">→</button>
+            <button id="dCmBtn" class="btn bp" type="button" onclick="submitDetComm()" aria-label="Надіслати" title="Надіслати" style="width:38px;height:38px;padding:0;flex-shrink:0;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
           </div>
         </div>
       </div>
@@ -1213,7 +1237,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
         <button class="mcl" type="button" onclick="closeEmpForm()" title="Закрити" aria-label="Закрити">×</button>
       </div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
+    <div class="emp-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
       <div style="grid-column:span 2;display:flex;align-items:center;gap:14px;padding:6px 0 4px;">
         <div id="efPhotoPreview" style="width:64px;height:64px;flex-shrink:0;"></div>
         <div style="display:flex;flex-direction:column;gap:6px;min-width:0;">
@@ -1300,7 +1324,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
 <div id="mUser" class="ovl" style="display:none;">
   <div class="mdl su">
     <div class="mhdr"><div class="mttl" id="mUT">Новий співробітник</div><button class="mcl" onclick="closeM('mUser')">x</button></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
+    <div class="emp-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
       <div style="grid-column:span 2;"><label class="lbl">ПІБ</label><input id="uNm" type="text" class="inp" placeholder="Прізвище Ім'я По-батькові"></div>
       <div><label class="lbl">Логін (email)</label><input id="uLg" type="email" class="inp" placeholder="email@gmail.com"></div>
       <div><label class="lbl">Пароль</label><input id="uPs" type="text" class="inp"></div>
@@ -1484,7 +1508,11 @@ function _demoAPI(fn, params, onSuccess) {
       case 'loginUser':
         onSuccess({ ok:true, user: DEMO.me }); break;
       case 'getAppData':
-        onSuccess({ ok:true, tasks: DEMO.tasks, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true } }); break;
+        var activeDemo = DEMO.tasks.filter(function(t){ return t.status!=='Виконано' && t.status!=='Скасовано'; });
+        onSuccess({ ok:true, tasks: activeDemo, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true }, archiveDeferred: true }); break;
+      case 'getArchiveTasks':
+        var archDemo = DEMO.tasks.filter(function(t){ return t.status==='Виконано' || t.status==='Скасовано'; });
+        onSuccess({ ok:true, tasks: archDemo }); break;
       case 'getRawUsers':
         var rows=[['h','h','h','h','h','h','h','h','h','h']].concat(DEMO.users.map(function(u){return [u.login,u.name,u.dept,u.role,'demo123','','',u.email,u.active===false?'деактивований':'',u.hrAccess?'TRUE':''];}));
         onSuccess({ rows: rows }); break;
@@ -1694,7 +1722,7 @@ function _demoAPI(fn, params, onSuccess) {
         coArr=coArr.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && exArr.indexOf(x)===-1; });
         var coNms=coArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
         var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
-        DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id }); break;
+        DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id, task:nt }); break;
       case 'editTask':
         var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
         if(t){
@@ -1717,11 +1745,11 @@ function _demoAPI(fn, params, onSuccess) {
           }
           t.isExec=(t.executors||[]).indexOf(DEMO.me.login)!==-1||_taskCoExecs(t).indexOf(DEMO.me.login)!==-1;
         }
-        onSuccess({ ok:true }); break;
+        onSuccess({ ok:true, task: t || null }); break;
       case 'deleteTask':
         DEMO.tasks = DEMO.tasks.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
       case 'updateTaskStatus':
-        var t2=DEMO.tasks.find(function(x){return x.id===p[0];}); if(t2){ t2.status=p[1]; if(p[3]) t2.revComment=p[3]; if(p[1]==='Очікує'&&p[4]) t2.waitReason='['+todayIsoLocal()+'] '+DEMO.me.name+': '+p[4]; else if(p[1]!=='Очікує') t2.waitReason=''; } onSuccess({ ok:true }); break;
+        var t2=DEMO.tasks.find(function(x){return x.id===p[0];}); if(t2){ t2.status=p[1]; if(p[3]) t2.revComment=p[3]; if(p[1]==='Очікує'&&p[4]) t2.waitReason='['+todayIsoLocal()+'] '+DEMO.me.name+': '+p[4]; else if(p[1]!=='Очікує') t2.waitReason=''; } onSuccess({ ok:true, task: t2 || null }); break;
       case 'saveInfoRecord':
         var rec=p[0]||{}; if(rec.id){ var ex=DEMO.info.find(function(x){return x.id===rec.id;}); if(ex) Object.assign(ex,rec); } else { rec.id='I-'+(DEMO.info.length+1); rec.author=DEMO.me.login; DEMO.info.push(rec); } onSuccess({ ok:true }); break;
       case 'deleteInfoRecord':
@@ -1846,6 +1874,7 @@ function _argsToParams(fn, args) {
   var maps = {
     'loginUser':          { login:a[0], password:a[1] },
     'getAppData':         { caller:a[0] },
+    'getArchiveTasks':    { caller:a[0] },
     'getRawUsers':        {},
     'getEmployees':       { caller:a[0] },
     'saveEmployee':       { data:a[0], caller:a[1] },
@@ -2013,6 +2042,8 @@ var revId='', commId='', curDetId='', filesId='', infoFilesId='';
 var detActTab='comments', detActData={history:[],comments:[],hasHistory:false}, detViewSeq=0, detActSeq=0;
 var taskDataReady=false;
 var tasksLoadState='loading';  // 'loading' | 'loaded' | 'error'
+var archiveLoaded=false, archiveLoading=false, archiveError=false, archiveSeq=0, _archiveCbs=[];
+var archLimit=50, _lastArchFilterKey='', _localTaskMutSeq=0, _localTaskMuts=Object.create(null);
 var _statusBusy={}, _taskSaveSeq=0, _taskSavePending=0, _revBusy=false;
 var sessionSeq=0;  // зростає при виході: відповіді старих запитів ігноруються
 var selInfoFile=null, selectedTaskFiles=[], uploadingTaskFiles=false, activeTaskBatch=null;
@@ -2040,6 +2071,8 @@ function setupPWA() {
 //  ТЕМА
 // ══════════════════════════════════════════
 var TH_MOON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14a8 8 0 11-10-10 6 6 0 0010 10z"></path></svg> ';
+var SEND_ICO = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
+function _resetDetCommBtn(btn) { if (btn) { btn.disabled=false; btn.innerHTML=SEND_ICO; } }
 var TH_SUN = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"></path></svg> ';
 function applyTheme() {
   document.body.className = isLight ? 'light' : '';
@@ -2169,7 +2202,7 @@ function doLogin() {
   _callAPI('loginUser', [lg, ps],
     function(r) {
       barOff(); bt.disabled=false; bt.textContent='Увійти в систему';
-      if (r.ok) { me=r.user; _saveSession(me); activateApp(); }
+      if (r.ok) { try { sessionStorage.removeItem('tt_tab'); sessionStorage.removeItem('tt_emp_cache_v1'); } catch(_) {} me=r.user; _saveSession(me); activateApp(); }
       else { er.textContent=r.err||'Помилка входу'; er.style.display='block'; }
     },
     function() {
@@ -2205,8 +2238,10 @@ function logout() {
   sessionStorage.removeItem('ttv5');
   try { localStorage.removeItem('ttv5'); } catch(_) {}
   try { sessionStorage.removeItem('tt_users'); } catch(_) {}
+  try { sessionStorage.removeItem('tt_tab'); sessionStorage.removeItem('tt_emp_cache_v1'); } catch(_) {}
   me=null; rawUsers=[]; allTasks=[]; infoRecs=[]; planSlots=[]; statTasksAll=[]; _statsEmployees=[]; statOpen={}; statShown=[]; taskDataReady=false;
   tasksLoadState='loading';
+  archiveLoaded=false; archiveLoading=false; archiveError=false; archiveSeq++; _archiveCbs=[]; archLimit=50; _lastArchFilterKey=''; _localTaskMutSeq=0; _localTaskMuts=Object.create(null);
   _statusBusy={}; _taskSavePending=0; _taskSaveSeq++; _revBusy=false;
   barOff();
   if (activeTaskBatch) { activeTaskBatch.stopped=true; activeTaskBatch=null; }
@@ -2262,6 +2297,7 @@ function activateApp() {
   renderNotifPrefs(me.notifPrefs);
 
   // ── Адмін: все ──
+  var defaultTab = 'exec';
   if (isAdm) {
     showE('pc-mine'); showE('pc-all'); showE('pc-archive'); showE('pc-stats');
     showE('addInfoBtn'); showE('pc-admin'); showE('pc-ann');
@@ -2269,8 +2305,6 @@ function activateApp() {
     document.getElementById('exFilt').style.display='flex';
     showE('wt-team'); showE('planCard');
     buildMNav('admin');
-    // початкова вкладка — Мої завдання
-    goTab('exec');
   }
 
   // ── Дирекція: Завдання від мене (головне), Мої завдання, Аналітика, Графік, База знань ──
@@ -2284,7 +2318,7 @@ function activateApp() {
     var pall = document.getElementById('pc-all'); if(pall) pall.style.display='none';
     buildMNav('director');
     // початкова вкладка для Дирекції — "Завдання від мене"
-    goTab('mine');
+    defaultTab = 'mine';
   }
 
   // ── Керівник: все крім адмін ──
@@ -2294,7 +2328,6 @@ function activateApp() {
     document.getElementById('exFilt').style.display='flex';
     showE('wt-team'); showE('planCard');
     buildMNav('manager');
-    goTab('exec');
   }
 
   // ── Співробітник: Мої завдання, Графік, База знань, Налаштування ──
@@ -2309,8 +2342,11 @@ function activateApp() {
     var planC = document.getElementById('planCard'); if(planC) planC.style.display='none';
     var aib   = document.getElementById('addInfoBtn'); if(aib) aib.style.display='none';
     buildMNav('staff');
-    goTab('exec');
   }
+
+  var savedTab = '';
+  try { savedTab = sessionStorage.getItem('tt_tab') || ''; } catch(_) {}
+  goTab((savedTab && document.getElementById('tab-' + savedTab)) ? savedTab : defaultTab);
 
   loadInfoFromServer();
   startAutoRefresh();
@@ -2413,6 +2449,10 @@ function mkMB(id,tab,ico,lbl,on) {
 //  НАВІГАЦІЯ
 // ══════════════════════════════════════════
 function goTab(t) {
+  // Захист: Адмін-вкладка лише для Адміна
+  if (me && me.role !== 'Адмін' && t === 'admin') {
+    goTab(me.role === 'Дирекція' ? 'mine' : 'exec'); return;
+  }
   // Захист: Дирекція не бачить Архів і Всі завдання
   if (me && me.role==='Дирекція' && (t==='archive' || t==='all')) {
     goTab('mine'); return;
@@ -2422,7 +2462,11 @@ function goTab(t) {
     goTab('exec'); return;
   }
   document.querySelectorAll('[id^="tab-"]').forEach(function(s){ s.style.display='none'; });
-  var el=document.getElementById('tab-'+t); if (el) el.style.display='';
+  var el=document.getElementById('tab-'+t);
+  if (el) {
+    el.style.display='';
+    try { sessionStorage.setItem('tt_tab', t); } catch(_) {}
+  }
   document.querySelectorAll('.sbn').forEach(function(b){ b.classList.remove('on'); });
   var pc=document.getElementById('pc-'+t); if (pc) pc.classList.add('on');
   document.querySelectorAll('.mnb').forEach(function(b){ b.classList.remove('on'); });
@@ -2436,7 +2480,10 @@ function goTab(t) {
   if (t==='exec')    renderExec();
   if (t==='mine')    renderMine();
   if (t==='all')     renderAll();
-  if (t==='archive') renderArch();
+  if (t==='archive') {
+    if (!archiveLoaded) loadArchiveTasks();
+    renderArch();
+  }
   if (t==='stats')   loadStats();
   if (t==='workload'){ loadWorkload(); loadPlanSlots(); }
   if (t==='info')    renderInfo();
@@ -2452,6 +2499,7 @@ function startAutoRefresh() {
   if (autoT) clearInterval(autoT);
   autoT = setInterval(function() {
     var seq=sessionSeq;
+    var startMutSeq=_localTaskMutSeq;
     google.script.run
       .withSuccessHandler(function(r) {
         if (seq!==sessionSeq || !me) return;
@@ -2462,7 +2510,11 @@ function startAutoRefresh() {
           }
           return;
         }
-        allTasks = r.tasks||[];
+        var deferred = r.archiveDeferred === true;
+        allTasks = Array.isArray(r.tasks) ? r.tasks.slice() : [];
+        _applyPendingTaskMuts(startMutSeq);
+        archiveLoaded = !deferred;
+        archiveError = false;
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
         if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
@@ -2477,6 +2529,9 @@ function startAutoRefresh() {
         }
         buildViews(); updateBadges();
         taskDataReady=true;
+        if (deferred && _isViewingArchiveScope()) {
+          loadArchiveTasks(true);
+        }
         syncTaskLinkFromUrl();
       })
       .withFailureHandler(function(){})
@@ -2487,8 +2542,114 @@ function startAutoRefresh() {
 // ══════════════════════════════════════════
 //  ДАНІ
 // ══════════════════════════════════════════
+function _isArchivedTask(t) {
+  return Boolean(t && (t.status === 'Виконано' || t.status === 'Скасовано'));
+}
+function _recordTaskMut(task) {
+  if (!task || !task.id) return;
+  _localTaskMuts[task.id] = { seq: ++_localTaskMutSeq, deleted: false, task: task };
+}
+function _recordTaskDelete(tid) {
+  if (!tid) return;
+  _localTaskMuts[tid] = { seq: ++_localTaskMutSeq, deleted: true, task: null };
+}
+function _upsertTaskInArray(task) {
+  if (!task || !task.id) return;
+  var idx = -1;
+  for (var i = 0; i < allTasks.length; i++) {
+    if (allTasks[i].id === task.id) { idx = i; break; }
+  }
+  if (idx !== -1) allTasks[idx] = task;
+  else allTasks.push(task);
+}
+function _upsertTaskLocal(task) {
+  if (!task || !task.id) return;
+  _upsertTaskInArray(task);
+  _recordTaskMut(task);
+}
+function _applyPendingTaskMuts(sinceSeq) {
+  var ids = Object.keys(_localTaskMuts);
+  for (var i = 0; i < ids.length; i++) {
+    var mut = _localTaskMuts[ids[i]];
+    if (!mut || mut.seq <= sinceSeq) continue;
+    if (mut.deleted) {
+      allTasks = allTasks.filter(function(t){ return !t || t.id !== ids[i]; });
+    } else if (mut.task) {
+      _upsertTaskInArray(mut.task);
+    }
+  }
+}
+function _isViewingArchiveScope() {
+  var arTab = document.getElementById('tab-archive');
+  var exTab = document.getElementById('tab-exec');
+  return Boolean(
+    (arTab && arTab.style.display !== 'none') ||
+    (exTab && exTab.style.display !== 'none' && execF === 'Виконано')
+  );
+}
+function loadArchiveTasks(force, cb) {
+  if (typeof cb === 'function') _archiveCbs.push(cb);
+  if (!me) { _archiveCbs = []; return; }
+  if (archiveLoaded && !force) {
+    var readyCbs = _archiveCbs.slice(); _archiveCbs = [];
+    readyCbs.forEach(function(fn){ try { fn(); } catch(_) {} });
+    return;
+  }
+  if (archiveLoading && !force) return;
+  var seq = sessionSeq;
+  var aSeq = ++archiveSeq;
+  var startMutSeq = _localTaskMutSeq;
+  archiveLoading = true;
+  archiveError = false;
+  renderArch();
+  if (execF === 'Виконано') renderExec();
+  barOn();
+  google.script.run
+    .withSuccessHandler(function(r) {
+      if (seq !== sessionSeq || aSeq !== archiveSeq || !me) return;
+      archiveLoading = false;
+      barOff();
+      if (!r || !r.ok) {
+        archiveError = true;
+        renderArch();
+        if (execF === 'Виконано') renderExec();
+        toast((r && r.err) || 'Помилка завантаження архіву', 'err');
+        var errCbs = _archiveCbs.slice(); _archiveCbs = [];
+        errCbs.forEach(function(fn){ try { fn(false); } catch(_) {} });
+        return;
+      }
+      var archList = Array.isArray(r.tasks) ? r.tasks : [];
+      var archById = Object.create(null);
+      archList.forEach(function(t){ if (t && t.id) archById[t.id] = true; });
+      // Замінюємо застарілі локальні активні копії свіжішими архівними з сервера,
+      // а локальні зміни після старту запиту (завершення, редагування, перевідкриття, видалення) застосовуємо поверх.
+      var nextTasks = allTasks.filter(function(t){ return !_isArchivedTask(t) && !(t && t.id && archById[t.id]); });
+      archList.forEach(function(t){ if (t && t.id) nextTasks.push(t); });
+      allTasks = nextTasks;
+      _applyPendingTaskMuts(startMutSeq);
+      archiveLoaded = true;
+      archiveError = false;
+      buildViews(); updateBadges();
+      var doneCbs = _archiveCbs.slice(); _archiveCbs = [];
+      doneCbs.forEach(function(fn){ try { fn(true); } catch(_) {} });
+    })
+    .withFailureHandler(function() {
+      if (seq !== sessionSeq || aSeq !== archiveSeq || !me) return;
+      archiveLoading = false;
+      archiveError = true;
+      barOff();
+      renderArch();
+      if (execF === 'Виконано') renderExec();
+      toast("Помилка з'єднання при завантаженні архіву", 'err');
+      var failCbs = _archiveCbs.slice(); _archiveCbs = [];
+      failCbs.forEach(function(fn){ try { fn(false); } catch(_) {} });
+    })
+    .getArchiveTasks(me.login);
+}
+
 function refresh() {
   var seq=sessionSeq;
+  var startMutSeq=_localTaskMutSeq;
   // Якщо даних ще нема — показуємо спінер у списках
   if (!taskDataReady) { tasksLoadState='loading'; buildViews(); }
   barOn();
@@ -2505,7 +2666,11 @@ function refresh() {
         if (!taskDataReady) { tasksLoadState='error'; buildViews(); }
         toast((r&&r.err)||'Помилка завантаження','err'); return;
       }
-      allTasks = r.tasks||[];
+      var deferred = r.archiveDeferred === true;
+      allTasks = Array.isArray(r.tasks) ? r.tasks.slice() : [];
+      _applyPendingTaskMuts(startMutSeq);
+      archiveLoaded = !deferred;
+      archiveError = false;
       tasksLoadState='loaded';
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
       if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
@@ -2520,6 +2685,9 @@ function refresh() {
       }
       buildViews(); updateBadges();
       taskDataReady=true;
+      if (deferred && _isViewingArchiveScope()) {
+        loadArchiveTasks(true);
+      }
       syncTaskLinkFromUrl();
       var detModalEl=document.getElementById('mDet');
       if (curDetId && detModalEl && detModalEl.style.display!=='none') {
@@ -2623,6 +2791,9 @@ function setEF(s) {
   document.querySelectorAll('.fch').forEach(function(c){ c.classList.remove('on'); });
   var imap = {'':'fc-a','Нова':'fc-n','В роботі':'fc-w','Очікує':'fc-p','На перевірці':'fc-r','На доопрацювання':'fc-f','Виконано':'fc-d'};
   var ci = document.getElementById(imap[s]||'fc-a'); if (ci) ci.classList.add('on');
+  if (s === 'Виконано' && !archiveLoaded) {
+    loadArchiveTasks();
+  }
   renderExec();
 }
 
@@ -2749,6 +2920,15 @@ function renderExec() {
   var dl=(document.getElementById('exDL')?document.getElementById('exDL').value:'');
   var pr=(document.getElementById('exPR')?document.getElementById('exPR').value:'');
   if (renderTaskLoadState(list, empty)) return;
+  if (execF === 'Виконано' && !archiveLoaded) {
+    empty.style.display='none';
+    if (archiveError) {
+      list.innerHTML='<div class="task-load-error"><span>Не вдалося завантажити виконані задачі</span><button type="button" class="btn bg bsm" onclick="loadArchiveTasks(true)">Спробувати ще раз</button></div>';
+    } else {
+      list.innerHTML='<div class="task-loading" role="status" aria-live="polite"><span class="task-spinner" aria-hidden="true"></span>Завантажуємо виконані задачі...</div>';
+    }
+    return;
+  }
   // Показуємо ВСІ задачі де я виконавець — включно виконані/архівні
   var tasks=execTasks.filter(function(t) {
     return _execTaskMatches(t, { status: execF, deadline: dl, priority: pr, query: q });
@@ -2834,6 +3014,20 @@ function renderArch() {
   var fs=document.getElementById('arFS')?document.getElementById('arFS').value:'';
   var q=_taskSearchValue('ar');
   if (renderTaskLoadState(list, empty)) return;
+  if (!archiveLoaded) {
+    empty.style.display='none';
+    if (archiveError) {
+      list.innerHTML='<div class="task-load-error"><span>Не вдалося завантажити архів</span><button type="button" class="btn bg bsm" onclick="loadArchiveTasks(true)">Спробувати ще раз</button></div>';
+    } else {
+      list.innerHTML='<div class="task-loading" role="status" aria-live="polite"><span class="task-spinner" aria-hidden="true"></span>Завантажуємо архів...</div>';
+    }
+    return;
+  }
+  var filterKey = fs + '|' + q;
+  if (filterKey !== _lastArchFilterKey) {
+    _lastArchFilterKey = filterKey;
+    archLimit = 50;
+  }
   var tasks=allTasks.filter(function(t) {
     if (t.title==='title' || t.id==='id') return false; // службові рядки
     if (!['Виконано','Скасовано'].includes(t.status)) return false;
@@ -2844,8 +3038,21 @@ function renderArch() {
   }).slice().reverse();
   if (!tasks.length) { showEmptyTasks('ar', Boolean(q || fs)); return; }
   empty.style.display='none';
+  var visible = tasks.slice(0, archLimit);
   var frag=document.createDocumentFragment();
-  tasks.forEach(function(t,i){ frag.appendChild(mkAllCard(t,i)); });
+  visible.forEach(function(t,i){ frag.appendChild(mkAllCard(t,i)); });
+  if (tasks.length > visible.length) {
+    var rem = tasks.length - visible.length;
+    var moreWrap = document.createElement('div');
+    moreWrap.style.cssText = 'display:flex;justify-content:center;padding:12px 0 4px;';
+    var moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn bg';
+    moreBtn.textContent = 'Показати ще (залишилось ' + rem + ')';
+    moreBtn.onclick = function() { archLimit += 50; renderArch(); };
+    moreWrap.appendChild(moreBtn);
+    frag.appendChild(moreWrap);
+  }
   list.innerHTML=''; list.appendChild(frag);
 }
 
@@ -2863,7 +3070,7 @@ function _waitReasonBlock(reason, maxLen) {
 function mkCard(t, idx, mode) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
-  div.style.animationDelay=(idx*0.04)+'s';
+  div.style.animationDelay=(Math.min(idx,12)*0.03)+'s';
   var isOv=isDeadlineOverdue(t.deadline, t.status);
   var ml=me.login.toLowerCase().trim();
   var isEx=t.executors.indexOf(ml)!==-1||_taskCoExecs(t).indexOf(ml)!==-1||t.isExec;
@@ -2973,7 +3180,7 @@ function mkMineCard(t, idx) {
 function mkAllCard(t, idx) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
-  div.style.animationDelay=(idx*0.02)+'s';
+  div.style.animationDelay=(Math.min(idx,12)*0.02)+'s';
   var isOv=isDeadlineOverdue(t.deadline, t.status);
   var isMgr=RMGR.includes(me.role);
 
@@ -3085,7 +3292,7 @@ function openDet(tid, fromUrl, initialTab) {
   var cmInp=document.getElementById('dCmInp');
   if (cmInp) { cmInp.value=''; cmInp.disabled=false; }
   var cmBtn=document.getElementById('dCmBtn');
-  if (cmBtn) { cmBtn.disabled=false; cmBtn.textContent='→'; }
+  _resetDetCommBtn(cmBtn);
   var fcEl=document.getElementById('dFilesCnt');
   if (fcEl) fcEl.textContent='...';
   detActData={history:[],comments:[],hasHistory:false};
@@ -3234,7 +3441,7 @@ function submitDetComm() {
       var sameView=(curDetId===tid && viewSeq===detViewSeq);
       if (sameView) {
         if (inp) inp.disabled=false;
-        if (btn) { btn.disabled=false; btn.textContent='→'; }
+        _resetDetCommBtn(btn);
       }
       if (r && r.ok === false) {
         if (sameView) {
@@ -3252,7 +3459,7 @@ function submitDetComm() {
         detActData.comments = detActData.comments.filter(function(c){ return c.id!==tempId; });
         renderDetActivity();
         if (inp) { inp.disabled=false; inp.value=txt; }
-        if (btn) { btn.disabled=false; btn.textContent='→'; }
+        _resetDetCommBtn(btn);
       }
       toast('Помилка надсилання коментаря','err');
     })
@@ -3294,6 +3501,11 @@ function openTaskFromUrl() {
   // Зіпсований або порожній ID — теж невалідне посилання, а не «немає посилання»
   var task=tid ? allTasks.find(function(item){return item.id===tid;}) : null;
   if (!task) {
+    if (tid && !archiveLoaded && !archiveLoading && !archiveError) {
+      loadArchiveTasks(false, function(){ openTaskFromUrl(); });
+      return;
+    }
+    if (tid && archiveLoading) return;
     if (modal && modal.style.display!=='none') closeM('mDet');
     toast('Задачу за посиланням не знайдено або вона вам недоступна','err');
     updateTaskUrl('', true);
@@ -3350,13 +3562,23 @@ function qs(tid, ns) {
   if (_statusBusy[tid]) return;  // захист від подвійного кліку
   _statusBusy[tid]=true;
   barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){ allTasks[i].status=ns; if (ns!=='Очікує') allTasks[i].waitReason=''; } }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){ allTasks[i].status=ns; if (ns!=='Очікує') allTasks[i].waitReason=''; _recordTaskMut(allTasks[i]); } }
   buildViews(); updateBadges();
   google.script.run
     .withSuccessHandler(function(r){
       barOff(); delete _statusBusy[tid];
-      if (!r.ok) { toast(r.err||'Помилка','err'); refresh(); }
-      else { toast(h(SLAB[ns]||ns),'ok'); refresh(); }
+      if (!r || !r.ok) { toast((r && r.err)||'Помилка','err'); refresh(); }
+      else {
+        toast(h(SLAB[ns]||ns),'ok');
+        if (r.task && r.task.id) {
+          _upsertTaskLocal(r.task);
+          buildViews(); updateBadges();
+          var detModalEl=document.getElementById('mDet');
+          if (curDetId===r.task.id && detModalEl && detModalEl.style.display!=='none') openDet(curDetId, true, detActTab);
+        } else {
+          refresh();
+        }
+      }
     })
     .withFailureHandler(function(){ barOff(); delete _statusBusy[tid]; toast("Помилка з'єднання",'err'); refresh(); })
     .updateTaskStatus(tid, ns, me.login, '', '');
@@ -3372,6 +3594,7 @@ function confirmDeleteTask(tid, title) {
       if (r.ok) {
         // Видаляємо локально
         allTasks = allTasks.filter(function(t){ return t.id !== tid; });
+        _recordTaskDelete(tid);
         buildViews(); updateBadges();
         toast('Задачу видалено','ok');
       } else {
@@ -3389,10 +3612,17 @@ function submitRev() {
   if (!cm) { toast('Введіть коментар','err'); return; }
   _revBusy=true;
   closeM('mRev'); barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===rvId2){allTasks[i].status='На доопрацювання';allTasks[i].revComment=cm;allTasks[i].waitReason='';} }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===rvId2){allTasks[i].status='На доопрацювання';allTasks[i].revComment=cm;allTasks[i].waitReason=''; _recordTaskMut(allTasks[i]);} }
   buildViews(); updateBadges();
   google.script.run
-    .withSuccessHandler(function(r){ _revBusy=false; barOff(); if(!r.ok){toast(r.err||'Помилка','err');refresh();}else toast('Повернуто на доопрацювання','ok'); })
+    .withSuccessHandler(function(r){
+      _revBusy=false; barOff();
+      if (!r || !r.ok) { toast((r && r.err)||'Помилка','err'); refresh(); }
+      else {
+        toast('Повернуто на доопрацювання','ok');
+        if (r.task && r.task.id) { _upsertTaskLocal(r.task); buildViews(); updateBadges(); }
+      }
+    })
     .withFailureHandler(function(){ _revBusy=false; barOff(); refresh(); })
     .updateTaskStatus(rvId2,'На доопрацювання',me.login,cm,'');
 }
@@ -3419,10 +3649,18 @@ function submitWait() {
   var reason=(wtPreset && wtPreset!=='Інше') ? (cm ? wtPreset+': '+cm : wtPreset) : cm;
   _statusBusy[tid]=true;
   closeM('mWait'); barOn();
-  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){allTasks[i].status='Очікує';allTasks[i].waitReason=reason;} }
+  for (var i=0;i<allTasks.length;i++) { if (allTasks[i].id===tid){allTasks[i].status='Очікує';allTasks[i].waitReason=reason; _recordTaskMut(allTasks[i]);} }
   buildViews(); updateBadges();
   google.script.run
-    .withSuccessHandler(function(r){ delete _statusBusy[tid]; barOff(); if(!r.ok){toast(r.err||'Помилка','err');refresh();}else{toast('Переведено в очікування','ok');refresh();} })
+    .withSuccessHandler(function(r){
+      delete _statusBusy[tid]; barOff();
+      if (!r || !r.ok) { toast((r && r.err)||'Помилка','err'); refresh(); }
+      else {
+        toast('Переведено в очікування','ok');
+        if (r.task && r.task.id) { _upsertTaskLocal(r.task); buildViews(); updateBadges(); }
+        else { refresh(); }
+      }
+    })
     .withFailureHandler(function(){ delete _statusBusy[tid]; barOff(); toast("Помилка з'єднання",'err'); refresh(); })
     .updateTaskStatus(tid,'Очікує',me.login,'',reason);
 }
@@ -4135,21 +4373,43 @@ function submitTask() {
   var token = ++_taskSaveSeq;
   _taskSavePending = token;
   var isEdit = !!editTId;
-  var sb=document.getElementById('fSBtn'); if (sb) sb.disabled=true;
-  closeM('mTask'); barOn();
-  function done(ok, err) {
+  var origBtnText = isEdit ? 'Зберегти зміни' : 'Поставити задачу';
+  var sb=document.getElementById('fSBtn');
+  var mCl=document.querySelector('#mTask .mcl');
+  if (sb) {
+    sb.disabled=true;
+    sb.innerHTML='<span class="btn-spin" aria-hidden="true"></span><span>'+(isEdit?'Збереження…':'Створення…')+'</span>';
+  }
+  if (mCl) mCl.disabled=true;
+  barOn();
+  function done(ok, err, savedTask) {
     if (_taskSavePending !== token) return;  // це відповідь попередньої сесії/запиту
     _taskSavePending = 0;
-    if (sb) sb.disabled=false;
+    if (sb) { sb.disabled=false; sb.textContent=origBtnText; }
+    if (mCl) mCl.disabled=false;
     barOff();
-    if (ok) { toast(isEdit?'Збережено':'Задачу створено','ok'); refresh(); }
-    else toast(err||'Помилка','err');
+    if (ok) {
+      closeM('mTask');
+      toast(isEdit?'Збережено':'Задачу створено','ok');
+      if (savedTask && savedTask.id) {
+        _upsertTaskLocal(savedTask);
+        tasksLoadState='loaded';
+        taskDataReady=true;
+        buildViews(); updateBadges();
+        var detModalEl=document.getElementById('mDet');
+        if (curDetId===savedTask.id && detModalEl && detModalEl.style.display!=='none') openDet(curDetId, true, detActTab);
+      } else {
+        refresh();
+      }
+    } else {
+      toast(err||'Помилка','err');
+    }
   }
   if (isEdit) {
     data.status=document.getElementById('fSt').value;
-    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err); }).withFailureHandler(function(){ done(false,'Помилка'); }).editTask(editTId,data,me.login);
+    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err, r && r.task); }).withFailureHandler(function(){ done(false,'Помилка'); }).editTask(editTId,data,me.login);
   } else {
-    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err); }).withFailureHandler(function(){ done(false,'Помилка'); }).createTask(data,me.login);
+    google.script.run.withSuccessHandler(function(r){ done(r && r.ok, r && r.err, r && r.task); }).withFailureHandler(function(){ done(false,'Помилка'); }).createTask(data,me.login);
   }
 }
 
@@ -5275,7 +5535,7 @@ function _safePhotoUrl(url) {
 function _empAvatarHtml(emp, px, fs) {
   var safe = _safePhotoUrl(emp && emp.photoUrl);
   var img = safe
-    ? '<img src="' + h(safe) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.remove()">'
+    ? '<img src="' + h(safe) + '" alt="" loading="lazy" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.remove()">'
     : '';
   return '<span class="emp-av" style="width:' + px + 'px;height:' + px + 'px;font-size:' + fs + 'px;position:relative;overflow:hidden;">' +
     h(_empInitials(emp && emp.fullName)) + img + '</span>';
@@ -5331,26 +5591,71 @@ function rebuildEmpCityFilter() {
   sel.value = keep ? prev : '';
 }
 
+function _sortEmployeesList(items) {
+  return (items || [])
+    .filter(function(e) { return e && e.id; })
+    .sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
+}
+
+function _readEmpSessionCache() {
+  if (!me || !me.login) return null;
+  try {
+    var raw = sessionStorage.getItem('tt_emp_cache_v1');
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    if (String(parsed.login || '').toLowerCase() !== String(me.login).toLowerCase()) return null;
+    if (Boolean(parsed.canEdit) !== canEditEmployees()) return null;
+    return parsed.items;
+  } catch(_) { return null; }
+}
+
+function _writeEmpSessionCache(items) {
+  if (!me || !me.login) return;
+  try {
+    sessionStorage.setItem('tt_emp_cache_v1', JSON.stringify({
+      login: String(me.login).toLowerCase(),
+      canEdit: canEditEmployees(),
+      items: items
+    }));
+  } catch(_) {}
+}
+
 function loadEmployees(force, onDone) {
   if (!me) return;
   if (employeesLoaded && !force) { renderEmployees(); if (onDone) onDone(); return; }
   var seq = sessionSeq, reqSeq = ++empLoadSeq;
   var loadingEl = document.getElementById('empLoading');
   var cardEl = document.getElementById('empTableCard');
-  if (loadingEl) loadingEl.style.display = '';
-  if (cardEl) cardEl.style.display = 'none';
+  var hydratedFromCache = false;
+  if (!employeesLoaded && !force) {
+    var cached = _readEmpSessionCache();
+    if (cached && cached.length) {
+      employeesList = _sortEmployeesList(cached);
+      hydratedFromCache = true;
+      if (loadingEl) loadingEl.style.display = 'none';
+      rebuildEmpCityFilter();
+      rebuildEmpPosList();
+      renderEmployees();
+    }
+  }
+  if (!hydratedFromCache) {
+    if (loadingEl) loadingEl.style.display = '';
+    if (cardEl) cardEl.style.display = 'none';
+  }
   google.script.run
     .withSuccessHandler(function(r) {
       if (seq !== sessionSeq || reqSeq !== empLoadSeq) return;
       if (!r || !r.ok) {
         if (loadingEl) loadingEl.style.display = 'none';
-        if (employeesLoaded) renderEmployees();
+        if (employeesLoaded || hydratedFromCache) renderEmployees();
         toast((r && r.err) || 'Не вдалося завантажити довідник', 'err');
         if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) logout();
         return;
       }
-      employeesList = (r.items || []).filter(function(e) { return e && e.id; });
+      employeesList = _sortEmployeesList(r.items || []);
       employeesLoaded = true;
+      _writeEmpSessionCache(employeesList);
       if (loadingEl) loadingEl.style.display = 'none';
       rebuildEmpCityFilter();
       rebuildEmpPosList();
@@ -5360,7 +5665,7 @@ function loadEmployees(force, onDone) {
     .withFailureHandler(function(e) {
       if (seq !== sessionSeq || reqSeq !== empLoadSeq) return;
       if (loadingEl) loadingEl.style.display = 'none';
-      if (employeesLoaded) renderEmployees();
+      if (employeesLoaded || hydratedFromCache) renderEmployees();
       toast((e && e.message) || 'Помилка завантаження', 'err');
     })
     .getEmployees(me.login);
@@ -5384,9 +5689,8 @@ function renderEmployees() {
   var hasFilter = Boolean(q || dept || city);
 
   var rows = employeesList.filter(function(e) { return _empMatches(e, q, dept, city); });
-  rows.sort(function(a, b) { return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk'); });
 
-  if (cntEl) cntEl.textContent = employeesLoaded ? ('Показано ' + rows.length + ' із ' + employeesList.length) : '';
+  if (cntEl) cntEl.textContent = (employeesLoaded || employeesList.length) ? ('Показано ' + rows.length + ' із ' + employeesList.length) : '';
 
   if (!rows.length) {
     listEl.innerHTML = '';
@@ -5410,9 +5714,9 @@ function renderEmployees() {
         _empAvatarHtml(emp, 28, 11) +
         '<button type="button" class="emp-link" onclick="openEmpView(\'' + h(e(emp.id)) + '\')">' + h(emp.fullName || '—') + '</button>' +
       '</div></td>' +
-      '<td>' + (pos ? h(pos) : '—') + '</td>' +
-      '<td>' + (dpt ? h(dpt) : '—') + '</td>' +
-      '<td>' + (cty ? h(cty) : '—') + '</td>';
+      '<td data-lbl="Посада">' + (pos ? h(pos) : '—') + '</td>' +
+      '<td data-lbl="Відділ">' + (dpt ? h(dpt) : '—') + '</td>' +
+      '<td data-lbl="Місто">' + (cty ? h(cty) : '—') + '</td>';
     frag.appendChild(tr);
   });
   listEl.innerHTML = '';
@@ -6270,6 +6574,7 @@ function checkApiUrlCard() {
 // ══════════════════════════════════════════
 function openM(id){ document.getElementById(id).style.display='flex'; document.body.style.overflow='hidden'; }
 function closeM(id){
+  if (id==='mTask' && _taskSavePending) return;
   document.getElementById(id).style.display='none';
   document.body.style.overflow='';
   if (id==='mDet') { curDetId=''; detViewSeq++; detActSeq++; if (getTaskHash()!==null) updateTaskUrl('', true); }
@@ -6386,7 +6691,7 @@ function e(s){ return String(s).replace(/\\/g,'\\\\').replace(/'/g,'\\\''); }
       <button class="mcl" onclick="closeM('mAnn')">x</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;">
-      <div><label class="lbl">Заголовок *</label><input id="annTitle" type="text" class="inp" placeholder="Назва оголошення..."></div>
+      <div><label class="lbl">Заголовок <span class="req">*</span></label><input id="annTitle" type="text" class="inp" placeholder="Назва оголошення..."></div>
       <div><label class="lbl">Категорія</label>
         <select id="annCat" class="inp">
           <option value="Загальне">Загальне</option>
@@ -6397,7 +6702,7 @@ function e(s){ return String(s).replace(/\\/g,'\\\\').replace(/'/g,'\\\''); }
           <option value="Корпоратив">🎊 Корпоратив</option>
         </select>
       </div>
-      <div><label class="lbl">Текст оголошення *</label>
+      <div><label class="lbl">Текст оголошення <span class="req">*</span></label>
         <textarea id="annBody" rows="5" class="inp" style="resize:vertical;" placeholder="Текст оголошення, деталі зустрічі, запрошення..."></textarea>
       </div>
       <div style="display:flex;align-items:center;gap:10px;background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:10px 12px;">

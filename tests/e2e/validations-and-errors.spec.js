@@ -112,17 +112,14 @@ test.describe('Form validations and error handling', () => {
     });
 
     app.failNext('createTask', 'Тимчасова помилка сервера');
-    await tasks.submitTaskForm();
+    await tasks.taskModal.locator('#fSBtn').click();
     await expect(page.locator('#toasts')).toContainText('Тимчасова помилка сервера');
+    await expect(tasks.taskModal).toBeVisible();
+    await expect(tasks.taskModal.locator('#fSBtn')).toBeEnabled();
+    await expect(tasks.taskModal.locator('#fTi')).toHaveValue('Задача після помилки');
     await expect(tasks.taskCard('Задача після помилки')).toHaveCount(0);
 
-    // Retry succeeds
-    await tasks.openNewTaskModal();
-    await tasks.fillTaskForm({
-      title: 'Задача після помилки',
-      dept: 'Відділ маркетингу',
-      executors: ['Анна Виконавець'],
-    });
+    // Retry directly from the still-open modal without losing entered data
     await tasks.submitTaskForm();
     await expect(tasks.taskCard('Задача після помилки')).toBeVisible();
   });

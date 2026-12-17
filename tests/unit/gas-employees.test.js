@@ -740,4 +740,44 @@ describe('GAS uploadEmployeePhoto та очищення фото в saveEmployee
     assert.equal(t.sandbox.DriveApp.getFileById(oldOrphan.fileId).isTrashed(), true);
     assert.equal(t.sandbox.DriveApp.getFileById(freshOrphan.fileId).isTrashed(), false);
   });
+
+  it('getEmployees кешує hr і public окремо та скидає кеш після saveEmployee і deleteEmployee', () => {
+    const t = createSandbox({ sheets: baseSheets({ Employees: employeesFixture() }) });
+
+    // HR-запит прогріває hr-кеш із приватними датами
+    const hr1 = t.api.getEmployees('admin');
+    assert.equal(hr1.ok, true);
+    assert.equal(hr1.canEdit, true);
+    assert.ok('birthDate' in hr1.items[0]);
+
+    // Не-HR запит одразу після HR не отримує приватних дат
+    const pub1 = t.api.getEmployees('ann');
+    assert.equal(pub1.ok, true);
+    assert.equal(pub1.canEdit, false);
+    assert.equal('birthDate' in pub1.items[0], false);
+    assert.equal('startDate' in pub1.items[0], false);
+
+    // Додавання співробітника просуває покоління кешу й скидає старі ключі
+    const gen0 = t.api._empCacheGen();
+    const addRes = t.api.saveEmployee({
+      fullName: 'Новий Співробітник', dept: 'IT', position: 'Тестувальник'
+    }, 'admin');
+    assert.equal(addRes.ok, true);
+    const gen1 = t.api._empCacheGen();
+    assert.notEqual(gen1, gen0);
+
+    // Навіть якщо застарілий читач запише у старе покоління gen0, пост-мутаційне gen1 не отруїться
+    t.sandbox.CacheService.getScriptCache().put(t.api._empCacheKey(false, gen0), JSON.stringify([]), 120);
+
+    const pub2 = t.api.getEmployees('ann');
+    assert.ok(pub2.items.some(e => e.id === addRes.id));
+
+    // Видалення співробітника також просуває покоління
+    const delRes = t.api.deleteEmployee(addRes.id, 'clear', '', null, 'admin');
+    assert.equal(delRes.ok, true);
+    assert.notEqual(t.api._empCacheGen(), gen1);
+
+    const hr2 = t.api.getEmployees('admin');
+    assert.equal(hr2.items.some(e => e.id === addRes.id), false);
+  });
 });

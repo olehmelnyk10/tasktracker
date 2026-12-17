@@ -90,12 +90,12 @@ describe('HRM requests and vacancies', () => {
     const ap = t.api.reviewHrRequest(req.id, 'approve', { recruiterLogin: 'rec' }, 'hr');
     assert.equal(ap.ok, true);
     assert.equal(t.api.reviewHrRequest(req.id, 'approve', { recruiterLogin: 'rec' }, 'hr').ok, false, 'no second vacancy');
-    const boot = t.api.getHrmBootstrap('rec');
+    const boot = t.api.getHrmBootstrap('', 'rec');
     assert.equal(boot.vacancies.length, 1);
     assert.equal(boot.vacancies[0].recruiterLogin, 'rec');
     assert.equal(boot.vacancies[0].slotsTotal, 2);
     assert.equal(boot.vacancies[0].status, 'Відкрита');
-    assert.equal(t.api.getHrmBootstrap('rec2').vacancies.length, 0, 'other recruiter sees nothing');
+    assert.equal(t.api.getHrmBootstrap('', 'rec2').vacancies.length, 0, 'other recruiter sees nothing');
     assert.ok(t.calls.mail.some(m => m[0].to === 'rec@x'), 'recruiter notified');
   });
 
@@ -215,7 +215,7 @@ describe('HRM candidates and funnel', () => {
     const { applicationId } = addCandidate(t, vacancyId);
     const off = toOfferAccepted(t, applicationId, '2026-03-02');
     assert.equal(t.api.closeCandidateSelection(applicationId, 'bad', '', 'rec').ok, false);
-    const reason = j(t.api.getHrmBootstrap('rec').constants.closeReasons)[0];
+    const reason = j(t.api.getHrmBootstrap('', 'rec').constants.closeReasons)[0];
     assert.equal(t.api.closeCandidateSelection(applicationId, reason, 'передумав', 'rec').ok, true);
     assert.equal(t.api.getHrmOnboarding(off.onboardingId, 'hr').onboarding.status, 'Скасовано');
   });
@@ -357,7 +357,7 @@ describe('HRM RBAC, search and dashboard', () => {
 
   it('customer (request author) sees masked data; other dept manager gets nothing', () => {
     const { t, vacancyId, req, a } = world();
-    const boot = t.api.getHrmBootstrap('mgr');
+    const boot = t.api.getHrmBootstrap('', 'mgr');
     assert.equal(boot.vacancies.length, 1);
     assert.equal(boot.candidates.length, 1);
     assert.equal(boot.candidates[0].phone, undefined);
@@ -365,7 +365,7 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(boot.applications[0].salaryExpectation, undefined);
     assert.equal(boot.applications[0].accessLevel, 'mgr');
 
-    const other = t.api.getHrmBootstrap('mgr2');
+    const other = t.api.getHrmBootstrap('', 'mgr2');
     assert.equal(other.requests.length + other.vacancies.length + other.candidates.length + other.applications.length, 0);
     assert.equal(t.api.getHrmVacancy(vacancyId, 'mgr2').err, NOT_FOUND);
     assert.equal(t.api.getHrmRequest(req.id, 'mgr2').err, NOT_FOUND);
@@ -384,7 +384,7 @@ describe('HRM RBAC, search and dashboard', () => {
 
   it('same-dept manager without a role sees the vacancy but none of its candidates', () => {
     const { t, vacancyId, req, a } = world();
-    const boot = t.api.getHrmBootstrap('mgr3');
+    const boot = t.api.getHrmBootstrap('', 'mgr3');
     assert.equal(boot.requests.length, 1, 'request of own dept stays visible');
     assert.equal(boot.vacancies.length, 1, 'vacancy card stays visible');
     assert.equal(boot.vacancies[0].accessLevel, 'mgr');
@@ -416,7 +416,7 @@ describe('HRM RBAC, search and dashboard', () => {
     const b = addCandidate(t, vacancyId, '0675556677', 'Ольга Шевчук');
     t.api.moveCandidateStage(b.applicationId, 'screening', { interviewers: ['mgr3'] }, 'rec');
 
-    const boot = t.api.getHrmBootstrap('mgr3');
+    const boot = t.api.getHrmBootstrap('', 'mgr3');
     assert.deepEqual(j(boot.applications.map(x => x.id)), [b.applicationId]);
     assert.deepEqual(j(boot.candidates.map(x => x.id)), [b.id]);
     assert.equal(boot.candidates[0].phone, undefined, 'still masked');
@@ -429,18 +429,18 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(t.api.saveInterviewFeedback(b.applicationId, { managerScore: 4 }, 'mgr3').ok, true);
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 4 }, 'mgr3').ok, false);
 
-    const cust = t.api.getHrmBootstrap('mgr');
+    const cust = t.api.getHrmBootstrap('', 'mgr');
     assert.equal(cust.applications.length, 2, 'customer sees all candidates');
     assert.equal(cust.vacancies[0].candidatesAccess, 'all');
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 5 }, 'mgr').ok, true);
 
-    const dir = t.api.getHrmBootstrap('dir');
+    const dir = t.api.getHrmBootstrap('', 'dir');
     assert.equal(dir.applications.length, 2, 'Дирекція sees all candidates');
     assert.ok(dir.candidates.every(c => c.phone === undefined), 'masked for Дирекція');
     assert.equal(t.api.getHrmCandidate(a.id, 'dir').ok, true);
 
     assert.equal(t.api.updateHrVacancy(vacancyId, { interviewers: ['mgr3'] }, 'hr').ok, true);
-    const vi = t.api.getHrmBootstrap('mgr3');
+    const vi = t.api.getHrmBootstrap('', 'mgr3');
     assert.equal(vi.applications.length, 2, 'vacancy interviewer sees all candidates');
     assert.equal(vi.vacancies[0].candidatesAccess, 'all');
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 3 }, 'mgr3').ok, true);
@@ -449,7 +449,7 @@ describe('HRM RBAC, search and dashboard', () => {
   it('plain employee sees only own requests', () => {
     const { t } = world();
     const own = t.api.saveHrRequest({ type: 'mass', position: 'Офіціант' }, 'ann');
-    const boot = t.api.getHrmBootstrap('ann');
+    const boot = t.api.getHrmBootstrap('', 'ann');
     assert.deepEqual(j(boot.requests.map(r => r.id)), [own.id]);
     assert.equal(boot.vacancies.length, 0);
     assert.equal(boot.candidates.length, 0);
@@ -461,7 +461,7 @@ describe('HRM RBAC, search and dashboard', () => {
     const itVac = openVacancy(t, { author: 'mgr2', position: 'Сисадмін' });
     const off = toOfferAccepted(t, a.applicationId, '2026-01-10');
 
-    const boot = t.api.getHrmBootstrap('dir');
+    const boot = t.api.getHrmBootstrap('', 'dir');
     assert.equal(boot.requests.length, 2, 'sees Sales + IT submitted requests, not mgr2 draft');
     assert.equal(boot.vacancies.length, 2, 'sees vacancies across all depts');
     assert.equal(boot.candidates.length, 1);
@@ -614,5 +614,59 @@ describe('HRM rename, KB, notifications', () => {
     const before = t.calls.mail.length;
     openVacancy(t);
     assert.equal(t.calls.mail.filter((m, i) => i >= before && m[0].to === 'rec@x').length, 0, 'muted');
+  });
+});
+
+describe('HRM: fewer reloads and smaller bootstrap', () => {
+  it('moveCandidateStage returns the updated application row', () => {
+    const t = sandbox();
+    const { vacancyId } = openVacancy(t);
+    const a = addCandidate(t, vacancyId);
+    const r = t.api.moveCandidateStage(a.applicationId, 'screening', {}, 'rec');
+    assert.equal(r.ok, true);
+    assert.equal(r.application.id, a.applicationId);
+    assert.equal(r.application.stage, 'screening');
+    assert.equal(r.application.stageChangedBy, 'rec');
+    const boot = t.api.getHrmBootstrap('', 'rec').applications.find(x => x.id === a.applicationId);
+    assert.deepEqual(j(r.application), j(boot), 'same shape as the bootstrap row');
+  });
+
+  it('toggleOnboardingTask returns the updated task row', () => {
+    const t = sandbox();
+    const { vacancyId } = openVacancy(t);
+    const a = addCandidate(t, vacancyId);
+    const off = toOfferAccepted(t, a.applicationId, '2026-01-10');
+    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'rec');
+    const tk = t.api.getHrmOnboarding(off.onboardingId, 'hr').tasks.find(x => x.assigneeLogin === 'mgr');
+    const r = t.api.toggleOnboardingTask(tk.id, true, 'mgr');
+    assert.equal(r.task.id, tk.id);
+    assert.equal(r.task.status, 'Готово');
+    assert.equal(r.task.completedBy, 'mgr');
+  });
+
+  it('facilities: full list with a version, null when the client holds that version', () => {
+    const t = sandbox();
+    const first = t.api.getHrmBootstrap('', 'rec');
+    assert.equal(first.facilities.length, 411);
+    assert.ok(first.facilitiesVer);
+    const again = t.api.getHrmBootstrap(first.facilitiesVer, 'rec');
+    assert.equal(again.facilities, null);
+    assert.equal(again.facilitiesVer, first.facilitiesVer);
+    assert.equal(t.api.getHrmBootstrap('stale', 'rec').facilities.length, 411);
+  });
+
+  it('facilities are cached in chunks under the 100KB CacheService limit', () => {
+    const t = sandbox();
+    const first = t.api.getHrmBootstrap('', 'rec');
+    const meta = JSON.parse(t.run('CacheService.getScriptCache().get(HRM_FACILITIES_CACHE_KEY)'));
+    assert.equal(meta.ver, first.facilitiesVer);
+    assert.ok(meta.n > 1, 'split into several values');
+    for (let i = 0; i < meta.n; i++) {
+      const part = t.run('CacheService.getScriptCache().get(HRM_FACILITIES_CACHE_KEY + "_' + i + '")');
+      assert.ok(Buffer.byteLength(part, 'utf8') < 100 * 1024, 'chunk ' + i);
+    }
+    // Served from cache: the sheet is not needed for the second call.
+    t.sheets.HR_Facilities._rows.splice(1);
+    assert.equal(t.api.getHrmBootstrap('', 'rec').facilities.length, 411);
   });
 });

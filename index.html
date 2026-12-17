@@ -2499,7 +2499,7 @@ function _argsToParams(fn, args) {
     'saveAnnouncement':   { data:a[0], caller:a[1] },
     'deleteAnnouncement': { id:a[0], caller:a[1] },
     // HRM (keys must match _route in Code_v5_api.gs)
-    'getHrmBootstrap':         { caller:a[0] },
+    'getHrmBootstrap':         { facVer:a[0] || '', caller:a[1] },
     'getHrmRequest':           { id:a[0], caller:a[1] },
     'getHrmVacancy':           { id:a[0], caller:a[1] },
     'getHrmCandidate':         { id:a[0], caller:a[1] },
@@ -8273,6 +8273,23 @@ function hrmEnter(t) {
   if (hrm.data) hrmRender(t);
   else { hrmRender(t); hrmLoad(false); }
 }
+// Facilities (~400 rows) rarely change: kept in localStorage and re-sent only when the version differs.
+var HRM_FAC_LS = 'tt_hrm_fac';
+function hrmFacLocal() {
+  try { var o = JSON.parse(localStorage.getItem(HRM_FAC_LS) || 'null'); return o && o.ver && Array.isArray(o.list) ? o : null; }
+  catch (_) { return null; }
+}
+function hrmFacResolve(r) {
+  var loc = hrmFacLocal();
+  if (Array.isArray(r.facilities)) {
+    if (r.facilitiesVer) { try { localStorage.setItem(HRM_FAC_LS, JSON.stringify({ ver:r.facilitiesVer, list:r.facilities })); } catch (_) {} }
+    return true;
+  }
+  if (loc && loc.ver === r.facilitiesVer) { r.facilities = loc.list; return true; }
+  try { localStorage.removeItem(HRM_FAC_LS); } catch (_) {}
+  r.facilities = [];
+  return false;
+}
 function hrmLoad(force, cb) {
   if (!me) return;
   if (cb) hrm.waiters.push(cb);
@@ -8291,6 +8308,8 @@ function hrmLoad(force, cb) {
         hrm.err = (r && r.err) || 'Не вдалося завантажити HRM';
         hrmRenderCurrent(); return;
       }
+      // Local copy vanished between request and reply: reload once with the full list.
+      if (!hrmFacResolve(r)) hrm.dirty = true;
       hrm.data = r;
       hrmBgReapply();
       hrmSyncNav();
@@ -8304,7 +8323,7 @@ function hrmLoad(force, cb) {
       hrm.err = 'Помилка зʼєднання з сервером';
       hrmRenderCurrent();
     })
-    .getHrmBootstrap(me.login);
+    .getHrmBootstrap((hrmFacLocal() || {}).ver || '', me.login);
 }
 function hrmFlush() {
   var w = hrm.waiters; hrm.waiters = [];
@@ -9476,8 +9495,8 @@ function hrmCall(fn, args, onOk, onFail) {
 // a queued call that has not started yet is replaced by a newer one when the job allows it.
 // Pending patches are re-applied to every payload that arrives before the write lands,
 // so a slow reload cannot undo them. On failure the job's undo patch is applied and data reloads.
-var hrmBg = { q:{}, run:{}, patch:{}, n:0, saved:{} };
-function hrmBgReset() { hrmBg = { q:{}, run:{}, patch:{}, n:0, saved:{} }; }
+var hrmBg = { q:{}, run:{}, patch:{}, n:0, saved:{}, stale:false };
+function hrmBgReset() { hrmBg = { q:{}, run:{}, patch:{}, n:0, saved:{}, stale:false }; }
 function hrmBgPending(key) { return !!(hrmBg.run[key] || (hrmBg.q[key] && hrmBg.q[key].length)); }
 // Shows "saving" / "saved" on funnel cards and list rows without a full re-render,
 // so an open modal or a focused input is never redrawn by a background write.
@@ -9534,17 +9553,27 @@ function hrmBgNext(key) {
     delete hrmBg.run[key]; hrmBg.n--;
     if (!hrmBg.n && !hrmBusy) barOff();
     if (r && r.ok) {
+      // A returned row replaces the optimistic patch; without one the bootstrap is reloaded.
+      var row = r.application || r.task;
+      if (row) {
+        hrmBgPatch(job.kind, job.id, row);
+        var pend = hrmBg.patch[key];
+        if (pend && hrmBg.q[key] && hrmBg.q[key].length) hrmBgPatch(pend.kind, pend.id, pend.data);
+      } else hrmBg.stale = true;
       if (job.onOk) job.onOk(r);
       if (!hrmBgPending(key)) { hrmBg.saved[key] = Date.now(); setTimeout(hrmSyncSaveMarks, 1900); }
     } else {
-      hrmBg.q[key] = []; delete hrmBg.patch[key]; delete hrmBg.saved[key];
+      hrmBg.q[key] = []; delete hrmBg.patch[key]; delete hrmBg.saved[key]; hrmBg.stale = true;
       if (job.undo) hrmBgPatch(job.kind, job.id, job.undo);
       hrmBgRender();
       if (r) hrmApiFail(r, 'Не вдалося зберегти зміну'); else toast('Помилка зʼєднання, зміну не збережено', 'err');
     }
     hrmBgNext(key);
     hrmSyncSaveMarks();
-    if (!hrmBg.n) hrmRefreshAll('', { skipModalFetch:true });
+    if (!hrmBg.n) {
+      if (hrmBg.stale) { hrmBg.stale = false; hrmRefreshAll('', { skipModalFetch:true }); }
+      else hrmBgRender();
+    }
   }
   var runner = google.script.run.withSuccessHandler(done).withFailureHandler(function() { done(null); });
   runner[job.fn].apply(runner, job.args.concat([me.login]));
@@ -9760,6 +9789,7 @@ function hrmRequestMove(appId, toKey) {
     data:{ stage:toKey, prevStage:a.stage }, undo:{ stage:a.stage, prevStage:a.prevStage },
     onOk:function(r) {
       if (!r.onboardingCancelled) return;
+      hrmBg.stale = true;
       hrmBgPatch('app', appId, { onboardingId:'' });
       hrmBgRender();
       toast('Етап змінено: ' + st.name + ' · адаптацію скасовано', 'ok');

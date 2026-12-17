@@ -124,7 +124,7 @@ describe('HRM phase 5: rename covers every HR_* login column', () => {
     assert.equal(onb.ok, true, JSON.stringify(onb));
     assert.equal(t.api.getInfoRecords('', 'olena').records[0].canEdit, true, 'KB owner keeps edit rights');
     assert.equal(t.api.getHrmCandidate(a.id, 'robert').ok, true, 'interviewer keeps access');
-    assert.equal(t.api.getHrmBootstrap('olena').me.isHr, true);
+    assert.equal(t.api.getHrmBootstrap('', 'olena').me.isHr, true);
   });
 });
 
@@ -359,7 +359,7 @@ describe('HRM phase 5: rights isolation matrix', () => {
   it('outsiders (other dept manager, other recruiter, plain employee) get nothing on any path', () => {
     const { t, vacancyId, req, A, B, off, kb } = world();
     for (const who of OUTSIDERS) {
-      const boot = t.api.getHrmBootstrap(who);
+      const boot = t.api.getHrmBootstrap('', who);
       assert.equal(boot.ok, true, who);
       assert.equal(boot.vacancies.length + boot.candidates.length + boot.applications.length + boot.onboarding.length, 0, who);
       assert.equal(boot.requests.filter(r => r.id === req.id).length, 0, who + ' request');
@@ -386,7 +386,7 @@ describe('HRM phase 5: rights isolation matrix', () => {
 
   it('interviewer sees only the candidate assigned to them, masked and read-only', () => {
     const { t, vacancyId, A, B, off } = world();
-    const boot = t.api.getHrmBootstrap('bob');
+    const boot = t.api.getHrmBootstrap('', 'bob');
     assert.deepEqual(j(boot.candidates.map(c => c.id)), [A.id]);
     assert.equal(boot.candidates[0].phone, undefined);
     assert.equal(boot.applications[0].salaryExpectation, undefined);
@@ -400,7 +400,7 @@ describe('HRM phase 5: rights isolation matrix', () => {
 
   it('dept manager: masked candidates, no phone search; recruiter and HR: full', () => {
     const { t, A, B } = world();
-    const m = t.api.getHrmBootstrap('mgr');
+    const m = t.api.getHrmBootstrap('', 'mgr');
     assert.equal(m.candidates.length, 2);
     assert.ok(m.candidates.every(c => c.phone === undefined && c.email === undefined));
     assert.ok(m.applications.every(a => a.accessLevel === 'mgr'));
@@ -465,7 +465,7 @@ describe('HRM phase 5: rights isolation matrix', () => {
     const t = sandbox();
     const { vacancyId, req } = openVacancy(t, { interviewers: ['bob'] });
     t.api.updateHrVacancy(vacancyId, { salaryRange: '45 000 грн', duties: 'Звірки', requirements: '1С 8' }, 'hr');
-    const bobBoot = t.api.getHrmBootstrap('bob');
+    const bobBoot = t.api.getHrmBootstrap('', 'bob');
     assert.equal(bobBoot.requests.some(r => r.id === req.id), false, 'interviewer does not get internal request row');
     const bobVac = t.api.getHrmVacancy(vacancyId, 'bob').vacancy;
     assert.equal(bobVac.salaryRange, undefined, 'salaryRange masked for non-manager interviewer');

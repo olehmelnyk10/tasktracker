@@ -39,6 +39,7 @@ test.describe('HRM funnel feedback under latency', () => {
     await hrm.addCandidate({ fullName: 'Ірина Третя', phone: '+380501110002' });
 
     app.setLatency(1500);
+    const logStart = app.apiLog.length;
 
     // 1. Drag: the card lands in the new column at once and says it is saving, then saved.
     await hrm.funnelCard('Оксана Кухарчук').dragTo(hrm.column('contact'));
@@ -51,6 +52,13 @@ test.describe('HRM funnel feedback under latency', () => {
     await expect(moved.locator('.hrm-save-ind')).toHaveText('✓ Збережено');
     await expect(moved).not.toHaveClass(/is-saved/, { timeout: 4000 });
     await expect(moved).toHaveAttribute('aria-busy', 'false');
+    // The move reply carries the updated row, so no bootstrap reload follows.
+    const after = app.apiLog.slice(logStart).map((c) => c.fn).filter((fn) => fn !== 'checkCandidateDuplicate');
+    expect(after).toEqual(['moveCandidateStage']);
+    // Facilities came once with a version; later bootstraps send it back instead of downloading the list.
+    const boots = app.apiLog.filter((c) => c.fn === 'getHrmBootstrap');
+    expect(boots.length).toBeGreaterThan(1);
+    expect(boots[boots.length - 1].p.facVer).toBeTruthy();
 
     // 2. A required stage cannot be skipped: not offered in the select, column dimmed while dragging.
     const opts = await hrm.funnelCard('Ірина Третя').locator('select.hrm-card-sel option').allInnerTexts();

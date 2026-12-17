@@ -477,6 +477,8 @@ function createSandbox(opts) {
       getScriptCache: () => ({
         get: k => cacheGet(k),
         put: (k, v, expirationInSeconds) => { cachePut(k, v, expirationInSeconds); },
+        getAll: ks => { const o = {}; (ks || []).forEach(k => { const v = cacheGet(k); if (v != null) o[k] = v; }); return o; },
+        putAll: (vals, expirationInSeconds) => { Object.keys(vals || {}).forEach(k => cachePut(k, vals[k], expirationInSeconds)); },
         remove: k => { delete cacheMap[k]; }
       })
     },

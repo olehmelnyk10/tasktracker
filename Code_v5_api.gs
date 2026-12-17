@@ -90,7 +90,7 @@ function _route(fn, p) {
     case "saveEmployee":       return _ok(saveEmployee(p.data, p.caller));
     case "deleteEmployee":     return _ok(deleteEmployee(p.id, p.reassignMode||"clear", p.reassignToId||"", p.newManager||null, p.caller));
     case "uploadEmployeePhoto":return _ok(uploadEmployeePhoto(p.fileName, p.base64, p.mimeType, p.caller));
-    case "getHrmBootstrap":         return _ok(getHrmBootstrap(p.caller));
+    case "getHrmBootstrap":         return _ok(getHrmBootstrap(p.facVer, p.caller));
     case "getHrmRequest":           return _ok(getHrmRequest(p.id, p.caller));
     case "getHrmVacancy":           return _ok(getHrmVacancy(p.id, p.caller));
     case "getHrmCandidate":         return _ok(getHrmCandidate(p.id, p.caller));
@@ -4814,23 +4814,20 @@ function _hrmUrl(v, label) {
 }
 
 // ── Користувачі ──
+// Built from the shared Users map so the sheet is read only once per execution.
 function _hrmUsers() {
   const out = [];
-  const s = sh("Users");
-  if (!s) return out;
-  const rows = s.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (_isSkipUserRow(rows[i])) continue;
-    if (!_isUserActive(rows[i][8])) continue;
+  _getUsersMap().forEach(u => {
+    if (!u.active) return;
     out.push({
-      login: String(rows[i][0]).toLowerCase().trim(),
-      name: String(rows[i][1] || ""),
-      dept: String(rows[i][2] || ""),
-      role: String(rows[i][3] || ""),
-      hrAccess: rows[i][3] === "Адмін" || _isHrFlag(rows[i][9]),
-      recruiterAccess: _isHrFlag(rows[i][10])
+      login: u.login,
+      name: u.name,
+      dept: u.dept,
+      role: u.role,
+      hrAccess: u.role === "Адмін" || u.hrAccess,
+      recruiterAccess: u.recruiterAccess
     });
-  }
+  });
   return out;
 }
 
@@ -5108,24 +5105,45 @@ function _hrmConstants() {
   };
 }
 
-const HRM_FACILITIES_CACHE_KEY = "HRM_FACILITIES_V1";
+const HRM_FACILITIES_CACHE_KEY = "HRM_FACILITIES_V2";
+// One CacheService value is capped at 100KB (bytes; Cyrillic is 2 bytes a char), so the list is split.
+const HRM_FACILITIES_CHUNK = 40000;
+const HRM_FACILITIES_TTL = 1800;
 
-function _hrmFacilitiesList(ctx) {
+function _hrmHash(str) {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + "-" + str.length.toString(36);
+}
+
+// Returns { json, ver }: the client keeps its own copy and sends ver back to skip the list.
+function _hrmFacilitiesCached(ctx) {
+  let cache = null;
   try {
-    const cache = CacheService.getScriptCache();
-    const cached = cache && cache.get(HRM_FACILITIES_CACHE_KEY);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed)) return parsed;
+    cache = CacheService.getScriptCache();
+    const meta = cache.get(HRM_FACILITIES_CACHE_KEY);
+    if (meta) {
+      const m = JSON.parse(meta);
+      const keys = [];
+      for (let i = 0; i < m.n; i++) keys.push(HRM_FACILITIES_CACHE_KEY + "_" + i);
+      const parts = keys.length ? cache.getAll(keys) : {};
+      if (keys.every(k => typeof parts[k] === "string")) return { json: keys.map(k => parts[k]).join(""), ver: m.ver };
     }
   } catch(_) {}
   const list = ctx.t("HR_Facilities").rows.filter(f => f.active !== false)
     .map(f => ({ id: f.id, name: f.name, region: f.region, city: f.city, address: f.address, aliases: f.aliases }));
+  const json = JSON.stringify(list);
+  const ver = _hrmHash(json);
   try {
-    const json = JSON.stringify(list);
-    if (json.length < 95000) CacheService.getScriptCache().put(HRM_FACILITIES_CACHE_KEY, json, 600);
+    if (cache) {
+      const put = {};
+      let n = 0;
+      for (let i = 0; i < json.length; i += HRM_FACILITIES_CHUNK) put[HRM_FACILITIES_CACHE_KEY + "_" + (n++)] = json.slice(i, i + HRM_FACILITIES_CHUNK);
+      put[HRM_FACILITIES_CACHE_KEY] = JSON.stringify({ n, ver });
+      cache.putAll(put, HRM_FACILITIES_TTL);
+    }
   } catch(_) {}
-  return list;
+  return { json, ver };
 }
 
 function _hrmTemplatesList(ctx) {
@@ -5135,10 +5153,12 @@ function _hrmTemplatesList(ctx) {
 }
 
 // ── Bootstrap ──
-function getHrmBootstrap(callerLogin) {
+// facilitiesVer: the version the client already holds; a match returns facilities: null.
+function getHrmBootstrap(facilitiesVer, callerLogin) {
   return _hrmRead(callerLogin, ctx => {
     const sc = _hrmScope(ctx);
     const T = n => ctx.t(n).rows;
+    const fac = _hrmFacilitiesCached(ctx);
     return {
       ok: true,
       me: { login: ctx.me, name: ctx.u.name, dept: ctx.u.dept, role: ctx.u.role,
@@ -5151,7 +5171,8 @@ function getHrmBootstrap(callerLogin) {
       onboarding: T("HR_Onboarding").filter(o => sc.onb[o.id]).map(o => _hrmOnbView(o, sc.onb[o.id])),
       onboardingTasks: T("HR_OnboardingTasks").filter(tk => sc.task[tk.id]).map(_hrmPublic),
       checklistTemplates: _hrmTemplatesList(ctx),
-      facilities: _hrmFacilitiesList(ctx),
+      facilities: facilitiesVer && String(facilitiesVer) === fac.ver ? null : JSON.parse(fac.json),
+      facilitiesVer: fac.ver,
       users: ctx.users().map(x => ({ login: x.login, name: x.name, dept: x.dept, role: x.role,
         hrAccess: x.hrAccess, recruiterAccess: x.recruiterAccess }))
     };
@@ -5749,7 +5770,9 @@ function moveCandidateStage(appId, toStage, extraData, callerLogin) {
         onboardingCancelled = true;
       }
     }
-    return { ok: true, id: a.id, stage: a.stage, prevStage: a.prevStage, onboardingId, onboardingCancelled };
+    // The updated row lets the client patch its state without reloading the bootstrap.
+    return { ok: true, id: a.id, stage: a.stage, prevStage: a.prevStage, onboardingId, onboardingCancelled,
+      application: _hrmMaskApp(a, "full") };
   });
 }
 
@@ -6240,7 +6263,7 @@ function toggleOnboardingTask(taskId, done, callerLogin) {
     if (done === true || done === "true") _hrmWrite(K, tk, { status: "Готово", completedAt: now, completedBy: ctx.me, updatedAt: now });
     else _hrmWrite(K, tk, { status: "Заплановано", completedAt: "", completedBy: "", updatedAt: now });
     if (prev !== tk.status) _hrmAudit(ctx.me, "onboardingTask", tk.id, "status", "status", prev, tk.status, "");
-    return { ok: true, id: tk.id, status: tk.status };
+    return { ok: true, id: tk.id, status: tk.status, task: _hrmPublic(tk) };
   });
 }
 

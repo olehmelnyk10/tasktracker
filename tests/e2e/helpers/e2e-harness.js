@@ -190,6 +190,8 @@ async function attachHarness(page, seed = {}) {
     });
   });
 
+  // Every API call in order, for tests that check how often the client talks to the server.
+  const apiLog = [];
   await page.route('https://script.google.com/**', async (route) => {
     const req = route.request();
     let fn = '';
@@ -208,6 +210,7 @@ async function attachHarness(page, seed = {}) {
         p = rawP ? JSON.parse(rawP) : {};
       }
 
+      apiLog.push({ fn, p });
       if (nextFailures.has(fn)) {
         const errMsg = nextFailures.get(fn);
         nextFailures.delete(fn);
@@ -252,6 +255,7 @@ async function attachHarness(page, seed = {}) {
     failNext(fn, errMessage = 'Simulated API error') {
       nextFailures.set(fn, errMessage);
     },
+    apiLog,
     // Direct access to the backend sandbox (sheet rows, mail calls) for assertions.
     sandbox,
   };

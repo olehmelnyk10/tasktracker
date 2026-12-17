@@ -623,13 +623,18 @@ function _hrmHasOnboarding(login) {
     const oh = HRM_SHEETS.HR_Onboarding, th = HRM_SHEETS.HR_OnboardingTasks;
     const oSt = oh.indexOf("status"), oId = oh.indexOf("id");
     const oWho = ["managerLogin", "mentorLogin", "employeeLogin"].map(h => oh.indexOf(h));
+    const oEmp = oh.indexOf("employeeLogin");
     const oVals = os.getDataRange().getValues();
     const active = {};
     for (let i = 1; i < oVals.length; i++) {
-      const r = oVals[i];
-      if (!r[oId] || HRM_ACTIVE_ONB.indexOf(String(r[oSt])) === -1) continue;
-      active[String(r[oId])] = true;
-      if (oWho.some(j => String(r[j] || "").toLowerCase().trim() === me)) return true;
+      const r = oVals[i], st = String(r[oSt]);
+      if (!r[oId] || st === "Скасовано") continue;
+      if (HRM_ACTIVE_ONB.indexOf(st) !== -1) {
+        active[String(r[oId])] = true;
+        if (oWho.some(j => String(r[j] || "").toLowerCase().trim() === me)) return true;
+      } else if (st === "Завершено" && String(r[oEmp] || "").toLowerCase().trim() === me) {
+        return true;
+      }
     }
     const tOnb = th.indexOf("onboardingId"), tWho = th.indexOf("assigneeLogin"), tSt = th.indexOf("status");
     const tVals = ts.getDataRange().getValues();
@@ -4945,9 +4950,10 @@ function _hrmScope(ctx) {
     const author = _hrmLogin(r.authorLogin) === me;
     if (r.status === "Чернетка") { if (author) req[r.id] = true; return; }
     if (ctx.isHr || ctx.isDir || author) { req[r.id] = true; return; }
-    if (ctx.isRec && _hrmLogin(r.recruiterLogin) === me) { req[r.id] = true; return; }
+    const linkedVac = r.vacancyId ? vacById[r.vacancyId] : null;
+    const activeRec = linkedVac ? _hrmLogin(linkedVac.recruiterLogin) : _hrmLogin(r.recruiterLogin);
+    if (ctx.isRec && activeRec === me) { req[r.id] = true; return; }
     if (ctx.isMgr && (r.dept === u.dept || _hrmLogin(r.customerLogin) === me)) { req[r.id] = true; return; }
-    if (r.vacancyId && vac[r.vacancyId]) req[r.id] = true;
   });
 
   // Candidates are visible below "full" only to those they were handed over to for evaluation:
@@ -4987,7 +4993,8 @@ function _hrmScope(ctx) {
   onbs.forEach(o => {
     const v = vacById[o.vacancyId];
     if (ctx.isHr || (ctx.isRec && v && _hrmLogin(v.recruiterLogin) === me)) onb[o.id] = "full";
-    else if (ctx.isDir || _hrmLogin(o.managerLogin) === me || _hrmLogin(o.mentorLogin) === me) onb[o.id] = "mgr";
+    else if (ctx.isDir || _hrmLogin(o.managerLogin) === me) onb[o.id] = "mgr";
+    else if (_hrmLogin(o.mentorLogin) === me) onb[o.id] = "mentor";
     else if (_hrmLogin(o.employeeLogin) === me) onb[o.id] = "self";
   });
 
@@ -4995,7 +5002,9 @@ function _hrmScope(ctx) {
   tasks.forEach(tk => {
     const lv = onb[tk.onboardingId];
     if (lv === "full" || lv === "mgr") task[tk.id] = true;
-    else if (lv === "self") {
+    else if (lv === "mentor") {
+      if (_hrmLogin(tk.assigneeLogin) === me || tk.assigneeRole === "Наставник") task[tk.id] = true;
+    } else if (lv === "self") {
       if (_hrmLogin(tk.assigneeLogin) === me || tk.assigneeRole === "Новачок") task[tk.id] = true;
     } else if (_hrmLogin(tk.assigneeLogin) === me) {
       task[tk.id] = true;
@@ -5035,15 +5044,27 @@ function _hrmOnbView(o, level) {
       status: out.status, plannedStartDate: out.plannedStartDate, actualStartDate: out.actualStartDate, accessLevel: level };
   }
   if (level !== "full") delete out.cancelReason;
-  if (level === "self") delete out.result;
+  if (level === "self" || level === "mentor") delete out.result;
   return out;
 }
 
-function _hrmVacView(v, level, candAccess) {
+function _hrmVacView(v, level, candAccess, ctx, sc) {
   const out = _hrmPublic(v);
   out.stages = _hrmVacStages(v);
   out.accessLevel = level;
   out.candidatesAccess = level === "full" ? "all" : (candAccess || "none");
+  const r = sc && sc.reqById && v.requestId ? sc.reqById[v.requestId] : null;
+  if (r) {
+    ["reason", "duties", "requirements", "conditions"].forEach(k => {
+      if (out[k] === undefined && r[k]) out[k] = String(r[k]);
+    });
+  }
+  const canSalary = level === "full" || !ctx || ctx.isDir || ctx.isMgr ||
+    _hrmLogin(v.customerLogin) === ctx.me || (r && _hrmLogin(r.authorLogin) === ctx.me);
+  if (!canSalary) {
+    delete out.salaryRange;
+    out.salaryMasked = true;
+  }
   return out;
 }
 
@@ -5124,7 +5145,7 @@ function getHrmBootstrap(callerLogin) {
         isHr: ctx.isHr, isRecruiter: ctx.isRec, isManager: ctx.isMgr },
       constants: _hrmConstants(),
       requests: T("HR_Requests").filter(r => sc.req[r.id]).map(_hrmPublic),
-      vacancies: T("HR_Vacancies").filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id])),
+      vacancies: T("HR_Vacancies").filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
       applications: T("HR_CandidateVacancies").filter(a => sc.app[a.id]).map(a => _hrmMaskApp(a, sc.app[a.id])),
       candidates: T("HR_Candidates").filter(c => sc.cand[c.id]).map(c => _hrmMaskCandidate(c, sc.cand[c.id])),
       onboarding: T("HR_Onboarding").filter(o => sc.onb[o.id]).map(o => _hrmOnbView(o, sc.onb[o.id])),
@@ -5162,7 +5183,7 @@ function getHrmVacancy(id, callerLogin) {
       .map(h => _hrmPublic(h));
     return {
       ok: true,
-      vacancy: _hrmVacView(v, lv, sc.vacCand[v.id]),
+      vacancy: _hrmVacView(v, lv, sc.vacCand[v.id], ctx, sc),
       request: sc.req[v.requestId] && sc.reqById[v.requestId] ? _hrmPublic(sc.reqById[v.requestId]) : null,
       applications: apps.map(a => _hrmMaskApp(a, sc.app[a.id])),
       candidates: ctx.t("HR_Candidates").rows.filter(c => candIds.has(c.id) && sc.cand[c.id])
@@ -5188,7 +5209,7 @@ function getHrmCandidate(id, callerLogin) {
       candidate: _hrmMaskCandidate(c, sc.cand[c.id]),
       applications: apps.map(a => _hrmMaskApp(a, sc.app[a.id])),
       vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] && apps.some(a => a.vacancyId === v.id))
-        .map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id])),
+        .map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
       history,
       // Notes are private: a non-full caller gets an empty list, not a masked one.
       notes: _hrmCandidateNotes(ctx, sc, c).map(_hrmPublic)
@@ -5222,7 +5243,7 @@ function searchHrm(query, callerLogin) {
       requests: ctx.t("HR_Requests").rows.filter(r => sc.req[r.id] &&
         _hrmMatches(q, [r.number, r.position, r.dept, r.facilityName, r.city])).map(_hrmPublic),
       vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] &&
-        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id])),
+        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
       candidates: ctx.t("HR_Candidates").rows.filter(c => {
         const lv = sc.cand[c.id];
         if (!lv) return false;
@@ -5487,6 +5508,7 @@ function updateHrVacancy(id, data, callerLogin) {
           if (d[k] !== undefined && String(d[k] || "").trim() !== String(rRow[k] || "")) rPatch[k] = String(d[k] || "").trim();
         });
         if (patch.city !== undefined && patch.city !== String(rRow.city || "")) rPatch.city = patch.city;
+        if (patch.recruiterLogin !== undefined && patch.recruiterLogin !== _hrmLogin(rRow.recruiterLogin)) rPatch.recruiterLogin = patch.recruiterLogin;
         if (Object.keys(rPatch).length) {
           rPatch.updatedAt = now;
           _hrmWrite(R, rRow, rPatch);
@@ -6206,8 +6228,10 @@ function toggleOnboardingTask(taskId, done, callerLogin) {
     if (!tk || !sc.task[tk.id]) return { ok: false, err: HRM_NOT_FOUND };
     const onb = ctx.t("HR_Onboarding").rows.find(o => o.id === tk.onboardingId);
     const lv = sc.onb[tk.onboardingId];
-    const canToggle = lv === "full" || (onb && (_hrmLogin(onb.managerLogin) === ctx.me || _hrmLogin(onb.mentorLogin) === ctx.me)) ||
-      _hrmLogin(tk.assigneeLogin) === ctx.me;
+    const canToggle = lv === "full" || (onb && _hrmLogin(onb.managerLogin) === ctx.me) ||
+      _hrmLogin(tk.assigneeLogin) === ctx.me ||
+      (lv === "mentor" && !tk.assigneeLogin && tk.assigneeRole === "Наставник") ||
+      (lv === "self" && !tk.assigneeLogin && tk.assigneeRole === "Новачок");
     if (!canToggle) return { ok: false, err: "Недостатньо прав" };
     if (!onb || HRM_ACTIVE_ONB.indexOf(onb.status) === -1) return { ok: false, err: "Онбординг уже закрито" };
     if (tk.status === "Скасовано") return { ok: false, err: "Задачу скасовано" };
@@ -6332,7 +6356,7 @@ function getHrDashboard(filters, callerLogin) {
     };
 
     const vacs = ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] && vacOk(v));
-    const onbs = ctx.t("HR_Onboarding").rows.filter(o => sc.onb[o.id] && sc.onb[o.id] !== "tasks" && onbOk(o));
+    const onbs = ctx.t("HR_Onboarding").rows.filter(o => sc.onb[o.id] && ["full", "mgr"].indexOf(sc.onb[o.id]) !== -1 && onbOk(o));
     const onbById = {};
     onbs.forEach(o => { onbById[o.id] = o; });
     const vacItem = v => ({ id: v.id, requestId: sc.req[v.requestId] ? v.requestId : "", requestNumber: v.requestNumber, title: v.title, dept: v.dept, city: v.city,

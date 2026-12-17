@@ -529,6 +529,19 @@ button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132
 .emp-del-opts{display:flex;flex-direction:column;gap:6px;}
 .emp-del-opt{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--tx);cursor:pointer;line-height:1.4;}
 .emp-del-opt input[type=radio]{margin-top:2px;flex-shrink:0;accent-color:var(--ac);}
+.emp-mgr-cb{position:relative;}
+.emp-mgr-act{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:4px;}
+.emp-mgr-bdg{display:inline-flex;align-items:center;line-height:1;padding:4px 7px 2px;font-size:9px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;border-radius:999px;pointer-events:none;white-space:nowrap;}
+.emp-mgr-bdg.lnk{background:rgba(247,132,17,.14);color:var(--ac);border:1px solid rgba(247,132,17,.28);}
+.emp-mgr-bdg.man{background:var(--sf2);color:var(--tx2);border:1px solid var(--bd);}
+.emp-mgr-ic{width:24px;height:24px;border-radius:6px;border:none;background:transparent;color:var(--tx3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;line-height:1;padding:0;transition:background .12s,color .12s;}
+.emp-mgr-ic:hover{background:var(--sf2);color:var(--tx);}
+.emp-mgr-drop{max-height:208px;z-index:160;}
+.emp-mgr-opt{display:flex;align-items:center;gap:9px;padding:7px 11px;cursor:pointer;transition:background .1s;user-select:none;}
+.emp-mgr-opt:hover,.emp-mgr-opt.act{background:var(--sf2);}
+.emp-mgr-opt.sel{background:rgba(247,132,17,.10);}
+.emp-mgr-meta{font-size:10px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.emp-mgr-free{border-top:1px solid var(--bd);font-size:11px;color:var(--tx2);}
 #tab-employees .fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 #tab-employees .fbar .task-search{flex:1 1 250px;min-width:220px;}
 #empSr{width:100%;max-width:100%;}
@@ -1564,31 +1577,35 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div><label class="lbl" for="efSched">Графік роботи</label><input id="efSched" type="text" class="inp" placeholder="Пн–Пт, 09:00–18:00"></div>
       <div style="grid-column:span 2;">
         <label class="lbl" for="efMgrText">Функціональний керівник</label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-          <input id="efMgrText" type="text" class="inp" list="efMgrList" placeholder="Введіть ПІБ вручну або шукайте…" autocomplete="off" oninput="_syncEmpMgrFromText()">
-          <select id="efMgr" class="inp" aria-label="Обрати керівника зі списку" onchange="_syncEmpMgrFromSelect()"><option value="">Не вказано</option></select>
+        <div id="efMgrWrap" class="emp-mgr-cb">
+          <input id="efMgrText" type="text" class="inp" style="padding-right:36px;" placeholder="Введіть ПІБ, посаду чи відділ або впишіть вручну…" autocomplete="off"
+            onfocus="openEmpMgrDrop(false)" oninput="_onEmpMgrInput()" onkeydown="_onEmpMgrKey(event)" onblur="closeEmpMgrDrop()">
+          <div class="emp-mgr-act">
+            <span id="efMgrBadge" class="emp-mgr-bdg" style="display:none;"></span>
+            <button type="button" id="efMgrClear" class="emp-mgr-ic" style="display:none;" title="Очистити" aria-label="Очистити керівника" onmousedown="event.preventDefault()" onclick="clearEmpMgr()">×</button>
+            <button type="button" id="efMgrToggle" class="emp-mgr-ic" title="Показати список" aria-label="Показати список керівників" onmousedown="event.preventDefault()" onclick="toggleEmpMgrDrop()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>
+          </div>
+          <select id="efMgr" aria-label="Обрати керівника зі списку" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0,0,0,0);" onchange="_syncEmpMgrFromSelect()"><option value="">Не вказано</option></select>
+          <div id="efMgrDrop" class="exdrop emp-mgr-drop" style="display:none;">
+            <div id="efMgrListItems" class="exlist"></div>
+          </div>
         </div>
-        <datalist id="efMgrList"></datalist>
       </div>
       <div style="grid-column:span 2;"><label class="lbl" for="efTopics">З яких питань звертатися</label><textarea id="efTopics" rows="3" class="inp" style="resize:vertical;" placeholder="Заявки на закупівлю, погодження замовлень..."></textarea></div>
       <div style="min-width:0;">
         <label class="lbl" for="efBirth">Дата народження</label>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <input id="efBirth" type="text" class="inp" style="flex:1;min-width:0;" placeholder="ДД.ММ.РРРР" maxlength="10" inputmode="numeric" oninput="_syncEmpDatePick('efBirth','efBirthPick')">
-          <div style="position:relative;flex-shrink:0;width:36px;height:34px;">
-            <button type="button" class="btn bgh bsm" tabindex="-1" style="width:100%;height:100%;padding:0;justify-content:center;" title="Обрати в календарі" aria-label="Обрати дату народження в календарі">📅</button>
-            <input id="efBirthPick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;z-index:2;" onchange="_syncEmpDateText('efBirthPick','efBirth')">
-          </div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <input id="efBirth" type="text" class="inp" style="flex:1;min-width:0;" placeholder="ДД.ММ.РРРР" maxlength="12" inputmode="numeric" oninput="_syncEmpDatePick('efBirth','efBirthPick')">
+          <input id="efBirthPick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="_syncEmpDateText('efBirthPick','efBirth')">
+          <button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;" title="Обрати дату в календарі" aria-label="Обрати дату народження в календарі" onclick="_openEmpDatePick('efBirth','efBirthPick')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button>
         </div>
       </div>
       <div style="min-width:0;">
         <label class="lbl" for="efStart">Дата початку роботи</label>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <input id="efStart" type="text" class="inp" style="flex:1;min-width:0;" placeholder="ДД.ММ.РРРР" maxlength="10" inputmode="numeric" oninput="_syncEmpDatePick('efStart','efStartPick')">
-          <div style="position:relative;flex-shrink:0;width:36px;height:34px;">
-            <button type="button" class="btn bgh bsm" tabindex="-1" style="width:100%;height:100%;padding:0;justify-content:center;" title="Обрати в календарі" aria-label="Обрати дату початку роботи в календарі">📅</button>
-            <input id="efStartPick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;z-index:2;" onchange="_syncEmpDateText('efStartPick','efStart')">
-          </div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <input id="efStart" type="text" class="inp" style="flex:1;min-width:0;" placeholder="ДД.ММ.РРРР" maxlength="12" inputmode="numeric" oninput="_syncEmpDatePick('efStart','efStartPick')">
+          <input id="efStartPick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="_syncEmpDateText('efStartPick','efStart')">
+          <button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;" title="Обрати дату в календарі" aria-label="Обрати дату початку роботи в календарі" onclick="_openEmpDatePick('efStart','efStartPick')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button>
         </div>
       </div>
       <input type="hidden" id="efId">
@@ -1749,7 +1766,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
     <div class="mhdr"><div class="mttl" id="hrSdTitle">Офер прийнято</div><button class="mcl" type="button" aria-label="Закрити" onclick="closeM('mHrStageDate')">×</button></div>
     <div class="ps" id="hrSdText" style="margin-bottom:10px;"></div>
     <div class="hrm-form">
-      <div><label class="lbl" for="hrSdDate">Планова дата виходу <span style="color:var(--rd);">*</span></label><div class="hrm-dt" style="display:flex;gap:5px;align-items:center;"><input id="hrSdDate" type="text" class="inp" inputmode="numeric" placeholder="ДД.ММ.РРРР" maxlength="10" oninput="hrmSyncDatePick('hrSdDate')"><input id="hrSdDate_pick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="hrmOnDatePick('hrSdDate')"><button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;" title="Обрати дату в календарі" aria-label="Календар" onclick="hrmOpenDatePick('hrSdDate')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button></div></div>
+      <div><label class="lbl" for="hrSdDate">Планова дата виходу <span style="color:var(--rd);">*</span></label><div class="hrm-dt" style="display:flex;gap:5px;align-items:center;"><input id="hrSdDate" type="text" class="inp" inputmode="numeric" placeholder="ДД.ММ.РРРР" maxlength="12" oninput="hrmSyncDatePick('hrSdDate')"><input id="hrSdDate_pick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="hrmOnDatePick('hrSdDate')"><button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;" title="Обрати дату в календарі" aria-label="Календар" onclick="hrmOpenDatePick('hrSdDate')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button></div></div>
       <div><label class="lbl" for="hrSdMentor">Наставник</label><select id="hrSdMentor" class="inp"></select></div>
       <div style="grid-column:span 2;"><label class="lbl" for="hrSdTpl">Шаблон чек-листа адаптації</label><select id="hrSdTpl" class="inp"></select></div>
       <div style="grid-column:span 2;"><label class="lbl" for="hrSdComment">Коментар</label><textarea id="hrSdComment" class="inp" rows="2" style="resize:vertical;"></textarea></div>
@@ -1765,7 +1782,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
   <div class="mdl su" style="max-width:460px;">
     <div class="mhdr"><div class="mttl" id="hrStTitle">Підтвердити вихід на роботу</div><button class="mcl" type="button" aria-label="Закрити" onclick="closeM('mHrStart')">×</button></div>
     <div class="ps" id="hrStText" style="margin-bottom:10px;"></div>
-    <label class="lbl" for="hrStDate">Фактична дата виходу <span style="color:var(--rd);">*</span></label><div class="hrm-dt" style="display:flex;gap:5px;align-items:center;"><input id="hrStDate" type="text" class="inp" inputmode="numeric" placeholder="ДД.ММ.РРРР" maxlength="10" oninput="hrmSyncDatePick('hrStDate')"><input id="hrStDate_pick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="hrmOnDatePick('hrStDate')"><button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;" title="Обрати дату в календарі" aria-label="Календар" onclick="hrmOpenDatePick('hrStDate')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button></div>
+    <label class="lbl" for="hrStDate">Фактична дата виходу <span style="color:var(--rd);">*</span></label><div class="hrm-dt" style="display:flex;gap:5px;align-items:center;"><input id="hrStDate" type="text" class="inp" inputmode="numeric" placeholder="ДД.ММ.РРРР" maxlength="12" oninput="hrmSyncDatePick('hrStDate')"><input id="hrStDate_pick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="hrmOnDatePick('hrStDate')"><button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;" title="Обрати дату в календарі" aria-label="Календар" onclick="hrmOpenDatePick('hrStDate')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button></div>
     <div id="hrStEmpWrap" style="display:none;margin-top:10px;"><label class="hrm-opt" style="font-size:11px;"><input type="checkbox" id="hrStEmp"> Створити картку в «Співробітниках»</label></div>
     <div style="display:flex;gap:7px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">
       <button type="button" class="btn bgh" onclick="closeM('mHrStart')">Скасувати</button>
@@ -2731,6 +2748,10 @@ window.addEventListener('DOMContentLoaded', function() {
     if (e.key !== 'Escape') return;
     var mdel = document.getElementById('mEmpDelete');
     if (mdel && mdel.style.display !== 'none') { e.preventDefault(); closeEmpDelete(); return; }
+    var mdrop = document.getElementById('efMgrDrop');
+    if (mdrop && mdrop.style.display !== 'none') { e.preventDefault(); closeEmpMgrDrop(); return; }
+    var fdrop = document.getElementById('hrRfFacDrop');
+    if (fdrop && fdrop.style.display !== 'none') { e.preventDefault(); hrmCloseFacDrop(); return; }
     var mform = document.getElementById('mEmpForm');
     if (mform && mform.style.display !== 'none') { e.preventDefault(); closeEmpForm(); return; }
     var mv = document.getElementById('mEmpView');
@@ -2880,6 +2901,12 @@ function activateApp() {
   _notifPrefsDirty=false;
   renderNotifPrefs(me.notifPrefs);
   if (typeof hrmSyncNav === 'function') hrmSyncNav();
+
+  // Скидаємо всі ролеві елементи перед застосуванням поточної ролі (щоб після виходу з Адміна нічого не лишалося)
+  ['pc-mine','pc-all','pc-archive','pc-stats','pc-admin','addInfoBtn','addAnnBtn','wt-team','planCard'].forEach(function(id){
+    var el = document.getElementById(id); if (el) el.style.display = 'none';
+  });
+  var exf = document.getElementById('exFilt'); if (exf) exf.style.display = 'none';
 
   // ── Адмін: все ──
   var defaultTab = 'exec';
@@ -6759,6 +6786,73 @@ function _isValidEmpEmail(email) {
   return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(String(email || '').trim());
 }
 
+// Автоформатування вводу дати ДД.ММ.РРРР (і опційно ГГ:ХХ) на льоту під час набору цифр.
+function _formatUaDateLive(raw, withTime) {
+  var s = String(raw === null || raw === undefined ? '' : raw);
+  if (!s) return '';
+  var trimmed = s.trim();
+  if (!/^[\d.\-\/\s:T]*$/.test(s)) return s;
+  var isoFull = withTime
+    ? trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}):(\d{2}))?$/)
+    : trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoFull) {
+    var base = isoFull[3] + '.' + isoFull[2] + '.' + isoFull[1];
+    return (withTime && isoFull[4] !== undefined)
+      ? base + ' ' + String(isoFull[4]).padStart(2, '0') + ':' + isoFull[5]
+      : base;
+  }
+  if (/^\d{4}-[\d\-T\s:]*$/.test(trimmed)) return trimmed;
+
+  var dateAndTime = withTime ? s.split(/\s+/) : [s];
+  var dp = dateAndTime[0].split(/[.\-\/]/);
+  if (dp.length === 3 && dp[0].length <= 2 && dp[1].length <= 2 && dp[2].length === 4 && /^\d*$/.test(dp[0]) && /^\d*$/.test(dp[1]) && /^\d{4}$/.test(dp[2])) {
+    var segOut = dp[0] + '.' + dp[1] + '.' + dp[2];
+    if (withTime && dateAndTime.length > 1) {
+      var td = dateAndTime.slice(1).join('').replace(/\D/g, '').slice(0, 4);
+      var tColon = td.length === 2 && /:$/.test(s);
+      if (!td) segOut += /\s$/.test(s) ? ' ' : '';
+      else if (td.length <= 2) segOut += ' ' + td + (tColon ? ':' : '');
+      else segOut += ' ' + td.slice(0, 2) + ':' + td.slice(2, 4);
+    }
+    return segOut;
+  }
+
+  s = s.replace(/^(\d)[.\-\/]$/, '0$1.').replace(/^(\d{2})[.\-\/](\d)[.\-\/]$/, '$1.0$2.');
+  if (withTime) s = s.replace(/^(\d{2}[.\-\/]\d{2}[.\-\/]\d{4})\s+(\d):$/, '$1 0$2:');
+
+  var rawDigits = s.replace(/\D/g, '');
+  var trailDot = (rawDigits.length === 2 || rawDigits.length === 4) && /[.\-\/]$/.test(s);
+  var trailSpace = withTime && rawDigits.length === 8 && /\s$/.test(s);
+  var trailColon = withTime && rawDigits.length === 10 && /:$/.test(s);
+
+  var d = rawDigits.slice(0, withTime ? 12 : 8);
+  if (!d) return '';
+  if (d.length <= 2) return d + (trailDot && d.length === 2 ? '.' : '');
+  if (d.length <= 4) return d.slice(0, 2) + '.' + d.slice(2) + (trailDot && d.length === 4 ? '.' : '');
+  if (d.length <= 8) return d.slice(0, 2) + '.' + d.slice(2, 4) + '.' + d.slice(4, 8) + (trailSpace && d.length === 8 ? ' ' : '');
+  if (d.length <= 10) return d.slice(0, 2) + '.' + d.slice(2, 4) + '.' + d.slice(4, 8) + ' ' + d.slice(8, 10) + (trailColon && d.length === 10 ? ':' : '');
+  return d.slice(0, 2) + '.' + d.slice(2, 4) + '.' + d.slice(4, 8) + ' ' + d.slice(8, 10) + ':' + d.slice(10, 12);
+}
+
+function _applyUaDateMask(inp, withTime) {
+  if (!inp) return;
+  var oldVal = String(inp.value || '');
+  var nextVal = _formatUaDateLive(oldVal, withTime);
+  if (nextVal === oldVal) return;
+  var sel = typeof inp.selectionStart === 'number' ? inp.selectionStart : oldVal.length;
+  var atEnd = sel >= oldVal.length;
+  var digitsBefore = oldVal.slice(0, sel).replace(/\D/g, '').length;
+  inp.value = nextVal;
+  if (!atEnd && typeof inp.setSelectionRange === 'function') {
+    var pos = 0, seen = 0;
+    while (pos < nextVal.length && seen < digitsBefore) {
+      if (/\d/.test(nextVal.charAt(pos))) seen++;
+      pos++;
+    }
+    try { inp.setSelectionRange(pos, pos); } catch (_) {}
+  }
+}
+
 // Чиста валідація форми створення/редагування картки.
 function _parseEmpDateInput(raw) {
   var s = String(raw === null || raw === undefined ? '' : raw).trim();
@@ -6766,8 +6860,10 @@ function _parseEmpDateInput(raw) {
   var y, m, d;
   var isoM = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   var uaM = /^(\d{1,2})[.\-\/](\d{1,2})[.\-\/](\d{4})$/.exec(s);
+  var digM = /^(\d{2})(\d{2})(\d{4})$/.exec(s);
   if (isoM) { y = Number(isoM[1]); m = Number(isoM[2]); d = Number(isoM[3]); }
   else if (uaM) { d = Number(uaM[1]); m = Number(uaM[2]); y = Number(uaM[3]); }
+  else if (digM) { d = Number(digM[1]); m = Number(digM[2]); y = Number(digM[3]); }
   else return null;
   if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
   var dt = new Date(Date.UTC(y, m - 1, d));
@@ -6784,9 +6880,21 @@ function _fmtEmpDateInput(raw) {
 
 function _syncEmpDatePick(textId, pickId) {
   var t = document.getElementById(textId), p = document.getElementById(pickId);
-  if (!t || !p) return;
+  if (!t) return;
+  _applyUaDateMask(t, false);
+  if (!p) return;
   var iso = _parseEmpDateInput(t.value);
   p.value = iso || '';
+}
+
+function _openEmpDatePick(textId, pickId) {
+  var t = document.getElementById(textId), p = document.getElementById(pickId);
+  if (t && t.disabled) return;
+  if (p) {
+    _syncEmpDatePick(textId, pickId);
+    if (typeof p.showPicker === 'function') { try { p.showPicker(); return; } catch (_) {} }
+    p.focus(); p.click();
+  }
 }
 
 function _syncEmpDateText(pickId, textId) {
@@ -6805,19 +6913,203 @@ function _matchEmpManagerByName(name, excludeEmpId) {
   return null;
 }
 
+var _empMgrActiveIdx = -1;
+var _empMgrShowAll = false;
+
+function _updateEmpMgrStatusUi() {
+  var txt = document.getElementById('efMgrText'), sel = document.getElementById('efMgr');
+  var bdg = document.getElementById('efMgrBadge'), clr = document.getElementById('efMgrClear');
+  var val = txt ? String(txt.value || '').trim() : '';
+  var linked = !!(sel && sel.value);
+  if (txt) txt.style.paddingRight = val ? '116px' : '36px';
+  if (clr) clr.style.display = val ? 'inline-flex' : 'none';
+  if (bdg) {
+    if (!val) {
+      bdg.style.display = 'none';
+    } else if (linked) {
+      bdg.className = 'emp-mgr-bdg lnk';
+      bdg.textContent = 'зі списку';
+      bdg.style.display = 'inline-flex';
+    } else {
+      bdg.className = 'emp-mgr-bdg man';
+      bdg.textContent = 'вручну';
+      bdg.style.display = 'inline-flex';
+    }
+  }
+}
+
 function _syncEmpMgrFromText() {
   var txt = document.getElementById('efMgrText'), sel = document.getElementById('efMgr');
   if (!txt || !sel) return;
   var match = _matchEmpManagerByName(txt.value, editEmpId);
   sel.value = match ? match.id : '';
+  _updateEmpMgrStatusUi();
 }
 
 function _syncEmpMgrFromSelect() {
   var txt = document.getElementById('efMgrText'), sel = document.getElementById('efMgr');
   if (!txt || !sel) return;
-  if (!sel.value) { txt.value = ''; return; }
-  var opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
-  txt.value = opt ? String(opt.textContent || '').trim() : '';
+  if (!sel.value) { txt.value = ''; }
+  else {
+    var opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+    txt.value = opt ? String(opt.textContent || '').trim() : '';
+  }
+  _updateEmpMgrStatusUi();
+  closeEmpMgrDrop();
+}
+
+function _renderEmpMgrDrop(showAll) {
+  var box = document.getElementById('efMgrListItems');
+  var txt = document.getElementById('efMgrText'), sel = document.getElementById('efMgr');
+  var deptEl = document.getElementById('efDept');
+  if (!box || !txt) return;
+  var rawVal = String(txt.value || '').trim();
+  var curId = sel ? String(sel.value || '') : '';
+  var cands = empManagerCandidates(editEmpId || null).slice();
+  var selectedCand = curId ? cands.filter(function(x) { return x.id === curId; })[0] : null;
+  var isUneditedSelection = !!(selectedCand && rawVal.toLowerCase() === String(selectedCand.fullName || '').trim().toLowerCase());
+  var q = (showAll || isUneditedSelection) ? '' : rawVal.toLowerCase();
+  var chosenDept = deptEl ? String(deptEl.value || '').trim() : '';
+
+  var filtered = q ? cands.filter(function(c) {
+    var hay = ((c.fullName || '') + ' ' + (c.position || '') + ' ' + (c.dept || '')).toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }) : cands;
+
+  if (!q && chosenDept) {
+    filtered.sort(function(a, b) {
+      var aPrio = a.dept === chosenDept ? 0 : (a.dept === 'Керівництво' ? 1 : 2);
+      var bPrio = b.dept === chosenDept ? 0 : (b.dept === 'Керівництво' ? 1 : 2);
+      if (aPrio !== bPrio) return aPrio - bPrio;
+      return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'uk');
+    });
+  }
+
+  var html = '';
+  if (!q) {
+    html += '<div class="emp-mgr-opt' + (!curId && !rawVal ? ' sel' : '') + '" data-mgr-id="" data-mgr-free="" onmousedown="event.preventDefault()" onclick="pickEmpMgrOption(\'\',\'\')">' +
+      '<span style="width:24px;height:24px;border-radius:50%;border:1px dashed var(--bd2);display:inline-flex;align-items:center;justify-content:center;color:var(--tx3);font-size:11px;flex-shrink:0;">—</span>' +
+      '<div style="min-width:0;flex:1;"><div style="font-size:12px;color:var(--tx2);">Не вказано</div></div>' +
+      (!curId && !rawVal ? '<span style="color:var(--ac);font-weight:800;font-size:12px;">✓</span>' : '') +
+      '</div>';
+  }
+  filtered.forEach(function(c) {
+    var isSel = c.id === curId;
+    var sub = [c.position, c.dept].filter(Boolean).join(' · ');
+    html += '<div class="emp-mgr-opt' + (isSel ? ' sel' : '') + '" data-mgr-id="' + h(c.id) + '" data-mgr-free="" onmousedown="event.preventDefault()" onclick="pickEmpMgrOption(\'' + h(c.id) + '\',\'\')">' +
+      _empAvatarHtml(c, 24, 9) +
+      '<div style="min-width:0;flex:1;">' +
+        '<div style="font-size:12px;font-weight:600;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + h(c.fullName || c.id) + '</div>' +
+        (sub ? '<div class="emp-mgr-meta">' + h(sub) + '</div>' : '') +
+      '</div>' +
+      (isSel ? '<span style="color:var(--ac);font-weight:800;font-size:12px;flex-shrink:0;">✓</span>' : '') +
+      '</div>';
+  });
+  var exactMatch = rawVal ? _matchEmpManagerByName(rawVal, editEmpId) : null;
+  if (rawVal && !exactMatch) {
+    html += '<div class="emp-mgr-opt emp-mgr-free" data-mgr-id="" data-mgr-free="1" onmousedown="event.preventDefault()" onclick="closeEmpMgrDrop()">' +
+      '<span style="width:24px;height:24px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd);display:inline-flex;align-items:center;justify-content:center;color:var(--tx2);font-size:11px;flex-shrink:0;">✎</span>' +
+      '<div style="min-width:0;flex:1;"><div style="font-size:11px;color:var(--tx);">Зберегти вручну: <b>«' + h(rawVal) + '»</b></div>' +
+      '<div class="emp-mgr-meta">Людини немає у списку — ПІБ запишеться текстом</div></div>' +
+      '</div>';
+  }
+  if (!html) {
+    html = '<div style="padding:12px;text-align:center;font-size:11px;color:var(--tx3);">Нікого не знайдено</div>';
+  }
+  box.innerHTML = html;
+  _empMgrActiveIdx = -1;
+}
+
+function openEmpMgrDrop(showAll) {
+  var drop = document.getElementById('efMgrDrop');
+  if (!drop) return;
+  _empMgrShowAll = !!showAll;
+  _renderEmpMgrDrop(_empMgrShowAll);
+  drop.style.display = 'flex';
+}
+
+function closeEmpMgrDrop() {
+  var drop = document.getElementById('efMgrDrop');
+  if (drop) drop.style.display = 'none';
+  _empMgrActiveIdx = -1;
+  _empMgrShowAll = false;
+}
+
+function toggleEmpMgrDrop() {
+  var drop = document.getElementById('efMgrDrop'), txt = document.getElementById('efMgrText');
+  if (!drop) return;
+  if (drop.style.display !== 'none') {
+    closeEmpMgrDrop();
+  } else {
+    if (txt && typeof txt.focus === 'function') txt.focus();
+    openEmpMgrDrop(true);
+  }
+}
+
+function _onEmpMgrInput() {
+  _empMgrShowAll = false;
+  _syncEmpMgrFromText();
+  openEmpMgrDrop(false);
+}
+
+function pickEmpMgrOption(id) {
+  var txt = document.getElementById('efMgrText'), sel = document.getElementById('efMgr');
+  if (sel) sel.value = id || '';
+  if (txt) {
+    if (!id) txt.value = '';
+    else {
+      var cand = empManagerCandidates(editEmpId || null).filter(function(c) { return c.id === id; })[0];
+      txt.value = cand ? (cand.fullName || cand.id) : '';
+    }
+  }
+  _updateEmpMgrStatusUi();
+  closeEmpMgrDrop();
+}
+
+function clearEmpMgr() {
+  var txt = document.getElementById('efMgrText'), sel = document.getElementById('efMgr');
+  if (sel) sel.value = '';
+  if (txt) { txt.value = ''; if (typeof txt.focus === 'function') txt.focus(); }
+  _updateEmpMgrStatusUi();
+  openEmpMgrDrop(true);
+}
+
+function _onEmpMgrKey(e) {
+  var drop = document.getElementById('efMgrDrop'), box = document.getElementById('efMgrListItems');
+  if (!drop || !box) return;
+  var isOpen = drop.style.display !== 'none';
+  if (e.key === 'Escape' && isOpen) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeEmpMgrDrop();
+    return;
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!isOpen) openEmpMgrDrop(true);
+    var opts = box.querySelectorAll ? box.querySelectorAll('.emp-mgr-opt') : [];
+    if (!opts.length) return;
+    if (e.key === 'ArrowDown') _empMgrActiveIdx = (_empMgrActiveIdx + 1) % opts.length;
+    else _empMgrActiveIdx = (_empMgrActiveIdx <= 0 ? opts.length - 1 : _empMgrActiveIdx - 1);
+    for (var i = 0; i < opts.length; i++) {
+      if (i === _empMgrActiveIdx) {
+        opts[i].classList.add('act');
+        if (opts[i].scrollIntoView) opts[i].scrollIntoView({ block: 'nearest' });
+      } else {
+        opts[i].classList.remove('act');
+      }
+    }
+    return;
+  }
+  if (e.key === 'Enter' && isOpen && _empMgrActiveIdx >= 0) {
+    var items = box.querySelectorAll ? box.querySelectorAll('.emp-mgr-opt') : [];
+    var cur = items[_empMgrActiveIdx];
+    if (cur) {
+      e.preventDefault();
+      if (cur.getAttribute('data-mgr-free') === '1') closeEmpMgrDrop();
+      else pickEmpMgrOption(cur.getAttribute('data-mgr-id') || '');
+    }
+  }
 }
 
 function validateEmpForm(data) {
@@ -7119,7 +7411,6 @@ function openEmpForm(id) {
   var startEl = document.getElementById('efStart');
   var startPickEl = document.getElementById('efStartPick');
   var mgrTextEl = document.getElementById('efMgrText');
-  var mgrListEl = document.getElementById('efMgrList');
   var idEl = document.getElementById('efId');
 
   if (nameEl) nameEl.value = emp ? (emp.fullName || '') : '';
@@ -7157,14 +7448,9 @@ function openEmpForm(id) {
     });
     mgrEl.value = emp ? (emp.managerId || '') : '';
   }
-  if (mgrListEl) {
-    mgrListEl.innerHTML = '';
-    mgrCands.forEach(function(c) {
-      var o = document.createElement('option'); o.value = c.fullName || c.id;
-      mgrListEl.appendChild(o);
-    });
-  }
   if (mgrTextEl) mgrTextEl.value = emp ? (emp.managerName || '') : '';
+  _updateEmpMgrStatusUi();
+  closeEmpMgrDrop();
 
   openM('mEmpForm');
   if (nameEl && typeof nameEl.focus === 'function') setTimeout(function(){ nameEl.focus(); }, 120);
@@ -7172,6 +7458,7 @@ function openEmpForm(id) {
 
 function closeEmpForm() {
   _empFormSeq++;
+  closeEmpMgrDrop();
   var m = document.getElementById('mEmpForm');
   if (m) m.style.display = 'none';
   document.body.style.overflow = '';
@@ -7852,9 +8139,13 @@ function hrmParseDate(raw) {
   var y, m, d, mx = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
   if (mx) { d = Number(mx[1]); m = Number(mx[2]); y = Number(mx[3]); }
   else {
-    mx = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if (!mx) return { ok:false, err:'Введіть дату у форматі ДД.ММ.РРРР' };
-    y = Number(mx[1]); m = Number(mx[2]); d = Number(mx[3]);
+    mx = s.match(/^(\d{2})(\d{2})(\d{4})$/);
+    if (mx) { d = Number(mx[1]); m = Number(mx[2]); y = Number(mx[3]); }
+    else {
+      mx = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (!mx) return { ok:false, err:'Введіть дату у форматі ДД.ММ.РРРР' };
+      y = Number(mx[1]); m = Number(mx[2]); d = Number(mx[3]);
+    }
   }
   var dt = new Date(Date.UTC(y, m - 1, d));
   if (y < 1900 || y > 2100 || dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d)
@@ -7887,9 +8178,11 @@ function hrmDateTimeVal(id, label) {
   if (!p.ok) { toast((label ? label + ': ' : '') + p.err, 'err'); return null; }
   return p.iso;
 }
-function hrmSyncDatePick(id) {
+function hrmSyncDatePick(id, withTime) {
   var inp = document.getElementById(id), pk = document.getElementById(id + '_pick');
-  if (!inp || !pk) return;
+  if (!inp) return;
+  _applyUaDateMask(inp, !!withTime);
+  if (!pk) return;
   var raw = String(inp.value || '').trim().split(/\s+/)[0];
   var p = hrmParseDate(raw);
   if (p.ok && p.iso) pk.value = p.iso; else if (!raw) pk.value = '';
@@ -7915,13 +8208,13 @@ function hrmOpenDatePick(id) {
 }
 function hrmDateInp(id, val, dis, extraWrap) {
   return '<div class="hrm-dt" style="display:flex;gap:5px;align-items:center;' + (extraWrap || '') + '">' +
-    '<input id="' + id + '" type="text" class="inp" inputmode="numeric" placeholder="ДД.ММ.РРРР" maxlength="10" value="' + hs(hrmFmtDateOnly(val)) + '"' + (dis ? ' disabled' : '') + ' oninput="hrmSyncDatePick(\'' + id + '\')">' +
+    '<input id="' + id + '" type="text" class="inp" inputmode="numeric" placeholder="ДД.ММ.РРРР" maxlength="12" value="' + hs(hrmFmtDateOnly(val)) + '"' + (dis ? ' disabled' : '') + ' oninput="hrmSyncDatePick(\'' + id + '\')">' +
     '<input id="' + id + '_pick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" value="' + hs(hrmDateInput(val)) + '" onchange="hrmOnDatePick(\'' + id + '\')">' +
     '<button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;"' + (dis ? ' disabled' : '') + ' title="Обрати дату в календарі" aria-label="Календар" onclick="hrmOpenDatePick(\'' + id + '\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button></div>';
 }
 function hrmDateTimeInp(id, val, dis) {
   return '<div class="hrm-dt" style="display:flex;gap:5px;align-items:center;">' +
-    '<input id="' + id + '" type="text" class="inp" placeholder="ДД.ММ.РРРР ГГ:ХХ" maxlength="16" value="' + hs(hrmFmtDate(val)) + '"' + (dis ? ' disabled' : '') + ' oninput="hrmSyncDatePick(\'' + id + '\')">' +
+    '<input id="' + id + '" type="text" class="inp" placeholder="ДД.ММ.РРРР ГГ:ХХ" maxlength="18" value="' + hs(hrmFmtDate(val)) + '"' + (dis ? ' disabled' : '') + ' oninput="hrmSyncDatePick(\'' + id + '\',true)">' +
     '<input id="' + id + '_pick" type="date" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" value="' + hs(hrmDateInput(val)) + '" onchange="hrmOnDatePick(\'' + id + '\',true)">' +
     '<button type="button" class="btn bgh bsm" style="padding:7px 9px;flex-shrink:0;"' + (dis ? ' disabled' : '') + ' title="Обрати дату в календарі" aria-label="Календар" onclick="hrmOpenDatePick(\'' + id + '\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg></button></div>';
 }
@@ -8374,12 +8667,24 @@ function hrmFacilityCity(f) {
 }
 function hrmMassFormHtml(r) {
   r = r || {};
-  var facs = (hrm.data && hrm.data.facilities) || [];
-  var dl = '<datalist id="hrFacList">' + facs.map(function(f) { return '<option value="' + hs(f.name) + '">' + hs([hrmFacilityCity(f) || f.region, f.address].filter(Boolean).join(', ')) + '</option>'; }).join('') + '</datalist>';
   var contact = r.contact !== undefined && r.contact !== '' ? r.contact : (me ? me.name : '');
+  var hasId = !!(r.facilityId), hasName = !!(r.facilityName);
+  var bdgStyle = hasName ? '' : 'display:none;';
+  var bdgCls = 'emp-mgr-bdg ' + (hasId ? 'lnk' : 'man');
+  var bdgTxt = hasId ? 'з довідника' : 'вручну';
+  var facBox = '<div id="hrRfFacWrap" class="emp-mgr-cb">' +
+    '<input id="hrRf_facilityName" type="text" class="inp" style="padding-right:' + (hasName ? '124px' : '36px') + ';" value="' + hs(r.facilityName) + '" placeholder="Введіть назву закладу, місто або адресу…" autocomplete="off"' +
+      ' onfocus="hrmOpenFacDrop(false)" oninput="hrmFacilityInput()" onkeydown="hrmFacilityKey(event)" onblur="hrmCloseFacDrop()">' +
+    '<div class="emp-mgr-act">' +
+      '<span id="hrRfFacBadge" class="' + bdgCls + '" style="' + bdgStyle + '">' + bdgTxt + '</span>' +
+      '<button type="button" id="hrRfFacClear" class="emp-mgr-ic" style="' + (hasName ? 'display:inline-flex;' : 'display:none;') + '" title="Очистити" aria-label="Очистити заклад" onmousedown="event.preventDefault()" onclick="hrmClearFacility()">×</button>' +
+      '<button type="button" id="hrRfFacToggle" class="emp-mgr-ic" title="Показати список закладів" aria-label="Список закладів" onmousedown="event.preventDefault()" onclick="hrmToggleFacDrop()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>' +
+    '</div>' +
+    '<div id="hrRfFacDrop" class="exdrop emp-mgr-drop" style="display:none;"><div id="hrRfFacItems" class="exlist"></div></div>' +
+    '</div>' +
+    '<input type="hidden" id="hrRf_facilityId" value="' + hs(r.facilityId) + '"><div id="hrRfFacHint" class="hrm-hint">' + hs(hrmFacilityHint(r.facilityId)) + '</div>';
   return '<div class="hrm-form">' +
-    hrmField('Заклад', hrmInp('hrRf_facilityName', r.facilityName, 'text', 'Почніть вводити назву закладу', ' list="hrFacList" autocomplete="off" oninput="hrmFacilityPick()"') + dl +
-      '<input type="hidden" id="hrRf_facilityId" value="' + hs(r.facilityId) + '"><div id="hrRfFacHint" class="hrm-hint">' + hs(hrmFacilityHint(r.facilityId)) + '</div>', true, true) +
+    hrmField('Заклад', facBox, true, true) +
     hrmField('Місто', hrmInp('hrRf_city', r.city)) +
     hrmField('Адреса', hrmInp('hrRf_address', r.address)) +
     hrmField('Посада', hrmInp('hrRf_position', r.position, 'text', 'Напр. Кухар'), false, true) +
@@ -8392,6 +8697,7 @@ function hrmMassFormHtml(r) {
     hrmField('Умови / коментар', hrmTa('hrRf_conditions', r.conditions || r.comment, 'Оплата, харчування, побажання', 2), true) +
     '</div>';
 }
+var _hrmFacActiveIdx = -1;
 function hrmFacilityById(id) {
   var facs = (hrm.data && hrm.data.facilities) || [];
   for (var i = 0; i < facs.length; i++) if (facs[i].id === id) return facs[i];
@@ -8400,6 +8706,22 @@ function hrmFacilityById(id) {
 function hrmFacilityHint(id) {
   var f = id ? hrmFacilityById(id) : null;
   return f ? 'Довідник: ' + [f.region, f.city, f.address].filter(Boolean).join(' · ') : '';
+}
+function _hrmUpdateFacUi() {
+  var inp = document.getElementById('hrRf_facilityName'), idEl = document.getElementById('hrRf_facilityId');
+  var bdg = document.getElementById('hrRfFacBadge'), clr = document.getElementById('hrRfFacClear');
+  var val = inp ? String(inp.value || '').trim() : '';
+  var linked = !!(idEl && idEl.value);
+  if (inp) inp.style.paddingRight = val ? '124px' : '36px';
+  if (clr) clr.style.display = val ? 'inline-flex' : 'none';
+  if (bdg) {
+    if (!val) bdg.style.display = 'none';
+    else {
+      bdg.className = 'emp-mgr-bdg ' + (linked ? 'lnk' : 'man');
+      bdg.textContent = linked ? 'з довідника' : 'вручну';
+      bdg.style.display = 'inline-flex';
+    }
+  }
 }
 // Exact name/alias match -> link the facility and fill city/address; otherwise manual entry.
 function hrmFacilityPick() {
@@ -8412,15 +8734,115 @@ function hrmFacilityPick() {
   });
   var idEl = document.getElementById('hrRf_facilityId');
   if (hit) {
-    idEl.value = hit.id;
+    if (idEl) idEl.value = hit.id;
     if (inp.value !== hit.name) inp.value = hit.name;
-    document.getElementById('hrRf_city').value = hrmFacilityCity(hit);
-    document.getElementById('hrRf_address').value = hit.address || '';
-  } else {
+    var cEl = document.getElementById('hrRf_city'), aEl = document.getElementById('hrRf_address');
+    if (cEl) cEl.value = hrmFacilityCity(hit);
+    if (aEl) aEl.value = hit.address || '';
+  } else if (idEl) {
     idEl.value = '';
   }
+  _hrmUpdateFacUi();
   var hint = document.getElementById('hrRfFacHint');
-  if (hint) hint.textContent = hit ? hrmFacilityHint(hit.id) : (q ? 'Заклад не з довідника - буде збережено як введено' : '');
+  if (hint) hint.textContent = hit ? hrmFacilityHint(hit.id) : (q ? 'Заклад не з довідника — буде збережено вручну' : '');
+}
+function hrmRenderFacDrop(showAll) {
+  var box = document.getElementById('hrRfFacItems'), inp = document.getElementById('hrRf_facilityName'), idEl = document.getElementById('hrRf_facilityId');
+  if (!box || !inp) return;
+  var facs = (hrm.data && hrm.data.facilities) || [];
+  var curId = idEl ? String(idEl.value || '') : '';
+  var rawVal = String(inp.value || '').trim();
+  var curFac = curId ? hrmFacilityById(curId) : null;
+  var q = (showAll || (curFac && rawVal === curFac.name)) ? '' : rawVal;
+  var matches = q ? facs.filter(function(f) { return hrmMatch(q, [f.name, f.aliases, f.city, f.region, f.address]); }) : facs;
+  var slice = matches.slice(0, 45);
+  var html = slice.map(function(f) {
+    var isSel = f.id === curId;
+    var sub = [hrmFacilityCity(f) || f.region, f.address].filter(Boolean).join(' · ');
+    return '<div class="emp-mgr-opt' + (isSel ? ' sel' : '') + '" data-fac-id="' + hs(f.id) + '" onmousedown="event.preventDefault()" onclick="hrmSelectFacility(\'' + hs(f.id) + '\')">' +
+      '<div style="min-width:0;flex:1;"><div style="font-size:12px;font-weight:600;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + hs(f.name) + '</div>' +
+      (sub ? '<div class="emp-mgr-meta">' + hs(sub) + '</div>' : '') + '</div>' +
+      (isSel ? '<span style="color:var(--ac);font-weight:800;font-size:12px;flex-shrink:0;">✓</span>' : '') +
+      '</div>';
+  }).join('');
+  if (matches.length > slice.length) {
+    html += '<div style="padding:6px 11px;font-size:10px;color:var(--tx3);border-top:1px solid var(--bd);">Показано ' + slice.length + ' із ' + matches.length + ' — уточніть пошук…</div>';
+  }
+  if (rawVal && !curId) {
+    html += '<div class="emp-mgr-opt emp-mgr-free" data-fac-free="1" onmousedown="event.preventDefault()" onclick="hrmCloseFacDrop()">' +
+      '<span style="width:22px;height:22px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd);display:inline-flex;align-items:center;justify-content:center;color:var(--tx2);font-size:11px;flex-shrink:0;">✎</span>' +
+      '<div style="min-width:0;flex:1;"><div style="font-size:11px;color:var(--tx);">Зберегти вручну: <b>«' + hs(rawVal) + '»</b></div></div></div>';
+  }
+  if (!html) html = '<div style="padding:12px;text-align:center;font-size:11px;color:var(--tx3);">Довідник порожній — введіть назву вручну</div>';
+  box.innerHTML = html;
+  _hrmFacActiveIdx = -1;
+}
+function hrmOpenFacDrop(showAll) {
+  var drop = document.getElementById('hrRfFacDrop'); if (!drop) return;
+  hrmRenderFacDrop(!!showAll);
+  drop.style.display = 'flex';
+}
+function hrmCloseFacDrop() {
+  var drop = document.getElementById('hrRfFacDrop');
+  if (drop) drop.style.display = 'none';
+  _hrmFacActiveIdx = -1;
+}
+function hrmToggleFacDrop() {
+  var drop = document.getElementById('hrRfFacDrop'), inp = document.getElementById('hrRf_facilityName');
+  if (!drop) return;
+  if (drop.style.display !== 'none') hrmCloseFacDrop();
+  else { if (inp && inp.focus) inp.focus(); hrmOpenFacDrop(true); }
+}
+function hrmFacilityInput() {
+  hrmFacilityPick();
+  hrmOpenFacDrop(false);
+}
+function hrmSelectFacility(id) {
+  var f = hrmFacilityById(id); if (!f) return;
+  var inp = document.getElementById('hrRf_facilityName'), idEl = document.getElementById('hrRf_facilityId');
+  if (inp) inp.value = f.name;
+  if (idEl) idEl.value = f.id;
+  var cEl = document.getElementById('hrRf_city'), aEl = document.getElementById('hrRf_address');
+  if (cEl) cEl.value = hrmFacilityCity(f);
+  if (aEl) aEl.value = f.address || '';
+  _hrmUpdateFacUi();
+  var hint = document.getElementById('hrRfFacHint'); if (hint) hint.textContent = hrmFacilityHint(f.id);
+  hrmCloseFacDrop();
+}
+function hrmClearFacility() {
+  var inp = document.getElementById('hrRf_facilityName'), idEl = document.getElementById('hrRf_facilityId');
+  if (inp) { inp.value = ''; if (inp.focus) inp.focus(); }
+  if (idEl) idEl.value = '';
+  _hrmUpdateFacUi();
+  var hint = document.getElementById('hrRfFacHint'); if (hint) hint.textContent = '';
+  hrmOpenFacDrop(true);
+}
+function hrmFacilityKey(e) {
+  var drop = document.getElementById('hrRfFacDrop'), box = document.getElementById('hrRfFacItems');
+  if (!drop || !box) return;
+  var isOpen = drop.style.display !== 'none';
+  if (e.key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); hrmCloseFacDrop(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!isOpen) hrmOpenFacDrop(true);
+    var opts = box.querySelectorAll ? box.querySelectorAll('.emp-mgr-opt') : [];
+    if (!opts.length) return;
+    _hrmFacActiveIdx = e.key === 'ArrowDown' ? (_hrmFacActiveIdx + 1) % opts.length : (_hrmFacActiveIdx <= 0 ? opts.length - 1 : _hrmFacActiveIdx - 1);
+    for (var i = 0; i < opts.length; i++) {
+      if (i === _hrmFacActiveIdx) { opts[i].classList.add('act'); if (opts[i].scrollIntoView) opts[i].scrollIntoView({ block:'nearest' }); }
+      else opts[i].classList.remove('act');
+    }
+    return;
+  }
+  if (e.key === 'Enter' && isOpen && _hrmFacActiveIdx >= 0) {
+    var items = box.querySelectorAll ? box.querySelectorAll('.emp-mgr-opt') : [];
+    var cur = items[_hrmFacActiveIdx];
+    if (cur) {
+      e.preventDefault();
+      if (cur.getAttribute('data-fac-free') === '1') hrmCloseFacDrop();
+      else hrmSelectFacility(cur.getAttribute('data-fac-id') || '');
+    }
+  }
 }
 function hrmVal(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : undefined; }
 function hrmCollectRequest() {
@@ -8485,11 +8907,12 @@ function hrmRenderRequestView() {
   var t = document.getElementById('hrRvTitle'); if (t) t.textContent = (r.number || 'Заявка') + ' · ' + hrmTypeName(r.type);
   var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' + hrmChip(r.status) +
     '<span style="font-size:13px;font-weight:700;color:var(--tx);">' + hs(r.position || '') + '</span>' +
-    (r.slots ? '<span class="ps">· місць: ' + hs(r.slots) + '</span>' : '') + '</div>';
+    (r.slots ? '<span class="ps">· потрібних працівників: ' + hs(r.slots) + '</span>' : '') + '</div>';
   if (r.returnComment && (r.status === 'На уточненні' || r.status === 'Відхилена'))
     html += '<div class="hrm-note">' + '<b>' + (r.status === 'Відхилена' ? 'Причина відхилення' : 'Повернуто на уточнення') + ':</b> ' + hs(r.returnComment) + '</div>';
   html += '<div class="emp-grid">' +
     hrmKV('Підрозділ', r.dept) + hrmKV('Керівник-замовник', hrmUserName(r.customerLogin)) +
+    hrmKV('Кількість потрібних працівників', r.slots) +
     hrmKV('Заклад', r.facilityName) + hrmKV('Місто', r.city) + hrmKV('Адреса', r.address) +
     hrmKV('Формат роботи', r.workFormat) + hrmKV('Графік', r.schedule) + hrmKV('Причина', r.reason) +
     hrmKV('Пріоритет', r.priority) + hrmKV('Зарплатний діапазон', r.salaryRange) +
@@ -8736,6 +9159,10 @@ function hrmRenderVacancyView() {
   var recs = hrmRecruiters().map(function(u) { return { v:u.login, l:u.name }; });
   var dis = function(on) { return on ? '' : ' disabled'; };
   var req = hrmRequestById(v.requestId);
+  var vReason = (req && req.reason) || v.reason || '';
+  var vDuties = (req && req.duties) || v.duties || '';
+  var vReqs = (req && req.requirements) || v.requirements || '';
+  var vConds = (req && req.conditions) || v.conditions || '';
   var datesMeta = [v.openedAt ? 'Відкрито: ' + hrmFmtDate(v.openedAt) : '', v.closedAt ? 'Закрито: ' + hrmFmtDate(v.closedAt) : ''].filter(Boolean).join(' · ');
   var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' + hrmChip(v.status) +
     '<span class="ps">' + hs([v.dept, v.facilityName, v.city, datesMeta].filter(Boolean).join(' · ')) + '</span></div>' +
@@ -8750,15 +9177,15 @@ function hrmRenderVacancyView() {
     hrmField('Кількість потрібних працівників', hrmInp('hrVc_slotsTotal', v.slotsTotal, 'number', '', ' min="' + Math.max(1, Number(v.slotsFilled) || 0) + '"' + dis(hr)) +
       ((hr && (v.status === 'Відкрита' || v.status === 'На паузі') && Number(v.slotsFilled) > 0)
         ? '<div style="font-size:12px;color:var(--tx3);margin-top:4px;">Вакансія закривається наймом автоматично. Щоб закрити раніше, вкажіть ' + (Number(v.slotsFilled) || 0) + '.</div>' : '')) +
-    hrmField('Причина відкриття', '<select id="hrVc_reason" class="inp"' + dis(hr) + '>' + hrmOptions(hrmUniq(HRM_REASONS.concat((req && req.reason) ? [req.reason] : [])), req && req.reason, '—') + '</select>') +
-    hrmField('Зарплатний діапазон', hrmInp('hrVc_salaryRange', v.salaryRange, 'text', '', dis(hr))) +
+    hrmField('Причина відкриття', '<select id="hrVc_reason" class="inp"' + dis(hr) + '>' + hrmOptions(hrmUniq(HRM_REASONS.concat(vReason ? [vReason] : [])), vReason, '—') + '</select>') +
+    hrmField('Зарплатний діапазон', v.salaryMasked ? '<div style="padding:8px 0;">' + hrmLock('Видно керівнику, рекрутеру вакансії та HR') + '</div>' : hrmInp('hrVc_salaryRange', v.salaryRange, 'text', '', dis(hr))) +
     hrmField('Бажана дата виходу', hrmDateInp('hrVc_desiredStartDate', v.desiredStartDate, !hr)) +
     hrmField('Замовник', '<div class="emp-val" style="padding:8px 0;">' + hs(hrmUserName(v.customerLogin) || '—') + '</div>') +
     '</div>' +
     '<div class="hrm-form" style="margin-top:10px;">' +
-    hrmField('Обовʼязки', hr ? hrmTa('hrVc_duties', req && req.duties, 'Основні задачі посади', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs((req && req.duties) || '—') + '</div>', true) +
-    hrmField('Вимоги до кандидата', hr ? hrmTa('hrVc_requirements', req && req.requirements, 'Досвід, освіта, навички', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs((req && req.requirements) || '—') + '</div>', true) +
-    ((req && req.conditions) ? hrmField('Умови', '<div class="emp-val" style="white-space:pre-wrap;">' + hs(req.conditions) + '</div>', true) : '') +
+    hrmField('Обовʼязки', hr ? hrmTa('hrVc_duties', vDuties, 'Основні задачі посади', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vDuties || '—') + '</div>', true) +
+    hrmField('Вимоги до кандидата', hr ? hrmTa('hrVc_requirements', vReqs, 'Досвід, освіта, навички', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vReqs || '—') + '</div>', true) +
+    (vConds ? hrmField('Умови', '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vConds) + '</div>', true) : '') +
     '</div>' +
     '<div style="margin-top:12px;"><label class="lbl">Інтервʼюери</label>' +
     (full ? hrmUserChecklist('hrVcInt', v.interviewers || [])
@@ -9655,9 +10082,9 @@ function hrmCandAppHtml(a, v, c) {
       '<div style="margin-top:7px;"><button type="button" class="btn bgh bsm" onclick="hrmCandSaveNext()">Зберегти деталі етапу</button></div>' +
       '</details></div>';
   }
-  // feedback: HR/recruiter and customer/dept-manager/interviewer (oversight Дирекція and closed selection stay read-only)
+  // feedback: HR/recruiter and customer/interviewer (oversight Дирекція, non-evaluator dept manager and closed selection stay read-only)
   var meL = hrmMyLogin();
-  var canFb = (afull || hrmLc(v.customerLogin) === meL || (me && me.role === 'Керівник' && v.dept === me.dept) ||
+  var canFb = (afull || hrmLc(v.customerLogin) === meL ||
     ((v.interviewers || []).concat(a.interviewers || []).map(hrmLc).indexOf(meL) !== -1)) && (active || afull);
   if (canFb) {
     html += '<div class="hrm-panel"><div class="hrm-sub-h">Фідбек після співбесіди</div><div class="hrm-form">' +
@@ -9908,7 +10335,7 @@ function hrmOnbRights(o) {
   var meL = hrmMyLogin(), lv = o.accessLevel || 'tasks';
   var full = lv === 'full', active = o.status === 'Очікує виходу' || o.status === 'На адаптації';
   return { lv:lv, full:full, active:active, manage:full || (lv === 'mgr' && hrmLc(o.managerLogin) === meL),
-    toggleAll:full || hrmLc(o.managerLogin) === meL || hrmLc(o.mentorLogin) === meL };
+    toggleAll:full || hrmLc(o.managerLogin) === meL };
 }
 function hrmRenderOnboardingCard() {
   var body = document.getElementById('hrObBody'); if (!body || !hrmOnb) return;
@@ -9922,6 +10349,7 @@ function hrmRenderOnboardingCard() {
     (s.overdue ? ' · <span style="color:var(--rd);">прострочено ' + s.overdue + '</span>' : '') + '</span></div>' +
     '<div class="hrm-prog" style="margin-bottom:10px;"><span style="width:' + pct + '%;"></span></div>';
   if (rt.lv === 'tasks') html += '<div class="hrm-note">Ви бачите лише задачі, призначені вам.</div>';
+  if (rt.lv === 'mentor') html += '<div class="hrm-note">Ви бачите лише задачі наставника по цій адаптації.</div>';
   if (rt.lv === 'self') html += '<div class="hrm-note">Ви бачите лише власні задачі адаптації.</div>';
   html += '<div class="hrm-kv">' +
     hrmKVh('Посада', hs(o.position || '—')) +
@@ -9977,7 +10405,9 @@ function hrmRenderOnboardingCard() {
 function hrmTaskRow(t, o, rt, meL) {
   var done = t.status === 'Готово', off = t.status === 'Скасовано';
   var over = t.status === 'Заплановано' && t.deadline && String(t.deadline) < hrmToday();
-  var can = rt.active && !off && (rt.toggleAll || hrmLc(t.assigneeLogin) === meL);
+  var can = rt.active && !off && (rt.toggleAll || hrmLc(t.assigneeLogin) === meL ||
+    (rt.lv === 'mentor' && !t.assigneeLogin && t.assigneeRole === 'Наставник') ||
+    (rt.lv === 'self' && !t.assigneeLogin && t.assigneeRole === 'Новачок'));
   var cid = 'hrObT_' + String(t.id).replace(/[^A-Za-z0-9_-]/g, '');
   return '<div class="hrm-task' + (done ? ' is-done' : '') + (off ? ' is-off' : '') + (over ? ' is-over' : '') + '" data-task="' + hs(t.id) + '">' +
     '<input type="checkbox" id="' + cid + '"' + (done ? ' checked' : '') + (can ? '' : ' disabled') + ' onchange="hrmToggleTask(\'' + hs(t.id) + '\',this.checked,this)">' +

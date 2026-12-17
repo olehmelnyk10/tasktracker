@@ -447,7 +447,36 @@ describe('HRM phase 5: rights isolation matrix', () => {
     assert.ok(selfView.tasks.every(tk => tk.assigneeLogin === 'ann' || tk.assigneeRole === 'Новачок'));
     assert.equal(t.api.completeOnboarding(off.onboardingId, 'Внутрішній висновок HR', true, 'hr').ok, false, 'not started yet');
     t.api.confirmCandidateStart(off.onboardingId, '2026-02-01', false, 'hr');
+    // Mentor (bob) sees only mentor tasks, can toggle own task, cannot toggle HR/Manager tasks
+    const allTasks = t.api.getHrmOnboarding(off.onboardingId, 'hr').tasks;
+    const hrTask = allTasks.find(tk => tk.assigneeRole === 'HR');
+    const mentorView = t.api.getHrmOnboarding(off.onboardingId, 'bob');
+    assert.equal(mentorView.onboarding.accessLevel, 'mentor');
+    assert.ok(mentorView.tasks.length > 0 && mentorView.tasks.length < allTasks.length);
+    assert.ok(mentorView.tasks.every(tk => tk.assigneeLogin === 'bob' || tk.assigneeRole === 'Наставник'));
+    assert.equal(t.api.toggleOnboardingTask(hrTask.id, true, 'bob').ok, false, 'mentor cannot toggle HR task');
+    assert.equal(t.api.toggleOnboardingTask(mentorView.tasks[0].id, true, 'bob').ok, true, 'mentor toggles own task');
     assert.equal(t.api.completeOnboarding(off.onboardingId, 'Внутрішній висновок HR', true, 'hr').ok, true);
     assert.equal(t.api.getHrmOnboarding(off.onboardingId, 'ann').onboarding.result, undefined, 'internal HR result hidden from newcomer');
+    assert.equal(t.api.getHrmOnboarding(off.onboardingId, 'bob').onboarding.result, undefined, 'internal HR result hidden from mentor');
+  });
+
+  it('non-manager interviewer gets brief without salaryRange or request leak; reassigned recruiter loses request access', () => {
+    const t = sandbox();
+    const { vacancyId, req } = openVacancy(t, { interviewers: ['bob'] });
+    t.api.updateHrVacancy(vacancyId, { salaryRange: '45 000 грн', duties: 'Звірки', requirements: '1С 8' }, 'hr');
+    const bobBoot = t.api.getHrmBootstrap('bob');
+    assert.equal(bobBoot.requests.some(r => r.id === req.id), false, 'interviewer does not get internal request row');
+    const bobVac = t.api.getHrmVacancy(vacancyId, 'bob').vacancy;
+    assert.equal(bobVac.salaryRange, undefined, 'salaryRange masked for non-manager interviewer');
+    assert.equal(bobVac.salaryMasked, true);
+    assert.equal(bobVac.duties, 'Звірки', 'brief duties visible to interviewer');
+    assert.equal(bobVac.requirements, '1С 8', 'brief requirements visible to interviewer');
+
+    // Reassign vacancy from rec -> rec2: rec loses linked request access, rec2 gains it
+    assert.equal(t.api.getHrmRequest(req.id, 'rec').ok, true);
+    assert.equal(t.api.updateHrVacancy(vacancyId, { recruiterLogin: 'rec2' }, 'hr').ok, true);
+    assert.equal(t.api.getHrmRequest(req.id, 'rec').err, NOT_FOUND, 'old recruiter loses request access');
+    assert.equal(t.api.getHrmRequest(req.id, 'rec2').ok, true, 'new recruiter gains request access');
   });
 });

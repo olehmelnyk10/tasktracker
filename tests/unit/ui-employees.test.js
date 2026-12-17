@@ -202,6 +202,21 @@ describe('UI employees: validateEmpForm', () => {
     assert.equal(u.api.validateEmpForm(Object.assign(valid(), { startDate: '15.05.2018', birthDate: '24.08.1994' })), '');
     assert.match(u.api.validateEmpForm(Object.assign(valid(), { startDate: '31.02.2024' })), /дата початку роботи/i);
     assert.match(u.api.validateEmpForm(Object.assign(valid(), { birthDate: 'не-дата' })), /дата народження/i);
+    assert.equal(u.api._parseEmpDateInput('20112001'), '2001-11-20');
+  });
+
+  it('auto-formats bare digits into DD.MM.YYYY (and HH:MM) live while typing', () => {
+    const u = createUiSandbox();
+    assert.equal(u.api._formatUaDateLive('20'), '20');
+    assert.equal(u.api._formatUaDateLive('201'), '20.1');
+    assert.equal(u.api._formatUaDateLive('2011'), '20.11');
+    assert.equal(u.api._formatUaDateLive('20112'), '20.11.2');
+    assert.equal(u.api._formatUaDateLive('20112001'), '20.11.2001');
+    assert.equal(u.api._formatUaDateLive('5.'), '05.');
+    assert.equal(u.api._formatUaDateLive('05.4.'), '05.04.');
+    assert.equal(u.api._formatUaDateLive('1994-08-24'), '24.08.1994');
+    assert.equal(u.api._formatUaDateLive('201120261430', true), '20.11.2026 14:30');
+    assert.equal(u.api._formatUaDateLive('не-дата'), 'не-дата');
   });
 });
 

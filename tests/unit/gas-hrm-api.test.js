@@ -223,7 +223,8 @@ describe('HRM candidates and funnel', () => {
   it('uploadHrResume stores the file, masks the link for managers', () => {
     const t = sandbox();
     const { vacancyId } = openVacancy(t);
-    const { id } = addCandidate(t, vacancyId);
+    const { id, applicationId } = addCandidate(t, vacancyId);
+    for (const st of ['screening', 'interview']) t.api.moveCandidateStage(applicationId, st, {}, 'rec');
     assert.equal(t.api.uploadHrResume(id, 'cv.exe', 'AAAA', 'application/x-msdownload', 'rec').ok, false);
     const up = t.api.uploadHrResume(id, 'cv.pdf', Buffer.from('pdf').toString('base64'), 'application/pdf', 'rec');
     assert.equal(up.ok, true, JSON.stringify(up));
@@ -241,16 +242,19 @@ describe('HRM onboarding and hire', () => {
     const { vacancyId } = openVacancy(t, { slots: 2 });
     const a1 = addCandidate(t, vacancyId, '0671111111', 'Перший');
     const a2 = addCandidate(t, vacancyId, '0672222222', 'Другий');
-    assert.equal(t.api.confirmCandidateStart(a1.applicationId, '', false, 'rec').ok, false, 'needs onboarding first');
+    assert.equal(t.api.confirmCandidateStart(a1.applicationId, '', false, 'hr').ok, false, 'needs onboarding first');
     toOfferAccepted(t, a1.applicationId, '2026-01-10');
     toOfferAccepted(t, a2.applicationId, '2026-01-12');
 
-    const c1 = t.api.confirmCandidateStart(a1.applicationId, '2026-01-10', false, 'rec');
+    const byRec = t.api.confirmCandidateStart(a1.applicationId, '2026-01-10', false, 'rec');
+    assert.equal(byRec.ok, false, 'only HR confirms the actual start');
+    assert.match(byRec.err, /HR/);
+    const c1 = t.api.confirmCandidateStart(a1.applicationId, '2026-01-10', false, 'hr');
     assert.equal(c1.ok, true, JSON.stringify(c1));
     assert.equal(c1.slotsFilled, 1);
     assert.equal(c1.vacancyStatus, 'Відкрита');
     assert.equal(t.api.getHrmOnboarding(c1.onboardingId, 'rec').onboarding.status, 'На адаптації');
-    assert.equal(t.api.confirmCandidateStart(c1.onboardingId, '', false, 'rec').ok, false, 'not twice');
+    assert.equal(t.api.confirmCandidateStart(c1.onboardingId, '', false, 'hr').ok, false, 'not twice');
 
     const c2 = t.api.confirmCandidateStart(a2.applicationId, '2026-01-12', true, 'hr');
     assert.equal(c2.ok, true, JSON.stringify(c2));
@@ -263,15 +267,15 @@ describe('HRM onboarding and hire', () => {
     assert.equal(app.selectionStatus, 'Найнято');
   });
 
-  it('recruiter asking for an employee card gets employeeErr, start still confirmed', () => {
+  it('recruiter cannot confirm the actual start; the onboarding card keeps waiting', () => {
     const t = sandbox();
     const { vacancyId } = openVacancy(t);
     const a = addCandidate(t, vacancyId);
-    toOfferAccepted(t, a.applicationId);
+    const off = toOfferAccepted(t, a.applicationId);
     const c = t.api.confirmCandidateStart(a.applicationId, '2026-01-10', true, 'rec');
-    assert.equal(c.ok, true);
-    assert.ok(c.employeeErr);
-    assert.equal(c.employeeId, undefined);
+    assert.equal(c.ok, false);
+    assert.match(c.err, /HR/);
+    assert.equal(t.api.getHrmOnboarding(off.onboardingId, 'hr').onboarding.status, 'Очікує виходу');
   });
 
   it('cancelPreboarding: card cancelled, open tasks closed, vacancy slot stays open', () => {
@@ -300,7 +304,7 @@ describe('HRM onboarding and hire', () => {
     const { vacancyId } = openVacancy(t);
     const a = addCandidate(t, vacancyId);
     const off = toOfferAccepted(t, a.applicationId, '2026-01-10');
-    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'rec');
+    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'hr');
 
     const tasks = t.api.getHrmOnboarding(off.onboardingId, 'hr').tasks;
     const mgrTask = tasks.find(tk => tk.assigneeLogin === 'mgr');
@@ -352,6 +356,8 @@ describe('HRM RBAC, search and dashboard', () => {
     const { vacancyId, req } = openVacancy(t);
     const a = addCandidate(t, vacancyId);
     t.api.moveCandidateStage(a.applicationId, 'screening', { salaryExpectation: '50000' }, 'rec');
+    // Handed over to the customer for evaluation.
+    t.api.moveCandidateStage(a.applicationId, 'interview', {}, 'rec');
     return { t, vacancyId, req, a };
   }
 
@@ -411,7 +417,7 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(t.api.getHrDashboard({ month: '2026-01' }, 'mgr').kpi.awaitingStart, 1, 'customer sees it');
   });
 
-  it('interviewer of one candidate sees only that candidate; vacancy interviewer and customer see all', () => {
+  it('interviewer of one candidate sees only that candidate; vacancy interviewer and customer see handed-over ones', () => {
     const { t, vacancyId, a } = world();
     const b = addCandidate(t, vacancyId, '0675556677', 'Ольга Шевчук');
     t.api.moveCandidateStage(b.applicationId, 'screening', { interviewers: ['mgr3'] }, 'rec');
@@ -430,8 +436,12 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 4 }, 'mgr3').ok, false);
 
     const cust = t.api.getHrmBootstrap('', 'mgr');
-    assert.equal(cust.applications.length, 2, 'customer sees all candidates');
-    assert.equal(cust.vacancies[0].candidatesAccess, 'all');
+    assert.deepEqual(j(cust.applications.map(x => x.id)), [a.applicationId], 'customer sees only candidates handed over at the interview stage');
+    assert.equal(cust.vacancies[0].candidatesAccess, 'handed');
+    assert.equal(t.api.getHrmCandidate(b.id, 'mgr').err, NOT_FOUND);
+    assert.equal(t.api.saveInterviewFeedback(b.applicationId, { managerScore: 5 }, 'mgr').ok, false);
+    t.api.moveCandidateStage(b.applicationId, 'interview', {}, 'rec');
+    assert.equal(t.api.getHrmBootstrap('', 'mgr').applications.length, 2, 'visible once handed over');
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 5 }, 'mgr').ok, true);
 
     const dir = t.api.getHrmBootstrap('', 'dir');
@@ -442,7 +452,7 @@ describe('HRM RBAC, search and dashboard', () => {
     assert.equal(t.api.updateHrVacancy(vacancyId, { interviewers: ['mgr3'] }, 'hr').ok, true);
     const vi = t.api.getHrmBootstrap('', 'mgr3');
     assert.equal(vi.applications.length, 2, 'vacancy interviewer sees all candidates');
-    assert.equal(vi.vacancies[0].candidatesAccess, 'all');
+    assert.equal(vi.vacancies[0].candidatesAccess, 'handed');
     assert.equal(t.api.saveInterviewFeedback(a.applicationId, { managerScore: 3 }, 'mgr3').ok, true);
   });
 
@@ -509,7 +519,7 @@ describe('HRM RBAC, search and dashboard', () => {
     t.api.moveCandidateStage(a.applicationId, 'offer_accepted', {}, 'rec'); // blocked: offer not skippable
     t.api.moveCandidateStage(a.applicationId, 'offer', {}, 'rec');
     const off = t.api.moveCandidateStage(a.applicationId, 'offer_accepted', { plannedStartDate: '2026-01-10' }, 'rec');
-    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'rec');
+    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'hr');
     const d = t.api.getHrDashboard({ month: '2026-01' }, 'hr');
     assert.equal(d.ok, true);
     for (const k of Object.keys(d.lists)) assert.equal(d.kpi[k], d.lists[k].length, k);
@@ -656,7 +666,7 @@ describe('HRM: fewer reloads and smaller bootstrap', () => {
     const { vacancyId } = openVacancy(t);
     const a = addCandidate(t, vacancyId);
     const off = toOfferAccepted(t, a.applicationId, '2026-01-10');
-    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'rec');
+    t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'hr');
     const tk = t.api.getHrmOnboarding(off.onboardingId, 'hr').tasks.find(x => x.assigneeLogin === 'mgr');
     const r = t.api.toggleOnboardingTask(tk.id, true, 'mgr');
     assert.equal(r.task.id, tk.id);
@@ -688,5 +698,38 @@ describe('HRM: fewer reloads and smaller bootstrap', () => {
     // Served from cache: the sheet is not needed for the second call.
     t.sheets.HR_Facilities._rows.splice(1);
     assert.equal(t.api.getHrmBootstrap('', 'rec').facilities.length, 411);
+  });
+});
+
+describe('HRM funnel templates (ТЗ п.42: HR configures the funnel)', () => {
+  const route = (t, fn, p) => { const o = t.api._route(fn, p); return JSON.parse(o && o.getContent ? o.getContent() : JSON.stringify(o)); };
+  it('only HR edits a template; new vacancies copy it, existing ones keep their stages; reset restores', () => {
+    const t = sandbox();
+    const { vacancyId: oldVac } = openVacancy(t);
+    const base = j(t.api.getHrmBootstrap('', 'hr').constants.funnels.expert.stages);
+    const custom = base.filter(s => s.key !== 'test').map(s => s.key === 'screening' ? { ...s, name: 'Телефонне інтервʼю' } : s);
+    custom.splice(3, 0, { key: 'custom_1', name: 'Перевірка СБ', optional: false });
+
+    for (const who of ['rec', 'mgr', 'ann']) {
+      assert.equal(route(t, 'saveHrmFunnelTemplate', { type: 'expert', stages: custom, caller: who }).ok, false, who);
+    }
+    assert.equal(t.api.saveHrmFunnelTemplate('expert', [{ key: 'screening', name: 'x' }], 'hr').ok, false, 'system stages required');
+    assert.equal(t.api.saveHrmFunnelTemplate('nope', custom, 'hr').ok, false);
+
+    const r = route(t, 'saveHrmFunnelTemplate', { type: 'expert', stages: custom, caller: 'hr' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const tpl = t.api.getHrmBootstrap('', 'hr').constants.funnels.expert;
+    assert.equal(tpl.custom, true);
+    assert.deepEqual(j(tpl.stages.map(s => s.name)), ['Новий', 'Телефонне інтервʼю', 'Співбесіда', 'Перевірка СБ', 'Офер', 'Офер прийнято', 'Вийшов на роботу']);
+    assert.equal(tpl.stages.find(s => s.key === 'offer_accepted').triggersOnboarding, true, 'system flags kept');
+
+    const { vacancyId: newVac } = openVacancy(t, { position: 'Економіст' });
+    assert.ok(j(t.api.getHrmVacancy(newVac, 'hr').vacancy.stages).some(s => s.name === 'Перевірка СБ'), 'new vacancy copies the template');
+    assert.deepEqual(j(t.api.getHrmVacancy(oldVac, 'hr').vacancy.stages), base, 'existing vacancy unchanged');
+
+    assert.equal(t.api.saveHrmFunnelTemplate('expert', null, 'hr').ok, true);
+    const back = t.api.getHrmBootstrap('', 'hr').constants.funnels.expert;
+    assert.equal(back.custom, undefined);
+    assert.deepEqual(j(back.stages), base);
   });
 });

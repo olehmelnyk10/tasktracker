@@ -56,6 +56,8 @@ function setup() {
   const vacancyId = openVacancy(t);
   const { candidateId, applicationId } = addCandidate(t, vacancyId);
   assert.ok(candidateId, 'candidate id returned');
+  // Handed over to the customer (mgr) for evaluation.
+  for (const st of ['screening', 'interview']) assert.equal(t.api.moveCandidateStage(applicationId, st, {}, 'rec').ok, true, st);
   return { t, vacancyId, candidateId, applicationId };
 }
 
@@ -151,7 +153,11 @@ describe('HRM candidate notes', () => {
     assert.equal(t.api.searchHrm('бухгалтеру', 'rec2').candidates.length, 0);
     // rec2 cannot bind a note to rec's application either.
     assert.equal(t.api.addCandidateNote(candidateId, { text: 'x', applicationId }, 'rec2').err, NOT_FOUND);
-    // The second vacancy's manager has no note access either.
+    // The second vacancy's customer does not even see the candidate until it is handed over.
+    assert.equal(t.api.getHrmCandidate(candidateId, 'mgr2').err, NOT_FOUND);
+    const app2 = table(t, 'HR_CandidateVacancies').find(a => a.vacancyId === vac2).id;
+    for (const st of ['screening', 'interview']) assert.equal(t.api.moveCandidateStage(app2, st, {}, 'rec2').ok, true, st);
+    // Once handed over, the customer still has no note access.
     assert.deepEqual(JSON.parse(JSON.stringify(notesOf(t, candidateId, 'mgr2'))), []);
   });
 

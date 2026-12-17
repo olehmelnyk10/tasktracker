@@ -95,7 +95,7 @@ describe('HRM spec gaps', () => {
     const a1 = addCandidate(t, vid, '0671111111', 'Перший');
     const a2 = addCandidate(t, vid, '0672222222', 'Другий');
     toOffer(t, a1); accept(t, a1, '2026-01-10');
-    assert.equal(t.api.confirmCandidateStart(a1, '2026-01-10', false, 'rec').ok, true);
+    assert.equal(t.api.confirmCandidateStart(a1, '2026-01-10', false, 'hr').ok, true);
     toOffer(t, a2); accept(t, a2, '2026-01-20');
 
     const manual = t.api.updateHrVacancy(vid, { status: 'Закрита наймом' }, 'hr');
@@ -110,13 +110,13 @@ describe('HRM spec gaps', () => {
     assert.equal(ok.ok, true, JSON.stringify(ok));
     assert.equal(ok.status, 'Відкрита', 'one slot still waiting');
 
-    assert.equal(t.api.confirmCandidateStart(a2, '2026-01-21', false, 'rec').vacancyStatus, 'Закрита наймом');
+    assert.equal(t.api.confirmCandidateStart(a2, '2026-01-21', false, 'hr').vacancyStatus, 'Закрита наймом');
 
     // Separate vacancy: 2 slots, 1 hired, HR decides one is enough.
     const vid2 = openVacancy(t, 2);
     const b1 = addCandidate(t, vid2, '0673333333', 'Третій');
     toOffer(t, b1); accept(t, b1, '2026-02-03');
-    t.api.confirmCandidateStart(b1, '2026-02-03', false, 'rec');
+    t.api.confirmCandidateStart(b1, '2026-02-03', false, 'hr');
     const close = t.api.updateHrVacancy(vid2, { slotsTotal: 1 }, 'hr');
     assert.equal(close.ok, true, JSON.stringify(close));
     assert.equal(close.status, 'Закрита наймом');
@@ -179,7 +179,7 @@ describe('HRM spec gaps', () => {
     assert.equal(tasks2.find(x => x.id === manual.id).deadline, '2026-01-27');
 
     // Actual start 1 day later than planned shifts again by 1.
-    t.api.confirmCandidateStart(onbId, '2026-01-13', false, 'rec');
+    t.api.confirmCandidateStart(onbId, '2026-01-13', false, 'hr');
     const tasks3 = t.api.getHrmOnboarding(onbId, 'hr').tasks;
     assert.equal(tasks3.find(x => x.id === manual.id).deadline, '2026-01-28');
   });

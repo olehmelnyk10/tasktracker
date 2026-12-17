@@ -1081,7 +1081,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <section id="tab-hrvac" style="display:none;" class="fi">
         <div class="ph">
           <div><div class="pt">Вакансії</div><div class="ps" id="hrVacCount"></div></div>
-          <div style="display:flex;gap:7px;align-items:center;"><button class="btn bgh bsm" onclick="hrmLoad(true)" title="Оновити дані HRM" aria-label="Оновити дані HRM"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>
+          <div style="display:flex;gap:7px;align-items:center;"><button type="button" id="hrVacFtpl" class="btn bgh bsm" style="display:none;" onclick="hrmOpenFunnelTpl()">Шаблони воронок</button><button class="btn bgh bsm" onclick="hrmLoad(true)" title="Оновити дані HRM" aria-label="Оновити дані HRM"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>
         </div>
         <div id="hrSt-hrvac" class="hrm-state">Завантаження HRM…</div>
         <div id="hrBd-hrvac" style="display:none;">
@@ -1853,6 +1853,20 @@ body.light .st-det .st-wt{color:#5b21b6;}
   </div>
 </div>
 
+<div id="mHrFtpl" class="ovl" style="display:none;">
+  <div class="mdl su" style="max-width:640px;">
+    <div class="mhdr"><div class="mttl">Шаблони воронок</div><button class="mcl" type="button" aria-label="Закрити" onclick="closeM('mHrFtpl')">×</button></div>
+    <div class="fbar" id="hrFtTypes" style="margin-bottom:8px;"></div>
+    <div class="ps" style="margin-bottom:8px;">Шаблон копіюється в нові вакансії цього типу. Відкриті вакансії зберігають свої етапи - їх можна змінити в картці вакансії.</div>
+    <div id="hrFtStages"></div>
+    <div style="display:flex;gap:7px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">
+      <button type="button" class="btn bgh" id="hrFtReset" style="margin-right:auto;" onclick="hrmFunnelTplReset()">Відновити стандартний</button>
+      <button type="button" class="btn bgh" onclick="closeM('mHrFtpl')">Скасувати</button>
+      <button type="button" class="btn bp" onclick="hrmFunnelTplSave()">Зберегти шаблон</button>
+    </div>
+  </div>
+</div>
+
 <!-- Деактивація працівника -->
 <div id="mDeactUser" class="ovl" style="display:none;">
   <div class="mdl su" style="max-width:440px;">
@@ -2410,12 +2424,14 @@ function _callAPI(fn, params, onSuccess, onFailure) {
   var p = _argsToParams(fn, params);
   var url = GAS_API_URL + '?fn=' + encodeURIComponent(fn) + '&p=' + encodeURIComponent(JSON.stringify(p));
 
-  var controller = new AbortController();
-  var timeout = setTimeout(function(){ controller.abort(); }, 30000);
-
   // Файлові функції використовують POST (base64 занадто великий для GET URL)
   var FILE_FNS = ['uploadTaskFile','uploadInfoFile','uploadEmployeePhoto','uploadHrResume'];
   var usePost = FILE_FNS.indexOf(fn) !== -1;
+
+  // Apps Script often needs 10-30 s under the script lock: a short timeout reports a failure
+  // for a write that actually lands, so the wait is generous.
+  var controller = new AbortController();
+  var timeout = setTimeout(function(){ controller.abort(); }, usePost ? 90000 : 60000);
 
   var fetchOpts;
   if (usePost) {
@@ -2444,7 +2460,9 @@ function _callAPI(fn, params, onSuccess, onFailure) {
   })
   .catch(function(e) {
     clearTimeout(timeout);
-    if (e && e.name === 'AbortError') { fail({ message: 'Timeout — файл занадто великий або сервер не відповів' }); }
+    if (e && e.name === 'AbortError') {
+      fail({ timeout: true, message: usePost ? 'Timeout — файл занадто великий або сервер не відповів' : 'Сервер відповідає повільно. Оновіть дані та перевірте, чи зміна збереглася' });
+    }
     else { fail({ message: "Помилка з'єднання: " + (e && e.message) }); }
   });
 }
@@ -2508,6 +2526,7 @@ function _argsToParams(fn, args) {
     'saveHrRequest':           { data:a[0], caller:a[1] },
     'reviewHrRequest':         { id:a[0], action:a[1], payload:a[2], caller:a[3] },
     'updateHrVacancy':         { id:a[0], data:a[1], caller:a[2] },
+    'saveHrmFunnelTemplate':   { type:a[0], stages:a[1], caller:a[2] },
     'checkCandidateDuplicate': { phone:a[0], email:a[1], caller:a[2] },
     'saveHrCandidate':         { data:a[0], caller:a[1] },
     'attachCandidateToVacancy':{ candidateId:a[0], vacancyId:a[1], caller:a[2] },
@@ -2765,7 +2784,14 @@ window.addEventListener('DOMContentLoaded', function() {
     var mform = document.getElementById('mEmpForm');
     if (mform && mform.style.display !== 'none') { e.preventDefault(); closeEmpForm(); return; }
     var mv = document.getElementById('mEmpView');
-    if (mv && mv.style.display !== 'none') { e.preventDefault(); closeEmpView(); }
+    if (mv && mv.style.display !== 'none') { e.preventDefault(); closeEmpView(); return; }
+    var hrTop = hrmTopModal();
+    if (hrTop) { e.preventDefault(); closeM(hrTop.id); }
+  });
+  // Backdrop click closes HRM modals (only when the click lands on the overlay itself).
+  document.addEventListener('mousedown', function(e) {
+    var t = e.target;
+    if (t && t.classList && t.classList.contains('ovl') && /^mHr/.test(t.id || '')) closeM(t.id);
   });
   document.addEventListener('click', function(e) {
     if (document.getElementById('exW') && !document.getElementById('exW').contains(e.target))
@@ -5816,8 +5842,12 @@ function kbMatches(r, q) {
 }
 function kbPersonName(login) {
   if (!login) return '';
-  var u = rawUsers && rawUsers.find(function(x) { return x.login === String(login).toLowerCase().trim(); });
-  return u ? u.name : login;
+  var l = String(login).toLowerCase().trim();
+  var hit = function(x) { return x && String(x.login || '').toLowerCase().trim() === l; };
+  if (me && String(me.login || '').toLowerCase() === l && me.name) return me.name;
+  var u = (rawUsers && rawUsers.find(hit)) ||
+    (typeof hrmUsers === 'function' ? (hrmUsers() || []).find(hit) : null);
+  return u && u.name ? u.name : login;
 }
 function setInfSec(sec) { infSec = sec; renderInfo(); }
 function renderInfo() {
@@ -7927,6 +7957,16 @@ function openM(id){
   }
   el.style.display='flex'; document.body.style.overflow='hidden';
 }
+// Topmost visible HRM modal (highest z-index, later DOM order wins ties).
+function hrmTopModal(){
+  var best=null, bestZ=-1;
+  document.querySelectorAll('.ovl[id^="mHr"]').forEach(function(o){
+    if (o.style.display!=='flex') return;
+    var z=parseInt(o.style.zIndex||'0',10)||0;
+    if (z>=bestZ){ bestZ=z; best=o; }
+  });
+  return best;
+}
 function closeM(id){
   if (id==='mTask' && _taskSavePending) return;
   document.getElementById(id).style.display='none';
@@ -8273,6 +8313,17 @@ function hrmUniq(arr) {
   arr.forEach(function(x) { var s = String(x || '').trim(); if (s && !seen[s]) { seen[s] = 1; out.push(s); } });
   return out.sort(function(a, b) { return a.localeCompare(b, 'uk'); });
 }
+// Transport failure of an HRM write. A timed-out write may still have been saved on the server,
+// so the data is reloaded instead of reporting an error.
+function hrmNetFail(e) {
+  if (e && e.timeout) {
+    toast('Сервер відповідає повільно - оновлюю дані, перевірте результат', 'info');
+    hrmRefreshAll('', null, function() {
+      var rv = document.getElementById('mHrReqView');
+      if (rv && rv.style.display !== 'none' && typeof hrmRenderRequestView === 'function') hrmRenderRequestView();
+    });
+  } else toast('Помилка зʼєднання', 'err');
+}
 function hrmApiFail(r, fallback) {
   if (r && (r.err === 'Акаунт деактивовано' || r.err === 'Не авторизовано')) { toast(r.err, 'err'); logout(); return; }
   toast((r && r.err) || fallback || 'Помилка', 'err');
@@ -8399,7 +8450,7 @@ function hrmDashFilters() {
 function hrmDashMonthOptions(cur) {
   var months = {}, now = hrmToday().substring(0, 7);
   var p = now.split('-').map(Number), base = new Date(Date.UTC(p[0], p[1] - 1, 1));
-  for (var i = -12; i <= 2; i++) {
+  for (var i = -12; i <= 0; i++) {
     var d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + i, 1));
     months[d.toISOString().slice(0, 7)] = 1;
   }
@@ -8407,7 +8458,8 @@ function hrmDashMonthOptions(cur) {
   (src.vacancies || []).forEach(function(v) { [v.openedAt, v.closedAt].forEach(function(x) { var m = String(x || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) months[m] = 1; }); });
   (src.onboarding || []).forEach(function(o) { [o.plannedStartDate, o.actualStartDate, o.completedAt].forEach(function(x) { var m = String(x || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) months[m] = 1; }); });
   if (/^\d{4}-\d{2}$/.test(cur)) months[cur] = 1;
-  return Object.keys(months).sort().reverse().map(function(m) {
+  // KPI are actuals: no future months (planned start dates may point ahead).
+  return Object.keys(months).filter(function(m) { return m <= now || m === cur; }).sort().reverse().map(function(m) {
     var lbl = hrmMonthLabel(m);
     return { v:m, l:lbl ? lbl.charAt(0).toUpperCase() + lbl.slice(1) : m };
   });
@@ -8931,7 +8983,7 @@ function hrmSaveRequest(d, onOk) {
       if (onOk) onOk(r);
       hrmLoad(true);
     })
-    .withFailureHandler(function() { if (sseq !== sessionSeq) return; hrmReqBusy = false; barOff(); toast('Помилка зʼєднання', 'err'); })
+    .withFailureHandler(function(e) { if (sseq !== sessionSeq) return; hrmReqBusy = false; barOff(); hrmNetFail(e); })
     .saveHrRequest(d, me.login);
 }
 
@@ -9028,7 +9080,10 @@ function hrmReviewPanelHtml(r) {
 }
 function hrmUserChecklist(prefix, selected) {
   var sel = {}; (selected || []).forEach(function(l) { sel[String(l).toLowerCase()] = 1; });
-  return '<div class="hrm-checklist" id="' + prefix + 'List">' + hrmUsers().map(function(u) {
+  // Selected users first so they are visible without scrolling; stable otherwise.
+  var users = hrmUsers().map(function(u, i) { return { u: u, i: i, s: sel[String(u.login).toLowerCase()] ? 0 : 1 }; })
+    .sort(function(a, b) { return a.s - b.s || a.i - b.i; }).map(function(x) { return x.u; });
+  return '<div class="hrm-checklist" id="' + prefix + 'List">' + users.map(function(u) {
     return '<label><input type="checkbox" data-login="' + hs(u.login) + '"' + (sel[String(u.login).toLowerCase()] ? ' checked' : '') + '> ' +
       hs(u.name) + ' <span style="color:var(--tx3);">' + hs(u.dept || '') + '</span></label>';
   }).join('') + '</div>';
@@ -9067,7 +9122,7 @@ function hrmReview(action) {
         else if (document.getElementById('mHrReqView').style.display !== 'none') hrmRenderRequestView();
       });
     })
-    .withFailureHandler(function() { if (sseq !== sessionSeq) return; hrmReqBusy = false; barOff(); toast('Помилка зʼєднання', 'err'); })
+    .withFailureHandler(function(e) { if (sseq !== sessionSeq) return; hrmReqBusy = false; barOff(); hrmNetFail(e); })
     .reviewHrRequest(r.id, action, payload, me.login);
 }
 
@@ -9103,6 +9158,7 @@ function hrmRenderVacancies() {
   hrmFillSelect('hrVacFC', hrmUniq(all.map(function(v) { return v.city; })), 'Всі міста');
   hrmFillSelect('hrVacFR', hrmRecruiters().map(function(u) { return { v:u.login, l:u.name }; }), 'Всі рекрутери');
   var vfr = document.getElementById('hrVacFR'), vc = hrmCaps();
+  var ftb = document.getElementById('hrVacFtpl'); if (ftb) ftb.style.display = vc.isHr ? '' : 'none';
   if (vfr) vfr.style.display = (vc.isHr || vc.isMgr) ? '' : 'none';
   hrmFillSelect('hrVacFP', HRM_PRIORITIES, 'Всі пріоритети');
   var q = hrmVal('hrVacSr') || '', fd = hrmVal('hrVacFD') || '', fc = hrmVal('hrVacFC') || '';
@@ -9248,12 +9304,20 @@ function hrmRenderVacancyView() {
   var reqBtn = document.getElementById('hrVcReq'); if (reqBtn) reqBtn.style.display = hrmRequestById(v.requestId) ? '' : 'none';
 }
 var HRM_CAND_HIDDEN_TEXT = 'Кандидати видно замовнику та інтервʼюерам';
+// The stage editor serves the vacancy card ('vac') and the HR funnel template modal ('ftpl').
+var hrmStMode = 'vac', hrmFt = null;
+function hrmStObj() { return hrmStMode === 'ftpl' ? hrmFt : hrmVacEdit; }
+function hrmStRerender() { if (hrmStMode === 'ftpl') hrmRenderFunnelTpl(); else hrmRenderStages(true); }
 function hrmRenderStages(editable) {
-  var el = document.getElementById('hrVcStages'); if (!el || !hrmVacEdit) return;
-  var st = hrmVacEdit.stages, vId = hrmVacEdit.id;
-  var apps = ((hrm.data && hrm.data.applications) || []).filter(function(a) { return a.vacancyId === vId; });
+  if (!hrmVacEdit) return;
+  hrmStMode = 'vac';
+  hrmPaintStages(document.getElementById('hrVcStages'), hrmVacEdit.stages, editable, 'hrVcNewStage', hrmVacEdit.id);
+}
+function hrmPaintStages(el, st, editable, newInpId, vId) {
+  if (!el) return;
+  var apps = vId ? ((hrm.data && hrm.data.applications) || []).filter(function(a) { return a.vacancyId === vId; }) : [];
   // Callers without access to the vacancy's candidates get a hint instead of misleading zero counters.
-  var vv = hrmVacancyById(vId), hidden = !!vv && vv.candidatesAccess === 'none';
+  var vv = vId ? hrmVacancyById(vId) : null, hidden = !!vv && vv.candidatesAccess === 'none', noCounts = hidden || !vId;
   el.innerHTML = (hidden ? '<div class="ps" id="hrVcCandHidden" style="margin-bottom:6px;">' + HRM_CAND_HIDDEN_TEXT + '</div>' : '') +
     '<div class="hrm-stages">' + st.map(function(s, i) {
     var fixed = hrmStageFixed(s);
@@ -9262,7 +9326,7 @@ function hrmRenderStages(editable) {
     return '<div class="hrm-stage">' +
       '<span class="hrm-stage-n">' + (i + 1) + '</span>' +
       (editable ? '<input class="inp" value="' + hs(s.name) + '" maxlength="60" oninput="hrmStageName(' + i + ',this.value)">' : '<span class="hrm-stage-nm">' + hs(s.name) + '</span>') +
-      (hidden ? '' : '<span class="hrm-tag" style="background:var(--sf2);color:var(--tx2);" title="Кандидатів на етапі">' + stCnt + '</span>') +
+      (noCounts ? '' : '<span class="hrm-tag" style="background:var(--sf2);color:var(--tx2);" title="Кандидатів на етапі">' + stCnt + '</span>') +
       (tag ? '<span class="hrm-tag">' + tag + '</span>' : '') +
       (!fixed ? '<label class="hrm-opt"><input type="checkbox"' + (s.optional ? ' checked' : '') + (editable ? '' : ' disabled') + ' onchange="hrmStageOpt(' + i + ',this.checked)"> можна пропустити</label>' : '') +
       (editable && !fixed ? '<span class="hrm-stage-btns">' +
@@ -9271,22 +9335,22 @@ function hrmRenderStages(editable) {
         '<button type="button" class="btn bgh bsm" style="color:var(--rd);" title="Видалити" aria-label="Видалити етап" onclick="hrmStageDel(' + i + ')">×</button></span>' : '') +
       '</div>';
   }).join('') + '</div>' +
-  (editable ? '<div style="display:flex;gap:7px;margin-top:7px;"><input id="hrVcNewStage" class="inp" maxlength="60" placeholder="Новий етап, напр. Перевірка СБ">' +
+  (editable ? '<div style="display:flex;gap:7px;margin-top:7px;"><input id="' + newInpId + '" class="inp" maxlength="60" placeholder="Новий етап, напр. Перевірка СБ">' +
     '<button type="button" class="btn bgh bsm" style="white-space:nowrap;" onclick="hrmStageAdd()">+ Додати етап</button></div>' : '');
 }
-function hrmStageName(i, val) { if (hrmVacEdit && hrmVacEdit.stages[i]) hrmVacEdit.stages[i].name = String(val || ''); }
-function hrmStageOpt(i, on) { if (hrmVacEdit && hrmVacEdit.stages[i]) hrmVacEdit.stages[i].optional = !!on; }
+function hrmStageName(i, val) { var o = hrmStObj(); if (o && o.stages[i]) o.stages[i].name = String(val || ''); }
+function hrmStageOpt(i, on) { var o = hrmStObj(); if (o && o.stages[i]) o.stages[i].optional = !!on; }
 function hrmStageMove(i, dir) {
-  var st = hrmVacEdit.stages, j = i + dir;
+  var st = hrmStObj().stages, j = i + dir;
   if (j < 0 || j >= st.length || hrmStageFixed(st[j])) return;
   var tmp = st[i]; st[i] = st[j]; st[j] = tmp;
-  hrmRenderStages(true);
+  hrmStRerender();
 }
-function hrmStageDel(i) { hrmVacEdit.stages.splice(i, 1); hrmRenderStages(true); }
+function hrmStageDel(i) { hrmStObj().stages.splice(i, 1); hrmStRerender(); }
 function hrmStageAdd() {
-  var inp = document.getElementById('hrVcNewStage'), name = inp ? String(inp.value || '').trim() : '';
+  var inp = document.getElementById(hrmStMode === 'ftpl' ? 'hrFtNewStage' : 'hrVcNewStage'), name = inp ? String(inp.value || '').trim() : '';
   if (!name) { toast('Вкажіть назву етапу', 'err'); return; }
-  var st = hrmVacEdit.stages;
+  var st = hrmStObj().stages;
   if (st.length >= 20) { toast('Максимум 20 етапів', 'err'); return; }
   var used = {}; st.forEach(function(s) { used[s.key] = 1; });
   var n = 1; while (used['custom_' + n]) n++;
@@ -9294,7 +9358,46 @@ function hrmStageAdd() {
   var pos = st.length;
   for (var i = 0; i < st.length; i++) if (st[i].triggersOnboarding || st[i].hired) { pos = i; break; }
   st.splice(pos, 0, { key:'custom_' + n, name:name.substring(0, 60), optional:false });
-  hrmRenderStages(true);
+  hrmStRerender();
+}
+
+// ══════════════ FUNNEL TEMPLATES (HR, ТЗ п.42) ══════════════
+var HRM_FUNNEL_TYPES = [{ v:'expert', l:'Експертна' }, { v:'mass', l:'Масова' }];
+function hrmFunnelTplOf(type) {
+  var f = hrm.data && hrm.data.constants && hrm.data.constants.funnels;
+  return (f && f[type]) || null;
+}
+function hrmOpenFunnelTpl(type) {
+  if (!hrmCaps().isHr) { toast('Шаблони воронок налаштовує HR', 'err'); return; }
+  var t = type || (hrmFt && hrmFt.type) || 'expert', tpl = hrmFunnelTplOf(t);
+  if (!tpl) { toast('Шаблон ще не завантажено', 'err'); return; }
+  hrmFt = { type:t, stages:JSON.parse(JSON.stringify(tpl.stages || [])), custom:!!tpl.custom };
+  hrmRenderFunnelTpl();
+  if (!hrmModalOpen('mHrFtpl')) openM('mHrFtpl');
+}
+function hrmRenderFunnelTpl() {
+  if (!hrmFt) return;
+  hrmStMode = 'ftpl';
+  var types = document.getElementById('hrFtTypes');
+  if (types) types.innerHTML = HRM_FUNNEL_TYPES.map(function(x) {
+    var on = x.v === hrmFt.type;
+    return '<button type="button" class="fch' + (on ? ' on' : '') + '" aria-pressed="' + on + '" onclick="hrmOpenFunnelTpl(\'' + x.v + '\')">' + hs(x.l) + '</button>';
+  }).join('') + (hrmFt.custom ? '<span class="ps" style="margin-left:6px;">змінено HR</span>' : '<span class="ps" style="margin-left:6px;">стандартний</span>');
+  hrmPaintStages(document.getElementById('hrFtStages'), hrmFt.stages, true, 'hrFtNewStage', null);
+  var rs = document.getElementById('hrFtReset'); if (rs) rs.disabled = !hrmFt.custom;
+}
+function hrmFunnelTplSave() {
+  if (!hrmFt) return;
+  var bad = hrmFt.stages.filter(function(s) { return !String(s.name || '').trim(); })[0];
+  if (bad) { toast('У кожного етапу має бути назва', 'err'); return; }
+  var stages = hrmFt.stages.map(function(s) { return { key:s.key, name:String(s.name).trim(), optional:!!s.optional }; });
+  hrmCall('saveHrmFunnelTemplate', [hrmFt.type, stages], function() { closeM('mHrFtpl'); hrmRefreshAll('Шаблон воронки збережено'); });
+}
+function hrmFunnelTplReset() {
+  if (!hrmFt || !hrmFt.custom) return;
+  if (!confirm('Відновити стандартні етапи шаблону? Відкриті вакансії не зміняться.')) return;
+  var type = hrmFt.type;
+  hrmCall('saveHrmFunnelTemplate', [type, null], function() { hrmRefreshAll('Стандартний шаблон відновлено', null, function() { hrmOpenFunnelTpl(type); }); });
 }
 function hrmRenderKbLinks(editable) {
   var el = document.getElementById('hrVcKb'); if (!el || !hrmVacEdit) return;
@@ -9377,7 +9480,7 @@ function hrmSaveVacancy() {
       closeM('mHrVac');
       hrmLoad(true);
     })
-    .withFailureHandler(function() { if (sseq !== sessionSeq) return; hrmVacBusy = false; barOff(); toast('Помилка зʼєднання', 'err'); })
+    .withFailureHandler(function(e) { if (sseq !== sessionSeq) return; hrmVacBusy = false; barOff(); hrmNetFail(e); })
     .updateHrVacancy(v.id, d, me.login);
 }
 function hrmVacOpenRequest() {
@@ -9402,7 +9505,7 @@ var HRM_ONB_TABS = [
   { key:'cancel', label:'Скасовано', st:['Скасовано'] },
   { key:'all', label:'Усі', st:null }
 ];
-var HRM_P3_MODALS = ['mHrCandForm','mHrCand','mHrStageDate','mHrStart','mHrClose','mHrPrompt','mHrOnb','mHrOnbTask','mHrTpl'];
+var HRM_P3_MODALS = ['mHrCandForm','mHrCand','mHrStageDate','mHrStart','mHrClose','mHrPrompt','mHrOnb','mHrOnbTask','mHrTpl','mHrFtpl'];
 ['В роботі:cw','Найнято:cd','Відбір завершено:cc','Очікує виходу:cf','На адаптації:cw','Завершено:cd','Скасовано:cc',
  'Заплановано:cwait','Готово:cd'].forEach(function(p) { var i = p.indexOf(':'); HRM_CHIP[p.slice(0, i)] = p.slice(i + 1); });
 
@@ -9499,11 +9602,12 @@ function hrmCall(fn, args, onOk, onFail) {
       if (!r || !r.ok) { if (onFail && onFail(r) === true) return; hrmApiFail(r, 'Не вдалося виконати дію'); return; }
       if (onOk) onOk(r);
     })
-    .withFailureHandler(function() {
+    .withFailureHandler(function(e) {
       if (sseq !== sessionSeq) return;
       hrmBusy = false; barOff();
       if (onFail) onFail(null);
-      toast('Помилка зʼєднання', 'err');
+      // A timed-out write may still have been saved on the server: reload instead of reporting a failure.
+      hrmNetFail(e);
     });
   runner[fn].apply(runner, (args || []).concat([me.login]));
   return true;
@@ -9582,9 +9686,12 @@ function hrmBgNext(key) {
       if (!hrmBgPending(key)) { hrmBg.saved[key] = Date.now(); setTimeout(hrmSyncSaveMarks, 1900); }
     } else {
       hrmBg.q[key] = []; delete hrmBg.patch[key]; delete hrmBg.saved[key]; hrmBg.stale = true;
-      if (job.undo) hrmBgPatch(job.kind, job.id, job.undo);
+      // After a timeout the change may have landed: keep the patch until the reload shows the truth.
+      if (job.undo && !(job.timedOut)) hrmBgPatch(job.kind, job.id, job.undo);
       hrmBgRender();
-      if (r) hrmApiFail(r, 'Не вдалося зберегти зміну'); else toast('Помилка зʼєднання, зміну не збережено', 'err');
+      if (r) hrmApiFail(r, 'Не вдалося зберегти зміну');
+      else if (job.timedOut) toast('Сервер відповідає повільно - оновлюю дані, перевірте результат', 'info');
+      else toast('Помилка зʼєднання, зміну не збережено', 'err');
     }
     hrmBgNext(key);
     hrmSyncSaveMarks();
@@ -9593,7 +9700,7 @@ function hrmBgNext(key) {
       else hrmBgRender();
     }
   }
-  var runner = google.script.run.withSuccessHandler(done).withFailureHandler(function() { done(null); });
+  var runner = google.script.run.withSuccessHandler(done).withFailureHandler(function(e) { job.timedOut = !!(e && e.timeout); done(null); });
   runner[job.fn].apply(runner, job.args.concat([me.login]));
 }
 // Sync open candidate/onboarding modals directly from updated state before async refetch returns.
@@ -9617,9 +9724,10 @@ function _hrmSyncOpenFromBootstrap() {
 }
 
 // After a mutation: reload the bootstrap, then refresh whichever HRM cards are open.
-function hrmRefreshAll(msg, opts) {
+function hrmRefreshAll(msg, opts, after) {
   if (msg) toast(msg, 'ok');
   hrmLoad(true, function() {
+    if (after) after();
     _hrmSyncOpenFromBootstrap();
     if (!(opts && opts.skipModalFetch)) {
       if (hrmCand && hrmModalOpen('mHrCand')) hrmFetchCandidate();
@@ -9672,7 +9780,7 @@ function hrmRenderFunnel() {
     var c = hrmCandById(a.candidateId) || {};
     return hrmMatch(q, [c.fullName, c.source, a.nextAction]);
   });
-  if (empty) { empty.style.display = apps.length ? 'none' : ''; empty.textContent = q ? 'Нікого не знайдено' : (v.candidatesAccess === 'none' ? HRM_CAND_HIDDEN_TEXT : 'Кандидатів у воронці ще немає'); }
+  if (empty) { empty.style.display = apps.length ? 'none' : ''; empty.textContent = q ? 'Нікого не знайдено' : (v.candidatesAccess === 'none' ? HRM_CAND_HIDDEN_TEXT : v.candidatesAccess === 'handed' ? 'Кандидатів на оцінку вам ще не передано: вони зʼявляться тут з етапу «Співбесіда»' : 'Кандидатів у воронці ще немає'); }
   if (hrmFunMode === 'list') {
     board.style.display = 'none';
     if (listWrap) listWrap.style.display = apps.length ? '' : 'none';
@@ -9797,7 +9905,7 @@ function hrmRequestMove(appId, toKey) {
   if (a.selectionStatus !== 'В роботі') { toast('Відбір по кандидату вже завершено', 'err'); return; }
   if (a.stage === toKey) return;
   var st = hrmStageObj(v, toKey); if (!st) return;
-  if (st.hired) { toast('Вихід на роботу підтверджується кнопкою «Підтвердити вихід на роботу»', 'info'); return; }
+  if (st.hired) { toast(hrmCaps().isHr ? 'Вихід на роботу підтверджується кнопкою «Підтвердити вихід на роботу»' : 'Фактичний вихід на роботу підтверджує HR', 'info'); return; }
   var moveErr = hrmStageMoveErr(v, a, toKey);
   if (moveErr) { toast(moveErr, 'err'); return; }
   if (st.triggersOnboarding) { hrmOpenStageDate(a, v, st); return; }
@@ -10226,9 +10334,11 @@ function hrmCandAppHtml(a, v, c) {
   if (afull && active && trig && hrmStageIdx(v, a.stage) < hrmStageIdx(v, trig.key))
     acts.push('<button type="button" class="btn bp" onclick="hrmRequestMove(\'' + hs(a.id) + '\',\'' + hs(trig.key) + '\')">' + (v.type === 'mass' ? 'Погодити вихід' : 'Підтвердити прийняття оферу') + '</button>');
   var onb = hrmOnbById(a.onboardingId);
-  if (afull && active && a.onboardingId && trig && a.stage === trig.key && (!onb || onb.status === 'Очікує виходу'))
-    acts.push('<button type="button" class="btn bp" onclick="hrmOpenStart(\'' + hs(a.onboardingId) + '\',\'' + hs(c.fullName || '') + '\')">Підтвердити вихід на роботу</button>',
-      '<button type="button" class="btn bgh" onclick="hrmChangeStartDate(\'' + hs(a.id) + '\')">Змінити дату виходу</button>');
+  if (afull && active && a.onboardingId && trig && a.stage === trig.key && (!onb || onb.status === 'Очікує виходу')) {
+    // ТЗ: the actual start date is confirmed by HR; the recruiter may only move the planned date.
+    if (hrmCaps().isHr) acts.push('<button type="button" class="btn bp" onclick="hrmOpenStart(\'' + hs(a.onboardingId) + '\',\'' + hs(c.fullName || '') + '\')">Підтвердити вихід на роботу</button>');
+    acts.push('<button type="button" class="btn bgh" onclick="hrmChangeStartDate(\'' + hs(a.id) + '\')">Змінити дату виходу</button>');
+  }
   if (a.onboardingId && onb) acts.push('<button type="button" class="btn bgh" onclick="hrmOpenOnboarding(\'' + hs(a.onboardingId) + '\')">Картка адаптації</button>');
   acts.push('<button type="button" class="btn bgh" onclick="hrmCandToFunnel(\'' + hs(a.vacancyId) + '\')">До воронки</button>');
   if (afull && active) acts.push('<button type="button" class="btn bdn" onclick="hrmOpenClose(\'' + hs(a.id) + '\')">Закрити відбір</button>');
@@ -10510,7 +10620,7 @@ function hrmRenderOnboardingCard() {
   // actions
   var acts = [];
   if (rt.full && o.status === 'Очікує виходу') {
-    acts.push('<button type="button" class="btn bp" onclick="hrmOpenStart(\'' + hs(o.id) + '\',\'' + hs(o.fullName || '') + '\')">Підтвердити фактичний вихід</button>');
+    if (hrmCaps().isHr) acts.push('<button type="button" class="btn bp" onclick="hrmOpenStart(\'' + hs(o.id) + '\',\'' + hs(o.fullName || '') + '\')">Підтвердити фактичний вихід</button>');
     acts.push('<button type="button" class="btn bdn" onclick="hrmCancelPreboarding()">Скасувати передвихідну адаптацію</button>');
   }
   if (rt.manage && o.status === 'На адаптації') acts.push('<button type="button" class="btn bp" onclick="hrmCompleteOnb()">Завершити адаптацію</button>');
@@ -10967,7 +11077,7 @@ function _hrmDemo(fn, p) {
     'reviewHrRequest','updateHrVacancy','checkCandidateDuplicate','saveHrCandidate','attachCandidateToVacancy','moveCandidateStage',
     'saveInterviewFeedback','closeCandidateSelection','uploadHrResume','confirmCandidateStart','cancelPreboarding','updateHrOnboarding','saveOnboardingTask',
     'toggleOnboardingTask','completeOnboarding','saveChecklistTemplate','deleteChecklistTemplate','getHrDashboard',
-    'addCandidateNote','deleteCandidateNote'];
+    'addCandidateNote','deleteCandidateNote','saveHrmFunnelTemplate'];
   if (HRM_FNS.indexOf(fn) === -1) return null;
   var db = _hrmDemoDb(), now = new Date().toISOString().slice(0, 16).replace('T', ' ');
   var find = function(list, id) { return list.filter(function(x) { return x.id === id; })[0] || null; };
@@ -11065,6 +11175,21 @@ function _hrmDemo(fn, p) {
         return { ok:true, id:rr.id, status:rr.status, vacancyId:vid };
       } else return { ok:false, err:'Невідома дія' };
       return { ok:true, id:rr.id, status:rr.status };
+    case 'saveHrmFunnelTemplate':
+      var ftT = p[0], ftF = db.constants.funnels[ftT];
+      if (!ftF) return { ok:false, err:'Невідомий тип воронки' };
+      if (!db.funnelsBase) db.funnelsBase = _hrmDemoClone(db.constants.funnels);
+      if (p[1] === null || p[1] === undefined) { db.constants.funnels[ftT] = _hrmDemoClone(db.funnelsBase[ftT]); }
+      else {
+        ftF.stages = _hrmDemoClone(p[1]).map(function(x) {
+          var b = db.funnelsBase[ftT].stages.filter(function(y) { return y.key === x.key; })[0] || {};
+          if (b.triggersOnboarding) x.triggersOnboarding = true;
+          if (b.hired) x.hired = true;
+          return x;
+        });
+        ftF.custom = true;
+      }
+      return { ok:true, template:_hrmDemoClone(db.constants.funnels[ftT]) };
     case 'updateHrVacancy':
       var vv = find(db.vacancies, p[0]), vd = p[1] || {};
       if (!vv) return { ok:false, err:'Не знайдено' };

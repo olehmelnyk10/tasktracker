@@ -278,7 +278,7 @@ describe('HRM phase 5: dashboard drill-down and CSV export', () => {
     const a = addCandidate(t, vacancyId, '+380671112233', '@SUM(1+1)');
     ['screening', 'interview', 'offer'].forEach(s => move(t, a.applicationId, s));
     const off = move(t, a.applicationId, 'offer_accepted', { plannedStartDate: '2026-01-10' });
-    assert.equal(t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'rec').ok, true);
+    assert.equal(t.api.confirmCandidateStart(off.onboardingId, '2026-01-10', false, 'hr').ok, true);
     return { t, vacancyId, a, off };
   }
 
@@ -400,6 +400,8 @@ describe('HRM phase 5: rights isolation matrix', () => {
 
   it('dept manager: masked candidates, no phone search; recruiter and HR: full', () => {
     const { t, A, B } = world();
+    move(t, B.applicationId, 'screening');
+    move(t, B.applicationId, 'interview');
     const m = t.api.getHrmBootstrap('', 'mgr');
     assert.equal(m.candidates.length, 2);
     assert.ok(m.candidates.every(c => c.phone === undefined && c.email === undefined));

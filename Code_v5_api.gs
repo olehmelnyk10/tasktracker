@@ -99,6 +99,7 @@ function _route(fn, p) {
     case "saveHrRequest":           return _ok(saveHrRequest(p.data, p.caller));
     case "reviewHrRequest":         return _ok(reviewHrRequest(p.id, p.action, p.payload||{}, p.caller));
     case "updateHrVacancy":         return _ok(updateHrVacancy(p.id, p.data, p.caller));
+    case "saveHrmFunnelTemplate":   return _ok(saveHrmFunnelTemplate(p.type, p.stages === undefined ? null : p.stages, p.caller));
     case "checkCandidateDuplicate": return _ok(checkCandidateDuplicate(p.phone||"", p.email||"", p.caller));
     case "saveHrCandidate":         return _ok(saveHrCandidate(p.data, p.caller));
     case "attachCandidateToVacancy":return _ok(attachCandidateToVacancy(p.candidateId, p.vacancyId, p.caller));
@@ -4460,10 +4461,38 @@ const HRM_DEFAULT_CHECKLIST = _hrmDeepFreeze({
   ]
 });
 
+// HR-configured funnel templates (ТЗ п.42) are kept in ScriptProperties as stage lists;
+// a missing or broken override falls back to the built-in template.
+const HRM_FUNNEL_TPL_PROP = "hrmFunnelTpl_";
+let _hrmFunnelOverrides = null;
+
+function _hrmFunnelOverride(type) {
+  if (!_hrmFunnelOverrides) _hrmFunnelOverrides = {};
+  if (!(type in _hrmFunnelOverrides)) {
+    let stages = null;
+    try {
+      const raw = PropertiesService.getScriptProperties().getProperty(HRM_FUNNEL_TPL_PROP + type);
+      if (raw) stages = _hrmValidateStages(raw, type);
+    } catch (e) { stages = null; }
+    _hrmFunnelOverrides[type] = stages;
+  }
+  return _hrmFunnelOverrides[type];
+}
+
+// Built-in stages of a funnel type (the system keys every vacancy funnel must keep).
+function _hrmBuiltinStages(type) {
+  const t = HRM_FUNNEL_TEMPLATES[String(type || "")] || HRM_FUNNEL_TEMPLATES.expert;
+  return _hrmClone(t.stages);
+}
+
 // Копія шаблону воронки (для запису у вакансію / редагування). null — невідомий тип.
 function _hrmFunnelTemplate(type) {
   const t = HRM_FUNNEL_TEMPLATES[String(type || "")];
-  return t ? _hrmClone(t) : null;
+  if (!t) return null;
+  const out = _hrmClone(t);
+  const custom = _hrmFunnelOverride(t.key);
+  if (custom) { out.stages = _hrmClone(custom); out.custom = true; }
+  return out;
 }
 
 function _hrmUid(prefix) {
@@ -4982,23 +5011,35 @@ function _hrmScope(ctx) {
     if (ctx.isMgr && (r.dept === u.dept || _hrmLogin(r.customerLogin) === me)) { req[r.id] = true; return; }
   });
 
-  // Candidates are visible below "full" only to those they were handed over to for evaluation:
-  // the vacancy customer and vacancy interviewers (all candidates), an interviewer of a single
-  // candidate (that candidate only) and the directorate (all, masked). Seeing the vacancy card
-  // (same dept / request author) does not grant access to its candidates.
-  // vacCand: "all" | "own" | "none" - which candidates of the vacancy the caller sees.
-  const vacCand = {};
+  // Candidates are visible below "full" only to those they were handed over to for evaluation
+  // (ТЗ: "кандидати, передані йому на оцінку"): the vacancy customer and vacancy interviewers see
+  // candidates that reached the interview stage, an interviewer of a single candidate sees that
+  // candidate, the directorate sees all (masked). Seeing the vacancy card (same dept / request
+  // author) does not grant access to its candidates.
+  // vacCand: "all" | "handed" | "own" | "none" - which candidates of the vacancy the caller sees.
+  const vacCand = {}, handoverIdx = {};
   vacs.forEach(v => {
     const lv = vac[v.id];
-    if (lv === "full" || ctx.isDir || _hrmLogin(v.customerLogin) === me ||
-      _hrmLogins(v.interviewers).indexOf(me) !== -1) vacCand[v.id] = "all";
-    else vacCand[v.id] = "none";
+    if (lv === "full" || ctx.isDir) vacCand[v.id] = "all";
+    else if (_hrmLogin(v.customerLogin) === me || _hrmLogins(v.interviewers).indexOf(me) !== -1) {
+      vacCand[v.id] = "handed";
+      handoverIdx[v.id] = _hrmHandoverIdx(_hrmVacStages(v));
+    } else vacCand[v.id] = "none";
   });
+  const vacStagesCache = {};
+  const stageIdxOf = a => {
+    const v = vacById[a.vacancyId];
+    if (!v) return -1;
+    const stages = vacStagesCache[v.id] || (vacStagesCache[v.id] = _hrmVacStages(v));
+    const f = _hrmStage(stages, a.stage);
+    return f ? f.idx : -1;
+  };
   const app = {};
   apps.forEach(a => {
-    const lv = vac[a.vacancyId];
+    const lv = vac[a.vacancyId], vc = vacCand[a.vacancyId];
     if (lv === "full") app[a.id] = "full";
-    else if (vacCand[a.vacancyId] === "all" || _hrmLogins(a.interviewers).indexOf(me) !== -1) app[a.id] = "mgr";
+    else if (vc === "all" || _hrmLogins(a.interviewers).indexOf(me) !== -1 ||
+      (vc === "handed" && stageIdxOf(a) >= handoverIdx[a.vacancyId])) app[a.id] = "mgr";
   });
   apps.forEach(a => { if (app[a.id] && vacCand[a.vacancyId] === "none") vacCand[a.vacancyId] = "own"; });
   // Інтервʼюер окремого кандидата бачить картку вакансії (обмежено), але лише свої застосунки в ній.
@@ -5103,7 +5144,18 @@ function _hrmFunnelStages(type) {
 function _hrmVacStages(v) {
   const custom = _hrmJson(v.stages, null);
   if (Array.isArray(custom) && custom.length) return custom;
-  return _hrmFunnelStages(v.funnelType || v.type);
+  // Legacy rows without stored stages keep the built-in funnel: a later template edit must not
+  // move candidates of an existing vacancy.
+  return _hrmBuiltinStages(v.funnelType || v.type);
+}
+
+// First stage where a candidate is handed over to the customer for evaluation: the interview stage
+// of the template (or a custom stage named "Співбесіда..."), otherwise the third stage.
+function _hrmHandoverIdx(stages) {
+  for (let i = 0; i < stages.length; i++) {
+    if (String(stages[i].key) === "interview" || /^співбесід/i.test(String(stages[i].name || "").trim())) return i;
+  }
+  return Math.min(2, Math.max(stages.length - 1, 0));
 }
 
 function _hrmStage(stages, keyOrName) {
@@ -5586,7 +5638,7 @@ function updateHrVacancy(id, data, callerLogin) {
 function _hrmValidateStages(raw, type) {
   const list = Array.isArray(raw) ? raw : _hrmJson(raw, null);
   if (!Array.isArray(list) || !list.length) throw new Error("Некоректний список етапів");
-  const tpl = _hrmFunnelStages(type);
+  const tpl = _hrmBuiltinStages(type);
   const seen = {};
   const out = list.slice(0, 20).map(s => {
     const key = String(s && s.key || "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
@@ -5605,6 +5657,29 @@ function _hrmValidateStages(raw, type) {
   });
   if (out[0].key !== "new" || !out[out.length - 1].hired) throw new Error("Воронка має починатися етапом «Новий» і закінчуватися виходом");
   return out;
+}
+
+// HR edits the funnel template of a type; new vacancies copy it, existing vacancies keep their stages.
+// stages: list of { key, name, optional } or null to restore the built-in template.
+function saveHrmFunnelTemplate(type, stages, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr) return { ok: false, err: "Шаблони воронок налаштовує HR" };
+    const t = String(type || "");
+    if (!HRM_FUNNEL_TEMPLATES[t]) return { ok: false, err: "Невідомий тип воронки" };
+    const props = PropertiesService.getScriptProperties();
+    const before = _hrmFunnelTemplate(t).stages;
+    let next = null;
+    if (stages === null || stages === undefined || stages === "") props.deleteProperty(HRM_FUNNEL_TPL_PROP + t);
+    else {
+      next = _hrmValidateStages(stages, t);
+      props.setProperty(HRM_FUNNEL_TPL_PROP + t, JSON.stringify(next));
+    }
+    if (_hrmFunnelOverrides) delete _hrmFunnelOverrides[t];
+    const tpl = _hrmFunnelTemplate(t);
+    _hrmAudit(ctx.me, "funnelTemplate", t, next ? "update" : "reset", "stages",
+      JSON.stringify(before), JSON.stringify(tpl.stages), "");
+    return { ok: true, template: tpl };
+  });
 }
 
 // ── Кандидати ──
@@ -6113,6 +6188,8 @@ function confirmCandidateStart(appIdOrOnboardingId, actualDate, createEmployeeFl
       return { ok: false, err: HRM_NOT_FOUND };
     }
     _hrmOnbAccess(ctx, onb, "full");
+    // ТЗ: "HR підтверджує фактичну дату виходу" - the recruiter only manages the planned date.
+    if (!ctx.isHr) return { ok: false, err: "Фактичний вихід на роботу підтверджує HR" };
     if (onb.status !== "Очікує виходу") return { ok: false, err: "Картка онбордингу в статусі «" + onb.status + "»" };
     const date = actualDate ? _hrmDate(actualDate, "Фактична дата виходу") : _hrmToday();
     const A = ctx.t("HR_CandidateVacancies"), V = ctx.t("HR_Vacancies"), O = ctx.t("HR_Onboarding");

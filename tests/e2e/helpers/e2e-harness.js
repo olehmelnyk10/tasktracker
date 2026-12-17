@@ -179,6 +179,8 @@ async function attachHarness(page, seed = {}) {
   });
 
   const nextFailures = new Map();
+  // Artificial response delay in ms, to reproduce the latency of the real Apps Script backend.
+  let latencyMs = seed.latencyMs || 0;
 
   await page.route('https://drive.google.com/thumbnail**', async (route) => {
     await route.fulfill({
@@ -219,6 +221,7 @@ async function attachHarness(page, seed = {}) {
       }
 
       const output = sandbox.api._route(fn, p);
+      if (latencyMs) await new Promise((r) => setTimeout(r, latencyMs));
       const jsonText = output && typeof output.getContent === 'function'
         ? output.getContent()
         : JSON.stringify(output);
@@ -242,6 +245,9 @@ async function attachHarness(page, seed = {}) {
   return {
     async open(urlPath = '/') {
       await page.goto(urlPath);
+    },
+    setLatency(ms) {
+      latencyMs = ms || 0;
     },
     failNext(fn, errMessage = 'Simulated API error') {
       nextFailures.set(fn, errMessage);

@@ -168,6 +168,16 @@ button.hrm-kpi:hover,button.hrm-kpi:focus-visible{border-color:rgba(247,132,17,.
 .hrm-card:hover,.hrm-card:focus-visible{border-color:rgba(247,132,17,.5);outline:none;}
 .hrm-card[draggable="true"]{cursor:grab;}
 .hrm-card.hrm-dragging{opacity:.45;}
+.hrm-col.hrm-nodrop{opacity:.4;}
+.hrm-col.hrm-nodrop .hrm-col-h::after{content:'недоступно';order:1;font-size:9px;font-weight:600;color:var(--tx3);margin-left:auto;margin-right:6px;}
+.hrm-col.hrm-nodrop .hrm-col-h b{order:2;}
+.hrm-card.is-saving{border-color:rgba(247,132,17,.6);}
+.hrm-save-ind{display:none;align-items:center;gap:5px;font-size:10px;font-weight:600;color:var(--ac2);}
+.is-saving .hrm-save-ind,.is-saved .hrm-save-ind{display:inline-flex;}
+.is-saved .hrm-save-ind{color:var(--gr);}
+.is-saving .hrm-save-ind::before{content:'';width:9px;height:9px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:hrmspin .7s linear infinite;}
+@keyframes hrmspin{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){.is-saving .hrm-save-ind::before{animation:none;}}
 .hrm-card.is-off{opacity:.6;}
 .hrm-card-n{font-size:12px;font-weight:700;color:var(--tx);}
 .hrm-card-s{font-size:10px;color:var(--tx3);}
@@ -1773,7 +1783,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
     </div>
     <div style="display:flex;gap:7px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">
       <button type="button" class="btn bgh" onclick="closeM('mHrStageDate')">Скасувати</button>
-      <button type="button" class="btn bp" onclick="hrmStageDateOk()">Підтвердити</button>
+      <button type="button" class="btn bp" id="hrSdOk" onclick="hrmStageDateOk()">Підтвердити</button>
     </div>
   </div>
 </div>
@@ -9359,7 +9369,7 @@ var HRM_P3_MODALS = ['mHrCandForm','mHrCand','mHrStageDate','mHrStart','mHrClose
 ['В роботі:cw','Найнято:cd','Відбір завершено:cc','Очікує виходу:cf','На адаптації:cw','Завершено:cd','Скасовано:cc',
  'Заплановано:cwait','Готово:cd'].forEach(function(p) { var i = p.indexOf(':'); HRM_CHIP[p.slice(0, i)] = p.slice(i + 1); });
 
-var hrmFunMode = 'board', hrmBusy = false, hrmDragApp = null;
+var hrmFunMode = 'board', hrmBusy = false, hrmDragApp = null, hrmFunRenderLater = false;
 var hrmCand = null;      // { id, appId, data, err } - open candidate card
 var hrmOnb = null;       // { id, data, err } - open onboarding card
 var hrmStageReq = null;  // { appId, toStage } - pending move to a trigger stage
@@ -9369,7 +9379,7 @@ var hrmCfEditId = null, hrmCfDupTimer = null, hrmCfDupSeq = 0, hrmKbLoading = fa
 
 function hrmP3Reset() {
   hrmBgReset();
-  hrmBusy = false; hrmDragApp = null; hrmCand = null; hrmOnb = null; hrmStageReq = null; hrmStartId = null; hrmCloseAppId = null;
+  hrmBusy = false; hrmDragApp = null; hrmFunRenderLater = false; hrmCand = null; hrmOnb = null; hrmStageReq = null; hrmStartId = null; hrmCloseAppId = null;
   hrmPromptCfg = null; hrmTaskEdit = null; hrmTplEdit = null; hrmCfEditId = null; hrmOnbTab = 'active'; hrmFunMode = 'board';
   if (hrmCfDupTimer) { clearTimeout(hrmCfDupTimer); hrmCfDupTimer = null; }
   HRM_P3_MODALS.forEach(function(id) { var m = document.getElementById(id); if (m) m.style.display = 'none'; });
@@ -9466,8 +9476,23 @@ function hrmCall(fn, args, onOk, onFail) {
 // a queued call that has not started yet is replaced by a newer one when the job allows it.
 // Pending patches are re-applied to every payload that arrives before the write lands,
 // so a slow reload cannot undo them. On failure the job's undo patch is applied and data reloads.
-var hrmBg = { q:{}, run:{}, patch:{}, n:0 };
-function hrmBgReset() { hrmBg = { q:{}, run:{}, patch:{}, n:0 }; }
+var hrmBg = { q:{}, run:{}, patch:{}, n:0, saved:{} };
+function hrmBgReset() { hrmBg = { q:{}, run:{}, patch:{}, n:0, saved:{} }; }
+function hrmBgPending(key) { return !!(hrmBg.run[key] || (hrmBg.q[key] && hrmBg.q[key].length)); }
+// Shows "saving" / "saved" on funnel cards and list rows without a full re-render,
+// so an open modal or a focused input is never redrawn by a background write.
+function hrmSyncSaveMarks() {
+  var now = Date.now();
+  Array.prototype.slice.call(document.querySelectorAll('.hrm-card[data-app],.hrm-row[data-app]')).forEach(function(el) {
+    var key = 'app:' + el.getAttribute('data-app');
+    var saving = hrmBgPending(key), saved = !saving && hrmBg.saved[key] && now - hrmBg.saved[key] < 1800;
+    el.classList.toggle('is-saving', saving);
+    el.classList.toggle('is-saved', !!saved);
+    el.setAttribute('aria-busy', saving ? 'true' : 'false');
+    var ind = el.querySelector('.hrm-save-ind');
+    if (ind) ind.textContent = saving ? 'Зберігається…' : (saved ? '✓ Збережено' : '');
+  });
+}
 function hrmBgLists(kind) {
   return kind === 'app'
     ? [hrm.data && hrm.data.applications, hrmCand && hrmCand.data && hrmCand.data.applications]
@@ -9494,7 +9519,9 @@ function hrmBgRun(job) {
   hrmBgRender();
   if (job.coalesce && q.length) { job.undo = q[q.length - 1].undo; q[q.length - 1] = job; }
   else q.push(job);
+  delete hrmBg.saved[key];
   hrmBgNext(key);
+  hrmSyncSaveMarks();
 }
 function hrmBgNext(key) {
   if (hrmBg.run[key]) return;
@@ -9506,14 +9533,17 @@ function hrmBgNext(key) {
     if (sseq !== sessionSeq) return;
     delete hrmBg.run[key]; hrmBg.n--;
     if (!hrmBg.n && !hrmBusy) barOff();
-    if (r && r.ok) { if (job.onOk) job.onOk(r); }
-    else {
-      hrmBg.q[key] = []; delete hrmBg.patch[key];
+    if (r && r.ok) {
+      if (job.onOk) job.onOk(r);
+      if (!hrmBgPending(key)) { hrmBg.saved[key] = Date.now(); setTimeout(hrmSyncSaveMarks, 1900); }
+    } else {
+      hrmBg.q[key] = []; delete hrmBg.patch[key]; delete hrmBg.saved[key];
       if (job.undo) hrmBgPatch(job.kind, job.id, job.undo);
       hrmBgRender();
       if (r) hrmApiFail(r, 'Не вдалося зберегти зміну'); else toast('Помилка зʼєднання, зміну не збережено', 'err');
     }
     hrmBgNext(key);
+    hrmSyncSaveMarks();
     if (!hrmBg.n) hrmRefreshAll('', { skipModalFetch:true });
   }
   var runner = google.script.run.withSuccessHandler(done).withFailureHandler(function() { done(null); });
@@ -9563,6 +9593,9 @@ function hrmPickFunnelVac(id) { hrmFunnelVacId = id || null; hrmRenderFunnel(); 
 function hrmClearFunSearch() { var s = document.getElementById('hrFunSr'); if (s) s.value = ''; hrmRenderFunnel(); }
 function hrmFunCanAdd(v) { var c = hrmCaps(); return !!v && (c.isHr || c.isRec) && v.accessLevel !== 'mgr' && v.status === 'Відкрита'; }
 function hrmRenderFunnel() {
+  // A reload that lands mid-drag would replace the card under the cursor: render after the drop.
+  if (hrmDragApp) { hrmFunRenderLater = true; return; }
+  hrmFunRenderLater = false;
   var d = hrm.data, vacs = (d && d.vacancies) || [];
   if (!hrmFunnelVacId) {
     var firstOpen = vacs.filter(function(x) { return x.status === 'Відкрита'; })[0];
@@ -9597,6 +9630,7 @@ function hrmRenderFunnel() {
     board.style.display = 'none';
     if (listWrap) listWrap.style.display = apps.length ? '' : 'none';
     if (list) list.innerHTML = apps.slice().sort(function(a, b) { return hrmStageIdx(v, a.stage) - hrmStageIdx(v, b.stage); }).map(function(a) { return hrmFunRow(a, v); }).join('');
+    hrmSyncSaveMarks();
     return;
   }
   board.style.display = '';
@@ -9607,6 +9641,7 @@ function hrmRenderFunnel() {
       '<div class="hrm-col-h"><span>' + hs(s.name) + (s.optional ? ' <span class="ps">(опц.)</span>' : '') + '</span><b>' + inCol.length + '</b></div>' +
       '<div class="hrm-col-b">' + (inCol.map(function(a) { return hrmFunCard(a, v); }).join('') || '<div class="hrm-col-empty">Порожньо</div>') + '</div></div>';
   }).join('');
+  hrmSyncSaveMarks();
 }
 function hrmDueHtml(a) {
   if (!a.nextAction && !a.nextActionDue) return '';
@@ -9621,8 +9656,19 @@ function hrmBadgeHtml(a) {
   if (a.selectionStatus && a.selectionStatus !== 'В роботі') out += hrmChip(a.selectionStatus);
   return out;
 }
+// Mirrors the server checks of moveCandidateStage, so a move the server would refuse
+// is never shown optimistically and then reverted seconds later.
+function hrmStageMoveErr(v, a, toKey) {
+  if (['Відкрита', 'На паузі'].indexOf(v.status) === -1) return 'Вакансія не активна (статус «' + v.status + '»)';
+  var s = v.stages || [], to = hrmStageIdx(v, toKey);
+  if (to === -1) return 'Невідомий етап';
+  for (var i = Math.max(hrmStageIdx(v, a.stage), 0) + 1; i < to; i++) {
+    if (!s[i].optional) return 'Не можна пропустити етап «' + s[i].name + '»';
+  }
+  return '';
+}
 function hrmMoveOptions(v, a) {
-  return (v.stages || []).filter(function(s) { return !s.hired && s.key !== a.stage; }).map(function(s) { return { v:s.key, l:s.name }; });
+  return (v.stages || []).filter(function(s) { return !s.hired && s.key !== a.stage && !hrmStageMoveErr(v, a, s.key); }).map(function(s) { return { v:s.key, l:s.name }; });
 }
 function hrmFunCard(a, v) {
   var c = hrmCandById(a.candidateId) || {};
@@ -9636,7 +9682,7 @@ function hrmFunCard(a, v) {
     ' onclick="' + open + '" onkeydown="if(event.target===this&&(event.key===\'Enter\'||event.key===\' \')){event.preventDefault();' + open + ';}">' +
     '<div class="hrm-card-n">' + hs(c.fullName || '(кандидат)') + '</div>' +
     (hint ? '<div class="hrm-card-s">' + hs(hint) + '</div>' : '') + hrmDueHtml(a) +
-    '<div class="hrm-card-f">' + hrmBadgeHtml(a) + '</div>' +
+    '<div class="hrm-card-f">' + hrmBadgeHtml(a) + '<span class="hrm-save-ind" role="status"></span></div>' +
     (canMove ? '<select class="inp hrm-card-sel" aria-label="Перемістити кандидата на етап" data-app="' + hs(a.id) + '" onmousedown="event.stopPropagation()" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()" onchange="hrmCardMove(this)">' +
       hrmOptions(hrmMoveOptions(v, a), '', 'Перемістити на…') + '</select>' : '') +
     '</div>';
@@ -9646,7 +9692,7 @@ function hrmFunRow(a, v) {
   var canMove = hrmAppFull(a) && a.selectionStatus === 'В роботі' && !(hrmStageObj(v, a.stage) || {}).hired;
   return '<tr class="hrm-row" data-app="' + hs(a.id) + '" onclick="hrmOpenCandidate(\'' + hs(a.candidateId) + '\',\'' + hs(a.id) + '\')">' +
     '<td><div style="color:var(--tx);font-weight:600;">' + hs(c.fullName || '(кандидат)') + '</div><div style="font-size:10px;color:var(--tx3);">' + hs(c.source || '') + '</div></td>' +
-    '<td>' + hs(hrmStgName(v, a.stage)) + '</td>' +
+    '<td>' + hs(hrmStgName(v, a.stage)) + ' <span class="hrm-save-ind" role="status"></span></td>' +
     '<td>' + (hrmDueHtml(a) || '<span class="ps">—</span>') + '</td>' +
     '<td>' + (hrmBadgeHtml(a) || '<span class="ps">—</span>') + '</td>' +
     '<td>' + hrmChip(a.selectionStatus) + '</td>' +
@@ -9662,12 +9708,24 @@ function hrmDragStart(ev, id) {
   hrmDragApp = id;
   try { ev.dataTransfer.setData('text/plain', id); ev.dataTransfer.effectAllowed = 'move'; } catch (_) {}
   var el = ev.currentTarget || ev.target; if (el && el.classList) el.classList.add('hrm-dragging');
+  // Dim the columns the card cannot be dropped on (skipped required stage, "hired").
+  var a = hrmAppById(id), v = a && hrmVacOf(a.vacancyId);
+  if (!v) return;
+  Array.prototype.slice.call(document.querySelectorAll('#hrFunBoard .hrm-col[data-stage]')).forEach(function(col) {
+    var key = col.getAttribute('data-stage'), st = hrmStageObj(v, key);
+    if (key !== a.stage && (!st || st.hired || hrmStageMoveErr(v, a, key))) col.classList.add('hrm-nodrop');
+  });
 }
 function hrmDragEnd() {
   hrmDragApp = null;
-  Array.prototype.slice.call(document.querySelectorAll('.hrm-dragging,.hrm-drop')).forEach(function(el) { el.classList.remove('hrm-dragging'); el.classList.remove('hrm-drop'); });
+  Array.prototype.slice.call(document.querySelectorAll('.hrm-dragging,.hrm-drop,.hrm-nodrop')).forEach(function(el) { el.classList.remove('hrm-dragging', 'hrm-drop', 'hrm-nodrop'); });
+  if (hrmFunRenderLater) hrmRenderFunnel();
 }
-function hrmDragOver(ev, col) { if (!hrmDragApp) return; ev.preventDefault(); if (col && col.classList) col.classList.add('hrm-drop'); }
+function hrmDragOver(ev, col) {
+  if (!hrmDragApp) return;
+  if (col && col.classList && col.classList.contains('hrm-nodrop')) { try { ev.dataTransfer.dropEffect = 'none'; } catch (_) {} return; }
+  ev.preventDefault(); if (col && col.classList) col.classList.add('hrm-drop');
+}
 function hrmDragLeave(ev, col) { if (col && col.classList && !(ev.relatedTarget && col.contains(ev.relatedTarget))) col.classList.remove('hrm-drop'); }
 function hrmDrop(ev, key) {
   ev.preventDefault();
@@ -9693,6 +9751,8 @@ function hrmRequestMove(appId, toKey) {
   if (a.stage === toKey) return;
   var st = hrmStageObj(v, toKey); if (!st) return;
   if (st.hired) { toast('Вихід на роботу підтверджується кнопкою «Підтвердити вихід на роботу»', 'info'); return; }
+  var moveErr = hrmStageMoveErr(v, a, toKey);
+  if (moveErr) { toast(moveErr, 'err'); return; }
   if (st.triggersOnboarding) { hrmOpenStageDate(a, v, st); return; }
   if (a.onboardingId && hrmBeforeTrigger(v, toKey) &&
       !confirm('Повернути кандидата на етап «' + st.name + '»? Картку адаптації, що очікує виходу, буде скасовано.')) return;
@@ -9729,6 +9789,7 @@ function hrmOpenStageDate(a, v, st) {
   hrmSetHtml('hrSdTpl', hrmOptions(tpls, cur ? cur.templateId : '', 'Автоматично за посадою / за замовчуванням'));
   var tplEl = document.getElementById('hrSdTpl'); if (tplEl) tplEl.disabled = !!(cur && cur.status === 'Очікує виходу');
   var cm = document.getElementById('hrSdComment'); if (cm) cm.value = '';
+  var okBtn = document.getElementById('hrSdOk'); if (okBtn) { okBtn.disabled = false; okBtn.textContent = 'Підтвердити'; }
   openM('mHrStageDate');
 }
 function hrmStageDateOk() {
@@ -9740,13 +9801,18 @@ function hrmStageDateOk() {
   if (mentor) extra.mentorLogin = mentor;
   if (tpl) extra.templateId = tpl;
   if (cm) extra.comment = cm;
-  hrmCall('moveCandidateStage', [req.appId, req.toStage, extra], function(r) {
+  // Creating the onboarding card takes a few seconds on Apps Script: show it on the button.
+  var btn = document.getElementById('hrSdOk');
+  function btnIdle() { if (btn) { btn.disabled = false; btn.textContent = 'Підтвердити'; } }
+  var started = hrmCall('moveCandidateStage', [req.appId, req.toStage, extra], function(r) {
+    btnIdle();
     var patch = { stage:(r && r.stage) || req.toStage, plannedStartDate:date };
     if (r && r.onboardingId) patch.onboardingId = r.onboardingId;
     _hrmPatchAppLocal(req.appId, patch);
     hrmStageReq = null; closeM('mHrStageDate');
     hrmRefreshAll('Етап змінено, картку адаптації створено');
-  });
+  }, function() { btnIdle(); });
+  if (started && btn) { btn.disabled = true; btn.textContent = 'Збереження…'; }
 }
 
 // ══════════════ ADD / EDIT CANDIDATE ══════════════

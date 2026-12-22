@@ -289,6 +289,27 @@ function _fmtDateTimeUA(val) {
   return m[3] + "." + m[2] + "." + m[1] + (m[4] ? " " + m[4] : "");
 }
 
+// Default time of a task deadline given as a date only (Europe/Kyiv, the script TZ)
+const DEFAULT_DEADLINE_TIME = "18:00";
+
+// "25.12.2026 18:00"; old tasks without a time show the date only
+function _fmtDeadlineUA(dlIso, time) {
+  return _fmtDateUA(dlIso) + (dlIso && time ? " " + time : "");
+}
+
+// Deadline of a Tasks sheet row as "25.12.2026 18:00"
+function _rowDeadlineUA(r) {
+  const dlIso = _cellIso(r[9], true);
+  return _fmtDeadlineUA(dlIso, dlIso ? _cooCleanTime(r[COO_COL_TIME - 1]) : "");
+}
+
+// A deadline with a time is over after that minute; one without a time after its day
+function _isDeadlinePast(dlIso, time, nowIso) {
+  if (!dlIso) return false;
+  const now = nowIso || Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm");
+  return time ? (dlIso + " " + time) < now : dlIso < now.substring(0, 10);
+}
+
 function _isSkipUserRow(r) {
   if (!r || !r[0]) return true;
   const lg = String(r[0]).toLowerCase().trim();
@@ -757,6 +778,7 @@ function _buildTaskObj(r, myLogin, uMap) {
     author:      author,
     authorName:  nameOf(author),
     deadline:    _cellIso(r[9], true),
+    deadlineTime: _cellIso(r[9], true) ? _cooCleanTime(r[COO_COL_TIME - 1]) : "",
     startedAt:   _cellIso(r[10], false),
     closedAt:    _cellIso(r[11], false),
     meetLink:    String(r[12] || ""),
@@ -951,12 +973,17 @@ function createTask(data, authorLogin, coo) {
     const taskId      = uid();
     const deadlineIso = _cellIso(data.deadline || "", true);
     const deadlineRaw = _cellIso(data.deadline || "", false);
+    const isMeeting   = String(data.type||"").toLowerCase() === "нарада";
+    // An explicit time wins over a time inside the date; a meeting keeps its 10:00 default
+    const givenTime   = _cooCleanTime(coo && coo.deadlineTime !== undefined ? coo.deadlineTime : data.deadlineTime)
+      || _cooCleanTime(deadlineRaw.split(" ")[1]);
+    const deadlineTime = deadlineIso ? (givenTime || (isMeeting ? "10:00" : DEFAULT_DEADLINE_TIME)) : "";
     let meetLink      = "";
 
-    if (String(data.type||"").toLowerCase() === "нарада" && deadlineIso) {
+    if (isMeeting && deadlineIso) {
       try {
         const cal    = CalendarApp.getDefaultCalendar();
-        const hm     = (deadlineRaw.split(" ")[1] || "10:00");
+        const hm     = deadlineTime;
         const start  = Utilities.parseDate(deadlineIso + " " + hm, TZ, "yyyy-MM-dd HH:mm");
         const end    = new Date(start.getTime() + 3600000);
         const guests = [...new Set([...execs, ...coExecs])].filter(Boolean).map(l => l.includes("@") ? l : l+"@gmail.com").join(",");
@@ -969,9 +996,10 @@ function createTask(data, authorLogin, coo) {
     }
 
     const tasksSheet = sh("Tasks");
-    if (coo) _cooEnsureTaskColumns(tasksSheet);
+    if (coo || deadlineTime) _cooEnsureTaskColumns(tasksSheet);
     // Leading apostrophe keeps "15:00" and the request ID as plain text
-    const cooCells = coo ? [coo.deadlineTime ? "'" + coo.deadlineTime : "", "'" + coo.requestId] : [];
+    const timeCell = deadlineTime ? "'" + deadlineTime : "";
+    const cooCells = coo ? [timeCell, "'" + coo.requestId] : (deadlineTime ? [timeCell] : []);
     tasksSheet.appendRow([
       taskId,
       String(data.title).trim(),
@@ -1005,7 +1033,7 @@ function createTask(data, authorLogin, coo) {
       "🎯 Нова задача: " + data.title,
       "Постановник: " + callerName +
       "\nПріоритет: " + (data.priority||"Середній") +
-      "\nДедлайн: " + _fmtDateUA(deadlineIso) +
+      "\nДедлайн: " + _fmtDeadlineUA(deadlineIso, deadlineTime) +
       "\nВідділ: " + (data.dept||"—"),
       "newTask"
     );
@@ -1029,6 +1057,7 @@ function createTask(data, authorLogin, coo) {
       author:      authorNorm,
       authorName:  callerName,
       deadline:    deadlineIso,
+      deadlineTime: deadlineTime,
       startedAt:   "",
       closedAt:    "",
       meetLink:    meetLink,
@@ -1218,6 +1247,13 @@ function editTask(taskId, data, callerLogin) {
       }
       const oldDlIso   = _cellIso(rows[i][9], true);
       const newDlIso   = data.deadline !== undefined ? _cellIso(data.deadline, true) : oldDlIso;
+      // The time goes away with the deadline; a new date without a time gets the default.
+      // An old task without a time keeps the end-of-day meaning while its date stays.
+      const oldTime    = oldDlIso ? _cooCleanTime(rows[i][COO_COL_TIME - 1]) : "";
+      let newTime      = data.deadlineTime !== undefined ? _cooCleanTime(data.deadlineTime) : oldTime;
+      if (!newDlIso) newTime = "";
+      else if (!newTime && newDlIso !== oldDlIso) newTime = DEFAULT_DEADLINE_TIME;
+      const dlChanged  = newDlIso !== oldDlIso || newTime !== oldTime;
       const oldDesc    = String(rows[i][2] || "").trim();
       const newDesc    = data.desc !== undefined ? String(data.desc || "").trim() : oldDesc;
       const oldType    = String(rows[i][3] || "").trim();
@@ -1242,8 +1278,10 @@ function editTask(taskId, data, callerLogin) {
       }
       if (data.deadline !== undefined) {
         sheet.getRange(i+1, 10).setNumberFormat("@").setValue(newDlIso);
-        // The time set by COO survives web edits and goes away with the deadline itself
-        if (!newDlIso && rows[i][COO_COL_TIME - 1]) sheet.getRange(i+1, COO_COL_TIME).setValue("");
+      }
+      if (newTime !== oldTime || (!newTime && rows[i][COO_COL_TIME - 1])) {
+        _cooEnsureTaskColumns(sheet);
+        sheet.getRange(i+1, COO_COL_TIME).setNumberFormat("@").setValue(newTime);
       }
       sheet.getRange(i+1, 14).setValue(colPrio);
 
@@ -1256,6 +1294,7 @@ function editTask(taskId, data, callerLogin) {
       updatedRow[6]  = execs;
       updatedRow[7]  = coExecVal;
       updatedRow[9]  = data.deadline !== undefined ? newDlIso : rows[i][9];
+      updatedRow[COO_COL_TIME - 1] = newTime;
       updatedRow[13] = colPrio;
       updatedRow[15] = colWait;
 
@@ -1273,8 +1312,13 @@ function editTask(taskId, data, callerLogin) {
         logTaskHistory(taskId, callerLogin, "EDIT", "dept", oldDept, newDept, "Відділ: " + (oldDept || "—") + " → " + newDept);
       if (newPrio !== oldPrio)
         logTaskHistory(taskId, callerLogin, "EDIT", "priority", oldPrio, newPrio, "Пріоритет: " + (oldPrio || "—") + " → " + newPrio);
-      if (data.deadline !== undefined && newDlIso !== oldDlIso)
-        logTaskHistory(taskId, callerLogin, "EDIT", "deadline", oldDlIso, newDlIso, "Дедлайн: " + _fmtDateUA(oldDlIso) + " → " + _fmtDateUA(newDlIso));
+      const oldDlText = _fmtDeadlineUA(oldDlIso, oldTime);
+      const newDlText = _fmtDeadlineUA(newDlIso, newTime);
+      if (newDlIso !== oldDlIso)
+        logTaskHistory(taskId, callerLogin, "EDIT", "deadline", oldDlIso, newDlIso, "Дедлайн: " + oldDlText + " → " + newDlText);
+      else if (newTime !== oldTime)
+        logTaskHistory(taskId, callerLogin, "EDIT", "deadlineTime", oldTime, newTime,
+          "Час дедлайну: " + (oldTime || "—") + " → " + (newTime || "—"));
 
       // Сповіщення про зміни при редагуванні задачі
       const me = String(callerLogin || "").toLowerCase().trim();
@@ -1289,10 +1333,10 @@ function editTask(taskId, data, callerLogin) {
         );
       }
 
-      if (data.deadline !== undefined && newDlIso !== oldDlIso && participants.length) {
+      if (dlChanged && participants.length) {
         _notifyMany(participants,
           "📅 Змінено дедлайн: " + newTitle,
-          "Було: " + _fmtDateUA(oldDlIso) + "\nСтало: " + _fmtDateUA(newDlIso) + "\nХто змінив: " + caller.name,
+          "Було: " + oldDlText + "\nСтало: " + newDlText + "\nХто змінив: " + caller.name,
           "deadline"
         );
       }
@@ -1319,7 +1363,7 @@ function editTask(taskId, data, callerLogin) {
       if (newlyAssigned.length) {
         _notifyMany(newlyAssigned,
           "🎯 Вас призначено до задачі: " + newTitle,
-          "Хто призначив: " + caller.name + "\nДедлайн: " + _fmtDateUA(newDlIso) + "\nПріоритет: " + newPrio,
+          "Хто призначив: " + caller.name + "\nДедлайн: " + _fmtDeadlineUA(newDlIso, newTime) + "\nПріоритет: " + newPrio,
           "executors"
         );
       }
@@ -1692,6 +1736,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
     const userRows   = sh("Users").getDataRange().getValues();
     const now        = new Date();
     const todayKyiv  = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
+    const nowKyiv    = Utilities.formatDate(now, TZ, "yyyy-MM-dd HH:mm");
 
     const uMap = {}, userDept = {}, employees = [];
     for (let i = 1; i < userRows.length; i++) {
@@ -1742,6 +1787,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
       const dept       = String(r[5]||"").trim();
       const status     = String(r[4]||"");
       const dlIso      = _cellIso(r[9], true);
+      const dlTime     = dlIso ? _cooCleanTime(r[COO_COL_TIME - 1]) : "";
       const startedIso = _cellIso(r[10], false);
       const closedIso  = _cellIso(r[11], false);
       const closedDay  = closedIso ? closedIso.substring(0, 10) : "";
@@ -1760,7 +1806,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
         if (toDate && refDay > toDate) continue;
       } else if (fromIso && refDay && refDay < fromIso) continue;
 
-      const isOv = !!(dlIso && dlIso < todayKyiv && !["Виконано","Скасовано","Очікує"].includes(status));
+      const isOv = _isDeadlinePast(dlIso, dlTime, nowKyiv) && !["Виконано","Скасовано","Очікує"].includes(status);
 
       total++;
       if (status === "Виконано")         done++;
@@ -1768,7 +1814,8 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
       if (status === "На доопрацювання") revision++;
       if (status === "Очікує")           waiting++;
       if (isOv)                          overdue++;
-      if (status === "Виконано" && dlIso && closedDay && closedDay <= dlIso) onTime++;
+      if (status === "Виконано" && dlIso && closedDay &&
+          (dlTime ? closedIso <= dlIso + " " + dlTime : closedDay <= dlIso)) onTime++;
 
       const allTaskExecs = [...new Set([...execs, ...coExecs])];
       if (selectedEmployee) {
@@ -1803,7 +1850,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
         coExecNames: coExecNames,
         coExecs:     coExecs,
         authorName:  uMap[author] || author,
-        deadline:    dlIso      ? _fmtDateUA(dlIso)         : "—",
+        deadline:    dlIso      ? _fmtDeadlineUA(dlIso, dlTime) : "—",
         startedAt:   startedIso ? _fmtDateUA(startedIso)    : "",
         closedAt:    closedIso  ? _fmtDateTimeUA(closedIso) : "—",
         meetLink:    String(r[12]||""),
@@ -3185,24 +3232,11 @@ function _cooEdit(p, current, login) {
   const src = p.data || {};
   const data = {};
   // No "status" here: editTask would skip the author-only rule for closing a task
-  ["title","desc","dept","executors","coExecs","deadline","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
+  ["title","desc","dept","executors","coExecs","deadline","deadlineTime","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
   const bad = _cooIdsToLogins(data, src) || _cooAssigneesError(data);
   if (bad) return { ok: false, err: bad };
-  const res = editTask(p.taskId, data, login);
-  if (!res.ok || src.deadlineTime === undefined) return res;
-
-  const time = res.task.deadline ? _cooCleanTime(src.deadlineTime) : "";
-  if (time !== current.deadlineTime) {
-    const sheet = sh("Tasks");
-    _cooEnsureTaskColumns(sheet);
-    const ids = sheet.getRange(1, 1, sheet.getLastRow(), 1).getValues();
-    const idx = ids.findIndex(r => String(r[0]) === String(p.taskId));
-    if (idx > 0) sheet.getRange(idx + 1, COO_COL_TIME).setNumberFormat("@").setValue(time);
-    logTaskHistory(p.taskId, login, "EDIT", "deadlineTime", current.deadlineTime, time,
-      "Час дедлайну: " + (current.deadlineTime || "—") + " → " + (time || "—"));
-    _cooSyncNote("EDIT", p.taskId, login);
-  }
-  return res;
+  // editTask stores the time, writes its history and the sync note (through audit)
+  return editTask(p.taskId, data, login);
 }
 
 // ─── ЖУРНАЛ ЗМІН ДЛЯ COO ─────────────────────────
@@ -3632,7 +3666,7 @@ function _tgMyTasks(token, chatId, u) {
       id:         String(rows[i][0]),
       title:      String(rows[i][1]),
       status:     String(rows[i][4]),
-      dl:         _fmtDateUA(rows[i][9]),
+      dl:         _rowDeadlineUA(rows[i]),
       waitReason: String(rows[i][15]||"")
     });
   }
@@ -3664,7 +3698,7 @@ function _tgTaskDetail(token, chatId, u, taskId) {
     const SI     = {"Нова":"🆕","В роботі":"▶","Очікує":"⏸️","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
     let text     = (SI[status]||"•") + " <b>" + _tgEsc(r[1]) + "</b>\n" +
                    "<code>" + _tgEsc(r[0]) + "</code>\n" +
-                   "📅 " + _tgEsc(_fmtDateUA(r[9])) + " · " + _tgEsc(r[13]);
+                   "📅 " + _tgEsc(_rowDeadlineUA(r)) + " · " + _tgEsc(r[13]);
     if (r[14]) text += "\n💬 " + _tgEsc(r[14]);
     if (status === "Очікує" && r[15]) text += "\n⏸️ " + _tgEsc(r[15]);
     const btns = [];
@@ -3956,7 +3990,7 @@ function morningDigest() {
           id:         tasks[i][0],
           title:      String(tasks[i][1]),
           status:     String(tasks[i][4]),
-          dl:         _fmtDateUA(tasks[i][9]),
+          dl:         _rowDeadlineUA(tasks[i]),
           waitReason: String(tasks[i][15]||"")
         });
       });
@@ -4012,7 +4046,7 @@ function deadlineReminders() {
       const execs   = parseExecs(String(tasks[i][6]||""));
       const coExecs = parseCoExecs(tasks[i][7]);
       const author  = String(tasks[i][8]||"").toLowerCase().trim();
-      const dlStr   = _fmtDateUA(dlIso);
+      const dlStr   = _fmtDeadlineUA(dlIso, _cooCleanTime(tasks[i][COO_COL_TIME - 1]));
       const all     = [...new Set([...execs, ...coExecs, author].filter(Boolean))];
       const waitNote = (tasks[i][4] === "Очікує" && tasks[i][15]) ? ("\nПричина очікування: " + tasks[i][15]) : "";
       _notifyMany(all,

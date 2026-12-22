@@ -485,6 +485,10 @@ button.is-busy{opacity:.75;cursor:progress;}
 button.exd{width:100%;font-family:inherit;text-align:left;appearance:none;-webkit-appearance:none;}
 button.exi{width:100%;font-family:inherit;text-align:left;background:transparent;border:none;color:inherit;box-sizing:border-box;appearance:none;-webkit-appearance:none;}
 button.exd:focus-visible,button.exi:focus-visible{outline:2px solid rgba(247,132,17,.6);outline-offset:-2px;}
+.dlrow{display:flex;gap:8px;align-items:stretch;}
+.dlrow .dlw{flex:1;min-width:0;}
+.dltime{width:104px;flex-shrink:0;font-family:'JetBrains Mono',monospace;}
+.dltime:disabled{opacity:.5;cursor:not-allowed;}
 .dlw{position:relative;}
 .dld{background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--tx3);display:flex;align-items:center;justify-content:space-between;min-height:38px;transition:all .14s;}
 .dld.hv{color:var(--tx);font-family:'JetBrains Mono',monospace;font-weight:600;}
@@ -1388,13 +1392,16 @@ body.light .st-det .st-wt{color:#5b21b6;}
       </div>
       <div>
         <label class="lbl">Дедлайн</label>
+        <div class="dlrow">
         <div class="dlw" id="fDlW">
           <div class="dld" id="fDlDisp">
             <span id="fDlTxt">Оберіть дату (ДД.ММ.РРРР)...</span>
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tx2);flex-shrink:0;"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 9h18M8 3v4M16 3v4"></path></svg>
           </div>
-          <input id="fDl" type="date" class="dlinp" onchange="syncDeadlineDisp()" oninput="syncDeadlineDisp()" onclick="if(this.showPicker)try{this.showPicker();}catch(_){}">
+          <input id="fDl" type="date" class="dlinp" onchange="syncDeadlineDisp(true)" oninput="syncDeadlineDisp(true)" onclick="if(this.showPicker)try{this.showPicker();}catch(_){}">
           <button type="button" id="fDlClr" class="dlclr" style="display:none;" onclick="clearDeadlineField(event)" title="Очистити дедлайн">×</button>
+        </div>
+        <input id="fDlT" type="time" class="inp dltime" step="60" disabled title="Час дедлайну (за замовчуванням 18:00)">
         </div>
       </div>
       <div id="fStRow" style="display:none;"><label class="lbl" style="color:var(--am);">Статус</label>
@@ -2109,7 +2116,7 @@ function _demoAPI(fn, params, onSuccess) {
         var dKpi=dDone.length?Math.round((dOnTime/dDone.length)*100):0;
         onSuccess({ ok:true,
           employees: DEMO.users.map(function(u){ return { login:u.login, name:u.name, dept:u.dept, active:u.active!==false }; }),
-          stats:{ total:dTasks.length, done:dDone.length, overdue:dTasks.filter(function(t){return isDeadlineOverdue(t.deadline,t.status)&&t.status!=='Очікує';}).length, revision:dTasks.filter(function(t){return t.status==='На доопрацювання';}).length, waiting:dTasks.filter(function(t){return t.status==='Очікує';}).length, kpi:dKpi },
+          stats:{ total:dTasks.length, done:dDone.length, overdue:dTasks.filter(function(t){return isDeadlineOverdue(taskDl(t),t.status)&&t.status!=='Очікує';}).length, revision:dTasks.filter(function(t){return t.status==='На доопрацювання';}).length, waiting:dTasks.filter(function(t){return t.status==='Очікує';}).length, kpi:dKpi },
           taskList: dTasks,
           byExec: { 'Іван Петренко':2, 'Марія Коваль':1, 'Олег Шевченко':2, 'Демо Користувач':1 },
           byDept: { 'Відділ маркетингу':{total:2,done:0,inWork:1,overdue:0}, 'Технологічний відділ':{total:2,done:0,inWork:0,overdue:0}, 'Відділ постачання':{total:2,done:1,inWork:0,overdue:0}, 'Відділ фінансового забезпечення та бухгалтерського обліку':{total:1,done:0,inWork:0,overdue:1} }
@@ -2316,7 +2323,7 @@ function _demoAPI(fn, params, onSuccess) {
           : (d.coExec ? String(d.coExec).split(',').map(function(x){return x.trim().toLowerCase();}).filter(Boolean) : []);
         coArr=coArr.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && exArr.indexOf(x)===-1; });
         var coNms=coArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
-        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
+        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', deadlineTime:d.deadline ? (d.deadlineTime||DEFAULT_DEADLINE_TIME) : '', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
         DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id, task:nt }); break;
       case 'editTask':
         var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
@@ -3567,7 +3574,7 @@ function _taskMatchesDeadline(t, mode) {
   if (!p) return false;
   var iso = p.y + '-' + p.m + '-' + p.d;
   var today = todayIsoLocal();
-  if (mode === 'overdue') return isDeadlineOverdue(t.deadline, t.status);
+  if (mode === 'overdue') return isDeadlineOverdue(taskDl(t), t.status);
   if (mode === 'today') return iso === today;
   if (mode === 'month') {
     var tm = parseDateParts(today);
@@ -3624,7 +3631,7 @@ function renderExec() {
     var oa=ord[a.status]!==undefined?ord[a.status]:6;
     var ob=ord[b.status]!==undefined?ord[b.status]:6;
     if (oa!==ob) return oa-ob;
-    if (a.deadline||b.deadline) return deadlineSortKey(a.deadline)-deadlineSortKey(b.deadline);
+    if (a.deadline||b.deadline) return deadlineSortKey(taskDl(a))-deadlineSortKey(taskDl(b));
     return 0;
   });
   if (!tasks.length) { showEmptyTasks('ex', Boolean(q || execF || dl || pr)); return; }
@@ -3752,7 +3759,7 @@ function mkCard(t, idx, mode) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
   div.style.animationDelay=(Math.min(idx,12)*0.03)+'s';
-  var isOv=isDeadlineOverdue(t.deadline, t.status);
+  var isOv=isDeadlineOverdue(taskDl(t), t.status);
   var ml=me.login.toLowerCase().trim();
   var isEx=t.executors.indexOf(ml)!==-1||_taskCoExecs(t).indexOf(ml)!==-1||t.isExec;
   var isMgr=RMGR.includes(me.role);
@@ -3800,7 +3807,7 @@ function mkCard(t, idx, mode) {
     (t.revComment?'<div class="rvb"><div class="rvbl">Коментар керівника</div><div class="rvbt">'+h(t.revComment.substring(0,160))+'</div></div>':'') +
     _waitReasonBlock(t.waitReason, 160) +
     '<div class="tcm">' +
-      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
+      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(taskDl(t)))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
       '<span style="color:var(--tx3);">від '+h(t.authorName||t.author)+'</span>' +
     '</div>' +
@@ -3819,7 +3826,7 @@ function mkMineCard(t, idx) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
   div.style.animationDelay=(idx*0.03)+'s';
-  var isOv=isDeadlineOverdue(t.deadline, t.status);
+  var isOv=isDeadlineOverdue(taskDl(t), t.status);
 
   // Кнопки автора — приймає/відхиляє (тільки автор або Адмін)
   var act='';
@@ -3844,7 +3851,7 @@ function mkMineCard(t, idx) {
     _waitReasonBlock(t.waitReason, 120) +
     '<div class="tcm">' +
       _taskExecHtml(t) +
-      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
+      '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(taskDl(t)))+'</span></span>' +
       '<span style="color:'+PCR[t.priority]+';">'+t.priority+'</span>' +
     '</div>' +
     '<div class="tca">' +
@@ -3862,7 +3869,7 @@ function mkAllCard(t, idx) {
   var div=document.createElement('div');
   div.className=(PCL[t.priority]||'tc pm')+' fi';
   div.style.animationDelay=(Math.min(idx,12)*0.02)+'s';
-  var isOv=isDeadlineOverdue(t.deadline, t.status);
+  var isOv=isDeadlineOverdue(taskDl(t), t.status);
   var isMgr=RMGR.includes(me.role);
 
   div.innerHTML=
@@ -3873,7 +3880,7 @@ function mkAllCard(t, idx) {
         '<div class="tcm">' +
           _taskExecHtml(t) +
           '<span class="tc-au">від '+h(t.authorName||t.author)+'</span>' +
-          '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(t.deadline))+'</span></span>' +
+          '<span><span style="'+(isOv?'color:var(--rd);font-weight:700;':'')+'">'+h(fmtDeadline(taskDl(t)))+'</span></span>' +
           (t.closedAt?'<span style="color:var(--gr);">'+h(fmtDate(t.closedAt))+'</span>':'') +
         '</div>' +
         _waitReasonBlock(t.waitReason, 120) +
@@ -3913,8 +3920,8 @@ function openDet(tid, fromUrl, initialTab) {
   document.getElementById('dPr').textContent=t.priority;
   document.getElementById('dTy').textContent=t.type;
   var dlEl=document.getElementById('dDl');
-  var isOvDet=isDeadlineOverdue(t.deadline, t.status);
-  dlEl.textContent=fmtDeadline(t.deadline);
+  var isOvDet=isDeadlineOverdue(taskDl(t), t.status);
+  dlEl.textContent=fmtDeadline(taskDl(t));
   dlEl.style.color=isOvDet?'var(--rd)':'var(--tx)';
   document.getElementById('dEx').innerHTML=_taskExecHtml(t, true);
   document.getElementById('dAu').textContent=(t.authorName||t.author)+(t.authorDept?' · 🏢 '+t.authorDept:'');
@@ -3932,7 +3939,7 @@ function openDet(tid, fromUrl, initialTab) {
   var tl=document.getElementById('dTL'); tl.innerHTML='';
   if (t.deadline||t.startedAt||t.closedAt) {
     var tlH='<div class="tl-row">';
-    if (t.deadline) tlH+='<span class="tl-item '+(isOvDet?'tl-dl over':'tl-dl')+'">'+h(fmtDeadline(t.deadline))+'</span>';
+    if (t.deadline) tlH+='<span class="tl-item '+(isOvDet?'tl-dl over':'tl-dl')+'">'+h(fmtDeadline(taskDl(t)))+'</span>';
     if (t.startedAt) tlH+='<span class="tl-item tl-st">'+h(fmtDate(t.startedAt))+'</span>';
     if (t.closedAt)  tlH+='<span class="tl-item tl-cl">'+h(fmtDate(t.closedAt))+'</span>';
     tlH+='</div>'; tl.innerHTML=tlH;
@@ -4424,10 +4431,18 @@ function openTaskForm() {
   }
   _openTaskFormUI();
 }
-function syncDeadlineDisp() {
+// fromUser: the date was just picked, so a missing time gets the 18:00 default.
+// Opening an old task without a time keeps it empty (end-of-day meaning).
+function syncDeadlineDisp(fromUser) {
   var inp = document.getElementById('fDl'), txt = document.getElementById('fDlTxt'), box = document.getElementById('fDlDisp'), clr = document.getElementById('fDlClr');
   if (!inp || !txt || !box) return;
   var val = String(inp.value || '').trim();
+  var tm = document.getElementById('fDlT');
+  if (tm) {
+    if (!val) tm.value = '';
+    else if (fromUser && !tm.value) tm.value = DEFAULT_DEADLINE_TIME;
+    tm.disabled = !val;
+  }
   if (val) {
     txt.textContent = fmtDeadline(val);
     box.classList.add('hv');
@@ -4760,6 +4775,7 @@ function _openTaskFormUI() {
   document.getElementById('fTy').value='Операційна'; document.getElementById('fPr').value='Середній';
   document.getElementById('fDp').value='';
   document.getElementById('fDl').value='';
+  document.getElementById('fDlT').value='';
   syncDeadlineDisp();
   document.getElementById('fStRow').style.display='none';
   selExecs=[]; selCoExecs=[];
@@ -4786,6 +4802,7 @@ function openEdit(tid) {
   dpSel.value=tDept;
   document.getElementById('fStRow').style.display=''; document.getElementById('fSt').value=t.status;
   document.getElementById('fDl').value=deadlineToInput(t.deadline);
+  document.getElementById('fDlT').value=t.deadline ? (t.deadlineTime || '') : '';
   syncDeadlineDisp();
   selExecs=(t.executors||[]).map(function(x){return String(x).toLowerCase().trim();}).filter(Boolean);
   selCoExecs=_taskCoExecs(t).filter(function(l){return selExecs.indexOf(l)===-1;});
@@ -5106,7 +5123,7 @@ function submitTask() {
     if (firstExec) deptVal = String(firstExec[2]||'').trim();
   }
   var dlVal=deadlineToInput(document.getElementById('fDl').value);
-  var data={title:ti,desc:document.getElementById('fDe').value.trim(),type:document.getElementById('fTy').value,priority:document.getElementById('fPr').value,dept:deptVal,executors:selExecs,coExec:selCoExecs.join(','),coExecs:selCoExecs,deadline:dlVal};
+  var data={title:ti,desc:document.getElementById('fDe').value.trim(),type:document.getElementById('fTy').value,priority:document.getElementById('fPr').value,dept:deptVal,executors:selExecs,coExec:selCoExecs.join(','),coExecs:selCoExecs,deadline:dlVal,deadlineTime:dlVal ? String(document.getElementById('fDlT').value || '') : ''};
   // Кожне збереження має власний токен: застарілі колбеки не чіпають новий стан
   var token = ++_taskSaveSeq;
   _taskSavePending = token;
@@ -5684,7 +5701,7 @@ function statDetailHtml(t) {
   var coLbl=_taskCoExecNames(t)||String(t.coExec||'').trim();
   if (coLbl)      g+=it(_taskCoExecLabel(t)==='суміжні'?'Суміжні виконавці':'Суміжний виконавець',h(coLbl));
   g+=it('Постановник',h(t.authorName||'—'));
-  g+=it('Дедлайн','<span'+(ov?' class="st-ov"':'')+'>'+h(fmtDeadline(t.deadline))+'</span>');
+  g+=it('Дедлайн','<span'+(ov?' class="st-ov"':'')+'>'+h(fmtDeadline(taskDl(t)))+'</span>');
   if (t.startedAt) g+=it('Взято в роботу',h(fmtDate(t.startedAt)));
   g+=it('Закрито',h(t.closedAt&&t.closedAt!=='—'?fmtDate(t.closedAt):'—'));
   var html='<div class="st-box">' +
@@ -5723,7 +5740,7 @@ function renderStatTasks(list) {
       '<td>'+_taskExecHtml(t)+'</td>' +
       '<td>'+h(t.authorName||'—')+'</td>' +
       '<td><span class="'+(SCH[t.status]||'ch cc')+'"'+(t.waitReason?' title="'+h(t.waitReason)+'"':'')+'>'+h(SLAB[t.status]||t.status)+'</span></td>' +
-      '<td style="white-space:nowrap;font-family:monospace;font-size:10px;'+(isStatOverdue(t)?'color:var(--rd);':'')+'">'+h(fmtDeadline(t.deadline))+'</td>' +
+      '<td style="white-space:nowrap;font-family:monospace;font-size:10px;'+(isStatOverdue(t)?'color:var(--rd);':'')+'">'+h(fmtDeadline(taskDl(t)))+'</td>' +
       '<td style="white-space:nowrap;font-family:monospace;font-size:10px;color:var(--gr);">'+h(t.closedAt&&t.closedAt!=='—'?fmtDate(t.closedAt):'—')+'</td>' +
     '</tr>';
     if (open) html+='<tr class="st-det" data-for="'+h(t.id)+'"><td colspan="6">'+statDetailHtml(t)+'</td></tr>';
@@ -8050,10 +8067,20 @@ function parseDateParts(s) {
   return null;
 }
 
+// Default time of a deadline given as a date only (same as the server)
+var DEFAULT_DEADLINE_TIME = '18:00';
+
+// Task deadline with its time, "2026-12-25 18:00"; old tasks without a time give the date only
+function taskDl(t) {
+  if (!t || !t.deadline) return '';
+  var tm = String(t.deadlineTime || '').trim();
+  return /^\d{2}:\d{2}$/.test(tm) && /^\d{4}-\d{2}-\d{2}$/.test(String(t.deadline)) ? t.deadline + ' ' + tm : t.deadline;
+}
+
 function fmtDeadline(s) {
   var p = parseDateParts(s);
   if (!p) return (s && String(s).trim() !== '—') ? String(s).trim() : '—';
-  return p.d + '.' + p.m + '.' + p.y;
+  return p.d + '.' + p.m + '.' + p.y + (p.hh ? ' ' + p.hh + ':' + p.mi : '');
 }
 
 function deadlineToInput(s) {
@@ -8065,13 +8092,19 @@ function isDeadlineOverdue(deadlineStr, status) {
   if (!deadlineStr || ['Виконано', 'Скасовано'].indexOf(status) !== -1) return false;
   var p = parseDateParts(deadlineStr);
   if (!p) return false;
-  return (p.y + '-' + p.m + '-' + p.d) < todayIsoLocal();
+  var day = p.y + '-' + p.m + '-' + p.d;
+  if (!p.hh) return day < todayIsoLocal();
+  var n = new Date();
+  var nowStr = todayIsoLocal() + ' ' + String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0');
+  return (day + ' ' + p.hh + ':' + p.mi) < nowStr;
 }
 
+// A date without a time sorts as the end of its day
 function deadlineSortKey(s) {
   var p = parseDateParts(s);
-  if (!p) return 99999999;
-  return Number(p.y) * 10000 + Number(p.m) * 100 + Number(p.d);
+  if (!p) return 999999999999;
+  return (Number(p.y) * 10000 + Number(p.m) * 100 + Number(p.d)) * 10000 +
+    (p.hh ? Number(p.hh) * 100 + Number(p.mi) : 2359);
 }
 
 // Форматування дати → укр формат dd.MM.yyyy (або dd.MM.yyyy HH:mm якщо є час)

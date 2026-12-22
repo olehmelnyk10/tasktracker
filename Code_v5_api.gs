@@ -453,6 +453,7 @@ function _getUsersMap(fresh) {
         active:   _isUserActive(rows[i][8]),
         hrAccess: _isHrFlag(rows[i][9]),
         recruiterAccess: _isHrFlag(rows[i][10]),
+        id:       _cleanUserId(rows[i][USERS_COL_ID - 1]),
         row:      i + 1
       });
     }
@@ -467,6 +468,160 @@ function getUser(login, fresh) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
   return _getUsersMap(fresh).get(cl) || null;
+}
+
+// ─── ПОСТІЙНІ ID КОРИСТУВАЧІВ ────────────────────
+// Users!L "id" is an immutable user ID: it does not depend on the login, name,
+// role or department. RamPuls itself still links tasks by login; the ID exists
+// for integrations (COO Assistant Bot), which must survive a login change.
+const USERS_COL_ID          = 12;
+const USERS_ID_HEADER       = "id";
+const USER_IDS_FAIL_CACHE   = "user_ids_fail_v1";
+
+function _newUserId() { return Utilities.getUuid().toLowerCase(); }
+
+function _cleanUserId(val) {
+  return String(val === null || val === undefined ? "" : val).trim().replace(/^'+/, "");
+}
+
+// Index of the users map by ID. A value of null marks an ID shared by several users.
+let _usersByIdCache = null;
+function _getUsersById() {
+  const map = _getUsersMap();
+  if (_usersByIdCache && _usersByIdCache.src === map) return _usersByIdCache.index;
+  const index = new Map();
+  map.forEach(u => {
+    if (u.id) index.set(u.id, index.has(u.id) ? null : u);
+  });
+  _usersByIdCache = { src: map, index: index };
+  return index;
+}
+
+// { user } or { code, err }; code is "invalid", "unknown" or "ambiguous".
+function _userByIdStrict(id) {
+  const key = _cleanUserId(id);
+  if (!key) return { code: "invalid", err: "Не вказано ID користувача RamPuls" };
+  const index = _getUsersById();
+  if (!index.has(key)) return { code: "unknown", err: "Користувача RamPuls з ID " + key + " не знайдено" };
+  const u = index.get(key);
+  if (!u) return { code: "ambiguous", err: "ID " + key + " мають кілька користувачів RamPuls. Запустіть migrateUserIds() і усуньте дублікати" };
+  return { user: u };
+}
+
+function _userIdOf(login) {
+  const u = getUser(login);
+  return u ? u.id : "";
+}
+
+// Run from the Apps Script editor once after the code update (and any time later:
+// a repeated run keeps every existing ID). Fills only empty IDs, deactivated users
+// included, and reports duplicates and conflicts instead of changing them.
+function migrateUserIds() {
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(30000); } catch(_) {
+    const busy = { ok: false, err: "Система зайнята, спробуйте ще раз", total: 0, assigned: 0, kept: 0, skipped: 0, errors: [] };
+    Logger.log("migrateUserIds: " + JSON.stringify(busy));
+    return busy;
+  }
+  try {
+    const res = _migrateUserIdsLocked();
+    Logger.log("migrateUserIds: " + JSON.stringify(res));
+    return res;
+  } finally {
+    try { lock.releaseLock(); } catch(_) {}
+  }
+}
+
+function _migrateUserIdsLocked() {
+  const summary = { ok: true, err: "", total: 0, assigned: 0, kept: 0, skipped: 0, errors: [] };
+  const sheet = sh("Users");
+  if (!sheet) return Object.assign(summary, { ok: false, err: "Аркуш Users не знайдено" });
+  try {
+    const maxCols = sheet.getMaxColumns();
+    if (maxCols < USERS_COL_ID) sheet.insertColumnsAfter(maxCols, USERS_COL_ID - maxCols);
+    _ensureHeaderCell(sheet, USERS_COL_ID, USERS_ID_HEADER);
+  } catch(e) {
+    return Object.assign(summary, { ok: false, err: e.message });
+  }
+
+  const last = sheet.getLastRow();
+  if (last < 2) return summary;
+  const rows = sheet.getRange(2, 1, last - 1, USERS_COL_ID).getValues();
+  const idRows = {}, loginRows = {};
+  rows.forEach((r, i) => {
+    if (_isSkipUserRow(r)) return;
+    const id = _cleanUserId(r[USERS_COL_ID - 1]);
+    if (id) (idRows[id] = idRows[id] || []).push(i + 2);
+    const l = String(r[0]).toLowerCase().trim();
+    (loginRows[l] = loginRows[l] || []).push(i + 2);
+  });
+  Object.keys(idRows).forEach(id => {
+    if (idRows[id].length > 1) summary.errors.push("ID " + id + " повторюється в рядках " + idRows[id].join(", "));
+  });
+  Object.keys(loginRows).forEach(l => {
+    if (loginRows[l].length > 1) summary.errors.push("Логін " + l + " повторюється в рядках " + loginRows[l].join(", "));
+  });
+
+  const used = new Set(Object.keys(idRows));
+  const fresh = []; // [sheetRow, id]
+  rows.forEach((r, i) => {
+    if (_isSkipUserRow(r)) {
+      if (r.some(v => String(v === null || v === undefined ? "" : v).trim())) summary.skipped++;
+      return;
+    }
+    summary.total++;
+    if (_cleanUserId(r[USERS_COL_ID - 1])) { summary.kept++; return; }
+    let id = _newUserId();
+    while (used.has(id)) id = _newUserId();
+    used.add(id);
+    fresh.push([i + 2, id]);
+  });
+
+  // Only the empty cells are written, in runs of neighbouring rows: other IDs stay untouched.
+  let k = 0;
+  while (k < fresh.length) {
+    let end = k;
+    while (end + 1 < fresh.length && fresh[end + 1][0] === fresh[end][0] + 1) end++;
+    const block = fresh.slice(k, end + 1);
+    try {
+      sheet.getRange(block[0][0], USERS_COL_ID, block.length, 1)
+        .setNumberFormat("@")
+        .setValues(block.map(x => [x[1]]));
+      summary.assigned += block.length;
+    } catch(e) {
+      summary.errors.push("Рядки " + block[0][0] + "-" + block[block.length - 1][0] + ": " + e.message);
+    }
+    k = end + 1;
+  }
+  if (fresh.length) {
+    SpreadsheetApp.flush();
+    _invalidateUsersCache();
+  }
+  try { CacheService.getScriptCache().remove(USER_IDS_FAIL_CACHE); } catch(_) {}
+  summary.ok = summary.errors.length === 0;
+  if (!summary.ok) summary.err = "Є конфлікти, див. errors";
+  return summary;
+}
+
+// Idempotent schema check for the integration. After the migration it costs nothing:
+// it only looks at the users that are already read. Returns ok when every user has an ID.
+function _ensureUserIds() {
+  const missing = () => {
+    for (const u of _getUsersMap().values()) if (!u.id) return true;
+    return false;
+  };
+  if (!missing()) return { ok: true };
+  let cache = null;
+  try { cache = CacheService.getScriptCache(); } catch(_) {}
+  if (cache && cache.get(USER_IDS_FAIL_CACHE)) {
+    return { ok: false, err: "Не всі користувачі RamPuls мають ID. Запустіть migrateUserIds() у редакторі Apps Script" };
+  }
+  const res = migrateUserIds();
+  _invalidateUsersCache();
+  if (!missing()) return { ok: true, migrated: res };
+  if (cache) { try { cache.put(USER_IDS_FAIL_CACHE, "1", 300); } catch(_) {} }
+  return { ok: false, err: "Не всі користувачі RamPuls мають ID: " + (res.err || "невідома помилка") +
+    ". Запустіть migrateUserIds() у редакторі Apps Script", migrated: res };
 }
 
 function checkRole(login, allowed, fresh) {
@@ -2107,9 +2262,11 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
+    // Column L: the permanent user ID, given once and kept through every later edit
     sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
       (data && data.hrAccess) ? "TRUE" : "",
-      (data && data.recruiterAccess) ? "TRUE" : ""]);
+      (data && data.recruiterAccess) ? "TRUE" : "",
+      _newUserId()]);
     _invalidateUsersCache();
     audit(callerLogin, "USER_ADD", nl, data.role);
     _auditAccessChange(callerLogin, nl, { role: "", hr: false, rec: false },
@@ -2734,7 +2891,57 @@ function _cooTaskObj(r, myLogin, uMap) {
   const t = _buildTaskObj(r, myLogin, uMap);
   t.deadlineTime = t.deadline ? _cooCleanTime(r[COO_COL_TIME - 1]) : "";
   t.requestId    = _cooRequestId(r);
+  // Permanent IDs next to the logins, in the same order; "" for a login without a user
+  t.authorId      = _userIdOf(t.author);
+  t.executorIds   = t.executors.map(_userIdOf);
+  t.coExecutorIds = t.coExecs.map(_userIdOf);
   return t;
+}
+
+function _cooUserObj(u) {
+  return { id: u.id, login: u.login, name: u.name, dept: u.dept, role: u.role, active: u.active };
+}
+
+// The caller by permanent ID (callerId) or, for older clients, by login (caller).
+// The ID wins: the login it had when the client saved it may have changed since.
+function _cooResolveCaller(body) {
+  if (body.callerId !== undefined && body.callerId !== null && body.callerId !== "") {
+    const found = _userByIdStrict(body.callerId);
+    if (found.err) return { err: found.err };
+    if (!found.user.active) return { err: "Користувача RamPuls деактивовано: " + (found.user.name || found.user.login) };
+    return { user: found.user, login: found.user.login };
+  }
+  const login = String(body.caller || "").toLowerCase().trim();
+  const u = getUser(login);
+  if (!u || !u.active) return { err: "Користувача RamPuls не знайдено або деактивовано: " + login };
+  return { user: u, login: login };
+}
+
+// executorIds / coExecutorIds -> current logins. The IDs replace the login lists
+// when given. Returns an error text, or "" after rewriting data in place.
+function _cooIdsToLogins(data, src) {
+  const pairs = [["executorIds", "executors"], ["coExecutorIds", "coExecs"]];
+  for (const pair of pairs) {
+    const ids = src[pair[0]];
+    if (ids === undefined) continue;
+    if (!Array.isArray(ids)) return "Поле " + pair[0] + " має бути списком";
+    const logins = [];
+    for (const id of ids) {
+      const found = _userByIdStrict(id);
+      if (found.err) return found.err;
+      if (!logins.includes(found.user.login)) logins.push(found.user.login);
+    }
+    data[pair[1]] = logins;
+  }
+  return "";
+}
+
+// History and comments of a task with the permanent IDs of their authors
+function _cooActivityWithIds(res) {
+  if (!res || !res.ok) return res;
+  (res.history || []).forEach(h => { h.actorId = _userIdOf(h.actor); });
+  (res.comments || []).forEach(c => { c.actorId = _userIdOf(c.actor); c.authorId = c.actorId; });
+  return res;
 }
 
 function _cooTaskRows() {
@@ -2746,14 +2953,18 @@ function _handleCoo(body) {
   try {
     if (!_cooKeyValid(body.key)) return _ok(_cooFail("auth", "Невірний ключ інтеграції"));
     const p = body.p || {};
-    const login = String(body.caller || "").toLowerCase().trim();
-    const caller = getUser(login);
-    if (!caller || !caller.active) return _ok(_cooFail("caller", "Користувача RamPuls не знайдено або деактивовано: " + login));
+    // Missing user IDs are filled here, so the integration works even before
+    // anybody has run migrateUserIds() by hand
+    const ids = _ensureUserIds();
+    const who = _cooResolveCaller(body);
+    if (who.err) return _ok(_cooFail(ids.ok ? "caller" : "schema", ids.ok ? who.err : ids.err));
+    const caller = who.user, login = who.login;
 
     switch (body.action) {
+      case "getUsers":    return _ok({ ok: true, idsReady: ids.ok, users: [..._getUsersMap().values()].map(_cooUserObj) });
       case "getTasks":    return _ok(_cooGetTasks(p, caller, login));
       case "getTask":     return _ok(_cooGetTask(p.taskId, caller, login));
-      case "getActivity": return _ok(getTaskActivity(p.taskId, login));
+      case "getActivity": return _ok(_cooActivityWithIds(getTaskActivity(p.taskId, login)));
       case "createTask":
       case "editTask":
       case "updateStatus":
@@ -2773,7 +2984,7 @@ function _cooGetTasks(p, caller, login) {
   const users = [];
   _getUsersMap().forEach(u => {
     uMap[u.login] = { name: u.name };
-    users.push({ login: u.login, name: u.name, dept: u.dept, role: u.role, active: u.active });
+    users.push(_cooUserObj(u));
   });
   const visible = new Set();
   const tasks = [];
@@ -2793,7 +3004,8 @@ function _cooGetTasks(p, caller, login) {
       const r = rows[i];
       if (_activityTimeMs(r[5]) < since) break;
       if (!visible.has(String(r[1]))) continue;
-      comments.push({ id: String(r[0]), taskId: String(r[1]), author: String(r[2]).toLowerCase().trim(),
+      const author = String(r[2]).toLowerCase().trim();
+      comments.push({ id: String(r[0]), taskId: String(r[1]), author: author, authorId: _userIdOf(author),
         authorName: String(r[3] || r[2]), text: String(r[4] || ""), createdAt: _cellIso(r[5], false) });
     }
   }
@@ -2828,7 +3040,11 @@ function _cooWrite(action, p, caller, login) {
   try {
     if (action === "setConnected") {
       if (caller.role !== "Адмін" && caller.role !== "Дирекція") return _cooFail("forbidden", "Немає прав");
-      const list = parseCoExecs(p.logins || []).filter(l => { const u = getUser(l); return u && u.active; });
+      // userIds from the current clients, logins from the older ones
+      const wanted = Array.isArray(p.userIds)
+        ? p.userIds.map(id => { const f = _userByIdStrict(id); return f.user ? f.user.login : ""; })
+        : (p.logins || []);
+      const list = parseCoExecs(wanted).filter(l => { const u = getUser(l); return u && u.active; });
       PropertiesService.getScriptProperties().setProperty(COO_LOGINS_PROP, JSON.stringify(list));
       return { ok: true, count: list.length };
     }
@@ -2870,7 +3086,7 @@ function _cooCreate(p, login) {
   ["title","desc","type","dept","executors","coExecs","deadline","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
   // A meeting type would create a second calendar event: the assistant keeps its own calendar
   if (String(data.type || "").toLowerCase() === "нарада") data.type = "Операційна";
-  const bad = _cooAssigneesError(data);
+  const bad = _cooIdsToLogins(data, src) || _cooAssigneesError(data);
   if (bad) return _cooFail("invalid", bad);
   if (!data.dept) {
     const first = getUser(parseCoExecs(data.executors)[0]);
@@ -2887,7 +3103,7 @@ function _cooEdit(p, current, login) {
   const data = {};
   // No "status" here: editTask would skip the author-only rule for closing a task
   ["title","desc","dept","executors","coExecs","deadline","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
-  const bad = _cooAssigneesError(data);
+  const bad = _cooIdsToLogins(data, src) || _cooAssigneesError(data);
   if (bad) return { ok: false, err: bad };
   const res = editTask(p.taskId, data, login);
   if (!res.ok || src.deadlineTime === undefined) return res;
@@ -6954,7 +7170,7 @@ function _hrmRenameUserRefs(ol, nl) {
 // ─── ІНІЦІАЛІЗАЦІЯ ───────────────────────────────
 function initSheets() {
   // Users — додано поле email (col 8), status (col 9), hrAccess (col 10) та recruiterAccess (col 11)
-  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess","recruiterAccess"]);
+  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess","recruiterAccess",USERS_ID_HEADER]);
   // Наявний аркуш: дописуємо лише заголовки J/K, дані не чіпаємо.
   // Помилку/конфлікт не ковтаємо — повідомляємо, щоб оператор міг виправити й повторити.
   let usersHeaderOk = true;
@@ -6969,6 +7185,15 @@ function initSheets() {
         " — усуньте причину (захист/формула) та повторіть initSheets()");
     }
   });
+  // Users!L "id": the permanent user IDs; existing IDs are kept, empty ones are filled
+  if (usersHeaderOk) {
+    const ids = migrateUserIds();
+    if (!ids.ok) {
+      usersHeaderOk = false;
+      Logger.log("❌ ID користувачів (Users!L «id»): " + ids.err + " " + JSON.stringify(ids.errors) +
+        " — усуньте причину та повторіть migrateUserIds()");
+    }
+  }
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);
@@ -6985,7 +7210,7 @@ function initSheets() {
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);
   Logger.log(usersHeaderOk
     ? "✅ Всі листи ініціалізовано (v5)"
-    : "⚠️ Листи ініціалізовано (v5), але заголовок Users!J «hrAccess» або Users!K «recruiterAccess» відсутній — див. повідомлення вище та повторіть initSheets()");
+    : "⚠️ Листи ініціалізовано (v5), але заголовки Users!J «hrAccess», Users!K «recruiterAccess» або ID у Users!L потребують уваги — див. повідомлення вище та повторіть initSheets()");
 }
 
 function setupTriggers() {

@@ -65,6 +65,9 @@ function makeSheet(rows) {
 
   return {
     _rows: data,
+    // The mock grid grows on write, so it never runs out of columns
+    getMaxColumns() { return Math.max(26, ...data.map(r => r.length)); },
+    insertColumnsAfter() {},
     getDataRange() {
       // Межі — за вмістом у момент створення діапазону (як у Sheets),
       // значення читаються актуальні в цих межах.

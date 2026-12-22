@@ -40,6 +40,7 @@ function doGet(e) {
     if (!fn) return _ok({ ok: true, app: "TaskTracker", version: "5.0" });
     return _route(fn, params);
   } catch(err) { return _err("doGet: " + err.message); }
+  finally { _cooSyncFlush(); }
 }
 
 // ─── РОУТЕР ──────────────────────────────────────────────────
@@ -347,6 +348,7 @@ function audit(actor, action, target, detail) {
         _litHistoryText(detail||"", 400)
       ]);
   } catch(_) {}
+  _cooSyncNote(action, target, actor);
 }
 
 function _resolveUserNames(logins) {
@@ -437,12 +439,21 @@ function _invalidateUsersCache() { _usersCache = null; }
 function _getUsersMap(fresh) {
   if (_usersCache && !fresh) return _usersCache;
   const map = new Map();
+  // State of the permanent ID column, collected on the same read: see _userIdsProblem
+  const schema = { header: "", loginRows: {}, idRows: {}, missing: 0, loaded: false };
+  map.schema = schema;
   try {
     const rows = sh("Users").getDataRange().getValues();
+    schema.header = rows.length ? String(rows[0][USERS_COL_ID - 1] === undefined ? "" : rows[0][USERS_COL_ID - 1]).trim() : "";
     for (let i = 1; i < rows.length; i++) {
       if (_isSkipUserRow(rows[i])) continue;
       const ul = String(rows[i][0]).toLowerCase().trim();
-      if (!ul || map.has(ul)) continue;
+      if (!ul) continue;
+      const rowId = _cleanUserId(rows[i][USERS_COL_ID - 1]);
+      (schema.loginRows[ul] = schema.loginRows[ul] || []).push(i + 1);
+      if (rowId) (schema.idRows[rowId] = schema.idRows[rowId] || []).push(i + 1);
+      else schema.missing++;
+      if (map.has(ul)) continue;
       map.set(ul, {
         login:    ul,
         name:     String(rows[i][1]||"").trim(),
@@ -453,10 +464,11 @@ function _getUsersMap(fresh) {
         active:   _isUserActive(rows[i][8]),
         hrAccess: _isHrFlag(rows[i][9]),
         recruiterAccess: _isHrFlag(rows[i][10]),
-        id:       _cleanUserId(rows[i][USERS_COL_ID - 1]),
+        id:       rowId,
         row:      i + 1
       });
     }
+    schema.loaded = true;
   } catch(_) {
     return map;
   }
@@ -481,7 +493,28 @@ const USER_IDS_FAIL_CACHE   = "user_ids_fail_v1";
 function _newUserId() { return Utilities.getUuid().toLowerCase(); }
 
 function _cleanUserId(val) {
-  return String(val === null || val === undefined ? "" : val).trim().replace(/^'+/, "");
+  return String(val === null || val === undefined ? "" : val).trim().replace(/^'+/, "").toLowerCase();
+}
+
+// What keeps the integration from trusting the user IDs, or "" when nothing does.
+// fixable: migrateUserIds() can repair it (no header yet, users without an ID).
+function _userIdsProblem(map) {
+  const s = map && map.schema;
+  if (!s || !s.loaded) return { err: "Аркуш Users не прочитано", fixable: false };
+  const conflicts = [];
+  if (s.header && s.header !== USERS_ID_HEADER) {
+    conflicts.push("колонка L аркуша Users має заголовок «" + s.header + "» замість «" + USERS_ID_HEADER + "»");
+  }
+  Object.keys(s.idRows).forEach(id => {
+    if (s.idRows[id].length > 1) conflicts.push("ID " + id + " повторюється в рядках " + s.idRows[id].join(", "));
+  });
+  Object.keys(s.loginRows).forEach(l => {
+    if (s.loginRows[l].length > 1) conflicts.push("логін " + l + " повторюється в рядках " + s.loginRows[l].join(", "));
+  });
+  if (conflicts.length) return { err: conflicts.join("; "), fixable: false };
+  if (!s.header) return { err: "колонка L аркуша Users ще не має заголовка «" + USERS_ID_HEADER + "»", fixable: true };
+  if (s.missing) return { err: "користувачів без ID: " + s.missing, fixable: true };
+  return null;
 }
 
 // Index of the users map by ID. A value of null marks an ID shared by several users.
@@ -536,17 +569,28 @@ function _migrateUserIdsLocked() {
   const summary = { ok: true, err: "", total: 0, assigned: 0, kept: 0, skipped: 0, errors: [] };
   const sheet = sh("Users");
   if (!sheet) return Object.assign(summary, { ok: false, err: "Аркуш Users не знайдено" });
+  const last = sheet.getLastRow();
+  let rows = [];
   try {
     const maxCols = sheet.getMaxColumns();
     if (maxCols < USERS_COL_ID) sheet.insertColumnsAfter(maxCols, USERS_COL_ID - maxCols);
+    rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, USERS_COL_ID).getValues();
+    const header = String(sheet.getRange(1, USERS_COL_ID).getValues()[0][0] || "").trim();
+    if (!header) {
+      // An empty header over filled cells: the column may belong to someone else's data
+      const used = [];
+      rows.forEach((r, i) => { if (_cleanUserId(r[USERS_COL_ID - 1])) used.push(i + 2); });
+      if (used.length) {
+        throw new Error("Колонка L аркуша Users без заголовка, але має дані в рядках " +
+          used.slice(0, 10).join(", ") + (used.length > 10 ? "..." : "") +
+          ". Перевірте, чиї це дані: ID не записано");
+      }
+    }
     _ensureHeaderCell(sheet, USERS_COL_ID, USERS_ID_HEADER);
   } catch(e) {
     return Object.assign(summary, { ok: false, err: e.message });
   }
-
-  const last = sheet.getLastRow();
-  if (last < 2) return summary;
-  const rows = sheet.getRange(2, 1, last - 1, USERS_COL_ID).getValues();
+  if (!rows.length) return summary;
   const idRows = {}, loginRows = {};
   rows.forEach((r, i) => {
     if (_isSkipUserRow(r)) return;
@@ -605,23 +649,35 @@ function _migrateUserIdsLocked() {
 
 // Idempotent schema check for the integration. After the migration it costs nothing:
 // it only looks at the users that are already read. Returns ok when every user has an ID.
+// Idempotent schema check for the integration: header of column L, an ID for every
+// user, no repeated ID or login. After the migration it costs nothing more than the
+// users read it shares. Fixable gaps are migrated once per 5 minutes at most.
 function _ensureUserIds() {
-  const missing = () => {
-    for (const u of _getUsersMap().values()) if (!u.id) return true;
-    return false;
-  };
-  if (!missing()) return { ok: true };
+  let problem = _userIdsProblem(_getUsersMap());
+  if (!problem) return { ok: true };
+  const advice = ". Виправте аркуш Users і запустіть migrateUserIds() у редакторі Apps Script";
+  if (!problem.fixable) return { ok: false, err: "Схема ID користувачів RamPuls: " + problem.err + advice };
   let cache = null;
   try { cache = CacheService.getScriptCache(); } catch(_) {}
-  if (cache && cache.get(USER_IDS_FAIL_CACHE)) {
-    return { ok: false, err: "Не всі користувачі RamPuls мають ID. Запустіть migrateUserIds() у редакторі Apps Script" };
-  }
+  const failed = cache ? cache.get(USER_IDS_FAIL_CACHE) : null;
+  if (failed) return { ok: false, err: "Схема ID користувачів RamPuls: " + failed + advice };
   const res = migrateUserIds();
   _invalidateUsersCache();
-  if (!missing()) return { ok: true, migrated: res };
-  if (cache) { try { cache.put(USER_IDS_FAIL_CACHE, "1", 300); } catch(_) {} }
-  return { ok: false, err: "Не всі користувачі RamPuls мають ID: " + (res.err || "невідома помилка") +
-    ". Запустіть migrateUserIds() у редакторі Apps Script", migrated: res };
+  problem = _userIdsProblem(_getUsersMap());
+  if (!problem) return { ok: true, migrated: res };
+  const reason = res.err && !res.ok ? res.err + "; " + problem.err : problem.err;
+  if (cache) { try { cache.put(USER_IDS_FAIL_CACHE, String(reason).slice(0, 500), 300); } catch(_) {} }
+  return { ok: false, err: "Схема ID користувачів RamPuls: " + reason + advice, migrated: res };
+}
+
+// True when column L is the ID column, so a new row may get its ID there.
+function _userIdColumnReady(sheet) {
+  try {
+    return sheet.getMaxColumns() >= USERS_COL_ID &&
+      String(sheet.getRange(1, USERS_COL_ID).getValues()[0][0] || "").trim() === USERS_ID_HEADER;
+  } catch(_) {
+    return false;
+  }
 }
 
 function checkRole(login, allowed, fresh) {
@@ -2262,8 +2318,16 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
+    const sheet = sh("Users");
+    if (!_userIdColumnReady(sheet)) {
+      const res = migrateUserIds();
+      if (!_userIdColumnReady(sheet)) {
+        return { ok: false, err: "Колонка L аркуша Users не готова для ID: " + (res.err || "невідома причина") +
+          ". Користувача не додано" };
+      }
+    }
     // Column L: the permanent user ID, given once and kept through every later edit
-    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
+    sheet.appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
       (data && data.hrAccess) ? "TRUE" : "",
       (data && data.recruiterAccess) ? "TRUE" : "",
       _newUserId()]);
@@ -2832,6 +2896,8 @@ function doPost(e) {
   } catch(err) {
     Logger.log("doPost error: " + err.message);
     return ContentService.createTextOutput("ok");
+  } finally {
+    _cooSyncFlush();
   }
 }
 
@@ -2952,18 +3018,22 @@ function _cooTaskRows() {
 function _handleCoo(body) {
   try {
     if (!_cooKeyValid(body.key)) return _ok(_cooFail("auth", "Невірний ключ інтеграції"));
+    // The cheap poll: Script Properties only, no sheet is opened
+    if (body.action === "getVersion") return _ok(Object.assign({ ok: true }, _cooSyncState()));
     const p = body.p || {};
     // Missing user IDs are filled here, so the integration works even before
     // anybody has run migrateUserIds() by hand
     const ids = _ensureUserIds();
+    if (!ids.ok) return _ok(_cooFail("schema", ids.err));
     const who = _cooResolveCaller(body);
-    if (who.err) return _ok(_cooFail(ids.ok ? "caller" : "schema", ids.ok ? who.err : ids.err));
+    if (who.err) return _ok(_cooFail("caller", who.err));
     const caller = who.user, login = who.login;
 
     switch (body.action) {
       case "getUsers":    return _ok({ ok: true, idsReady: ids.ok, users: [..._getUsersMap().values()].map(_cooUserObj) });
       case "getTasks":    return _ok(_cooGetTasks(p, caller, login));
       case "getTask":     return _ok(_cooGetTask(p.taskId, caller, login));
+      case "getChanges":  return _ok(_cooGetChanges(p, caller, login));
       case "getActivity": return _ok(_cooActivityWithIds(getTaskActivity(p.taskId, login)));
       case "createTask":
       case "editTask":
@@ -2980,6 +3050,8 @@ function _handleCoo(body) {
 }
 
 function _cooGetTasks(p, caller, login) {
+  // Read before the rows: a change made during the read is fetched again later
+  const sync = _cooSyncState();
   const uMap = {};
   const users = [];
   _getUsersMap().forEach(u => {
@@ -3009,7 +3081,8 @@ function _cooGetTasks(p, caller, login) {
         authorName: String(r[3] || r[2]), text: String(r[4] || ""), createdAt: _cellIso(r[5], false) });
     }
   }
-  return { ok: true, tasks: tasks, users: users, comments: comments.reverse() };
+  return { ok: true, tasks: tasks, users: users, comments: comments.reverse(),
+    version: sync.version, epoch: sync.epoch };
 }
 
 function _cooGetTask(taskId, caller, login) {
@@ -3054,6 +3127,10 @@ function _cooWrite(action, p, caller, login) {
     if (!row) return _cooFail("not_found", "Задачу не знайдено");
     if (!_isTaskVisibleForCaller(row, caller, login)) return _cooFail("forbidden", "Немає доступу до цієї задачі");
     const current = _cooTaskObj(row, login);
+    // A repeat after a lost answer: the first attempt was applied, nothing is done twice
+    const rqKey = _cooRequestKey(action, p);
+    const cache = rqKey ? CacheService.getScriptCache() : null;
+    if (cache && cache.get(rqKey)) return { ok: true, duplicate: true, task: current };
     const conflicts = _cooConflicts(current, p.expected);
     if (conflicts.length) {
       return _cooFail("conflict", "Задачу щойно змінили в RamPuls, перевірте актуальний стан", { fields: conflicts, task: current });
@@ -3069,10 +3146,16 @@ function _cooWrite(action, p, caller, login) {
     }
     if (!res.ok) return _cooFail("rejected", res.err);
     SpreadsheetApp.flush();
+    if (cache) cache.put(rqKey, "1", COO_REQUEST_TTL);
     return { ok: true, task: _cooTaskObj(_getTaskRow(p.taskId), login) };
   } finally {
     lock.releaseLock();
   }
+}
+
+function _cooRequestKey(action, p) {
+  const id = String(p.requestId || "").trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(id) ? "coo_rq_" + action + "_" + id : "";
 }
 
 function _cooCreate(p, login) {
@@ -3117,6 +3200,179 @@ function _cooEdit(p, current, login) {
     if (idx > 0) sheet.getRange(idx + 1, COO_COL_TIME).setNumberFormat("@").setValue(time);
     logTaskHistory(p.taskId, login, "EDIT", "deadlineTime", current.deadlineTime, time,
       "Час дедлайну: " + (current.deadlineTime || "—") + " → " + (time || "—"));
+    _cooSyncNote("EDIT", p.taskId, login);
+  }
+  return res;
+}
+
+// ─── ЖУРНАЛ ЗМІН ДЛЯ COO ─────────────────────────
+// An ordered log of what changed, so COO reads only the changes after its cursor.
+// audit() notes task, comment and user changes from every path (web, COO API,
+// Telegram, background functions); doGet/doPost write the notes once the request
+// is done, after every lock of the request is released, so no lock is nested.
+// An entry says only WHICH record changed: getChanges returns its current state,
+// so a repeat or an entry seen twice changes nothing. A change whose request died
+// before the flush, or a manual edit of the sheet, is not in the log: COO finds
+// those with its periodic full read. Off while COO_INTEGRATION_KEY is not set.
+const COO_SYNC_SHEET      = "CooSync";
+const COO_SYNC_HEADERS    = ["seq", "time", "kind", "entityId", "op", "actor"];
+const COO_SYNC_SEQ_PROP   = "COO_SYNC_SEQ";
+const COO_SYNC_MIN_PROP   = "COO_SYNC_MIN";
+const COO_SYNC_EPOCH_PROP = "COO_SYNC_EPOCH";
+const COO_SYNC_TRIM_AT    = 6000; // log rows that start a trim
+const COO_SYNC_KEEP       = 5000; // log rows left after it
+const COO_SYNC_PAGE       = 200;
+const COO_SYNC_PAGE_MAX   = 500;
+const COO_REQUEST_TTL     = 21600; // 6 h, the CacheService maximum
+const COO_SYNC_AUDIT = {
+  CREATE: ["task", "upsert"], STATUS: ["task", "upsert"], EDIT: ["task", "upsert"],
+  DELETE: ["task", "delete"], COMMENT: ["comment", "upsert"],
+  USER_ADD: ["user", "upsert"], USER_UPDATE: ["user", "upsert"], USER_DELETE: ["user", "delete"],
+  USER_DEACTIVATE: ["user", "upsert"], USER_REACTIVATE: ["user", "upsert"]
+};
+let _cooSyncPending = [];
+
+function _cooSyncNote(action, target, actor) {
+  const what = COO_SYNC_AUDIT[action];
+  if (!what || !target) return;
+  _cooSyncPending.push([what[0], String(target), what[1], String(actor || "").toLowerCase().trim()]);
+}
+
+// Never throws: the user's change is already saved; a lost note is found by the full read
+function _cooSyncFlush() {
+  if (!_cooSyncPending.length) return;
+  const seen = {};
+  const notes = _cooSyncPending.filter(n => {
+    const k = n[0] + "|" + n[1] + "|" + n[2];
+    return seen[k] ? false : (seen[k] = true);
+  });
+  _cooSyncPending = [];
+  let lock = null;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (!props.getProperty(COO_KEY_PROP)) return;
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) { lock = null; Logger.log("COO sync: log is busy, notes dropped"); return; }
+    // The changes themselves are stored before their log rows can be seen
+    SpreadsheetApp.flush();
+    let sheet = sh(COO_SYNC_SHEET);
+    if (!sheet) {
+      sheet = getOrCreate(COO_SYNC_SHEET, COO_SYNC_HEADERS);
+      // A new log: older cursors mean nothing, clients start from a full read
+      props.setProperty(COO_SYNC_EPOCH_PROP, Utilities.getUuid());
+      props.setProperty(COO_SYNC_MIN_PROP, String(Number(props.getProperty(COO_SYNC_SEQ_PROP) || 0) + 1));
+    }
+    const last = sheet.getLastRow();
+    const lastSeq = last > 1 ? Number(sheet.getRange(last, 1).getValue()) || 0 : 0;
+    let seq = Math.max(Number(props.getProperty(COO_SYNC_SEQ_PROP) || 0), lastSeq);
+    const now = new Date(); // a real instant, compared with comment times below
+    const rows = notes.map(n => [++seq, now, n[0], _litHistoryText(n[1], 200), n[2], _litHistoryText(n[3], 200)]);
+    sheet.getRange(last + 1, 1, rows.length, COO_SYNC_HEADERS.length).setValues(rows);
+    SpreadsheetApp.flush();
+    props.setProperty(COO_SYNC_SEQ_PROP, String(seq));
+    if (!props.getProperty(COO_SYNC_EPOCH_PROP)) props.setProperty(COO_SYNC_EPOCH_PROP, Utilities.getUuid());
+    const total = last + rows.length;
+    if (total - 1 > COO_SYNC_TRIM_AT) {
+      const drop = total - 1 - COO_SYNC_KEEP;
+      // MIN first: a reader between the two steps is sent to a full read, never past a gap
+      props.setProperty(COO_SYNC_MIN_PROP, String(Number(sheet.getRange(drop + 2, 1).getValue()) || seq));
+      sheet.deleteRows(2, drop);
+    }
+  } catch(err) {
+    Logger.log("COO sync log: " + err.message);
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch(_) {} }
+  }
+}
+
+function _cooSyncState() {
+  const props = PropertiesService.getScriptProperties();
+  let epoch = props.getProperty(COO_SYNC_EPOCH_PROP) || "";
+  if (!epoch) {
+    epoch = Utilities.getUuid();
+    props.setProperty(COO_SYNC_EPOCH_PROP, epoch);
+  }
+  return {
+    version: Number(props.getProperty(COO_SYNC_SEQ_PROP) || 0),
+    minSeq:  Number(props.getProperty(COO_SYNC_MIN_PROP) || 1),
+    epoch:   epoch
+  };
+}
+
+// Changes after the cursor p.since of the log p.epoch, at most p.limit entries.
+// Returns the current state of each changed task the caller sees; reset:true
+// when the cursor cannot be continued (another log, trimmed or unknown entries).
+function _cooGetChanges(p, caller, login) {
+  const st = _cooSyncState();
+  const since = Number(p.since);
+  const head = { ok: true, version: st.version, epoch: st.epoch };
+  const reset = Object.assign({ reset: true }, head);
+  if (String(p.epoch || "") !== st.epoch || !isFinite(since) || since < 0 || since > st.version) return reset;
+  if (since < st.minSeq - 1) return reset;
+  const empty = Object.assign({ next: since, more: false, tasks: [], deleted: [], hidden: [], comments: [], usersChanged: false }, head);
+  if (since === st.version) return empty;
+
+  const sheet = sh(COO_SYNC_SHEET);
+  if (!sheet) return reset;
+  const entries = sheet.getDataRange().getValues().slice(1)
+    .filter(r => Number(r[0]) > since)
+    .sort((a, b) => Number(a[0]) - Number(b[0]));
+  if (!entries.length) return empty;
+  if (Number(entries[0][0]) !== since + 1) return reset; // the entries after the cursor are gone
+  const limit = Math.min(Math.max(Number(p.limit) || COO_SYNC_PAGE, 1), COO_SYNC_PAGE_MAX);
+  const page = entries.slice(0, limit);
+
+  const taskIds = {}, commentTasks = {};
+  let usersChanged = false, oldest = Infinity;
+  page.forEach(r => {
+    const kind = String(r[2]), id = String(r[3]).replace(/^'+/, "");
+    if (kind === "user") usersChanged = true;
+    else if (kind === "task") taskIds[id] = true;
+    else if (kind === "comment") {
+      taskIds[id] = true;
+      commentTasks[id] = true;
+      oldest = Math.min(oldest, _activityTimeMs(r[1]) || 0);
+    }
+  });
+
+  const res = Object.assign({}, empty, {
+    next: Number(page[page.length - 1][0]), more: entries.length > limit, usersChanged: usersChanged
+  });
+  const users = [];
+  const uMap = {};
+  _getUsersMap().forEach(u => { uMap[u.login] = { name: u.name }; users.push(_cooUserObj(u)); });
+  if (usersChanged) res.users = users;
+
+  const wanted = Object.keys(taskIds);
+  const visible = {};
+  if (wanted.length) {
+    const found = {};
+    _cooTaskRows().forEach(r => {
+      const id = String(r[0]);
+      if (!taskIds[id]) return;
+      found[id] = true;
+      if (!_isTaskVisibleForCaller(r, caller, login)) { res.hidden.push(id); return; }
+      visible[id] = true;
+      res.tasks.push(_cooTaskObj(r, login, uMap));
+    });
+    res.deleted = wanted.filter(id => !found[id]);
+  }
+
+  const cSheet = Object.keys(commentTasks).length ? sh("Comments") : null;
+  if (cSheet) {
+    // Comment entries carry the task ID; the comments are the rows written since the oldest entry
+    const from = (isFinite(oldest) && oldest > 0 ? oldest : Date.now()) - 600000;
+    const rows = cSheet.getDataRange().getValues();
+    for (let i = rows.length - 1; i > 0; i--) {
+      const r = rows[i];
+      if (_activityTimeMs(r[5]) < from) break;
+      const taskId = String(r[1]);
+      if (!commentTasks[taskId] || !visible[taskId]) continue;
+      const author = String(r[2]).toLowerCase().trim();
+      res.comments.push({ id: String(r[0]), taskId: taskId, author: author, authorId: _userIdOf(author),
+        authorName: String(r[3] || r[2]), text: String(r[4] || ""), createdAt: _cellIso(r[5], false) });
+    }
+    res.comments.reverse();
   }
   return res;
 }

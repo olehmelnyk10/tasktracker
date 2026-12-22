@@ -710,7 +710,7 @@ function getRawUsers() {
 }
 
 // ─── ЗАДАЧІ ──────────────────────────────────────
-function createTask(data, authorLogin) {
+function createTask(data, authorLogin, coo) {
   try {
     const caller = checkRole(authorLogin, ROLE_MGR);
     if (!data.title || !String(data.title).trim()) return { ok: false, err: "Введіть назву" };
@@ -758,6 +758,9 @@ function createTask(data, authorLogin) {
     }
 
     const tasksSheet = sh("Tasks");
+    if (coo) _cooEnsureTaskColumns(tasksSheet);
+    // Leading apostrophe keeps "15:00" and the request ID as plain text
+    const cooCells = coo ? [coo.deadlineTime ? "'" + coo.deadlineTime : "", "'" + coo.requestId] : [];
     tasksSheet.appendRow([
       taskId,
       String(data.title).trim(),
@@ -774,7 +777,8 @@ function createTask(data, authorLogin) {
       meetLink,
       String(data.priority||"Середній"),
       "", // revComment
-      ""  // waitReason
+      "", // waitReason
+      ...cooCells
     ]);
     if (deadlineIso) {
       const lr = tasksSheet.getLastRow();
@@ -1027,6 +1031,8 @@ function editTask(taskId, data, callerLogin) {
       }
       if (data.deadline !== undefined) {
         sheet.getRange(i+1, 10).setNumberFormat("@").setValue(newDlIso);
+        // The time set by COO survives web edits and goes away with the deadline itself
+        if (!newDlIso && rows[i][COO_COL_TIME - 1]) sheet.getRange(i+1, COO_COL_TIME).setValue("");
       }
       sheet.getRange(i+1, 14).setValue(colPrio);
 
@@ -2653,6 +2659,9 @@ function doPost(e) {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch(_) {}
 
+    // COO Assistant Bot: key-protected route, reachable through POST only
+    if (body.fn === "coo") return _handleCoo(body);
+
     // Telegram update
     if (body.message || body.callback_query || body.update_id) {
       return _handleTelegram(body);
@@ -2667,6 +2676,233 @@ function doPost(e) {
     Logger.log("doPost error: " + err.message);
     return ContentService.createTextOutput("ok");
   }
+}
+
+// ─── ІНТЕГРАЦІЯ З COO ASSISTANT BOT ──────────────
+// POST { fn:"coo", key, action, caller, p:{...} }. The key lives in the Script
+// Property COO_INTEGRATION_KEY; without it the whole route is switched off.
+const COO_KEY_PROP     = "COO_INTEGRATION_KEY";
+const COO_LOGINS_PROP  = "COO_CONNECTED_LOGINS";
+const COO_COL_TIME     = 17; // Tasks: "deadlineTime" (HH:mm)
+const COO_COL_REQUEST  = 18; // Tasks: "requestId" (idempotent creation)
+const COO_TASK_NOTIFS  = ["newTask", "comments", "status", "deadline", "executors", "reminders"];
+const COO_COMMENT_DAYS = 3;
+let _cooLoginsCache = null;
+
+function _cooFail(code, err, extra) {
+  return Object.assign({ ok: false, code: code, err: String(err) }, extra || {});
+}
+
+// Digests are compared instead of raw strings, so timing says nothing about the key
+function _cooKeyValid(given) {
+  const expected = String(PropertiesService.getScriptProperties().getProperty(COO_KEY_PROP) || "");
+  if (expected.length < 24 || typeof given !== "string" || !given) return false;
+  const digest = v => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, v, Utilities.Charset.UTF_8);
+  const a = digest(expected), b = digest(given);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function _cooHandlesTelegram(login, type) {
+  if (!COO_TASK_NOTIFS.includes(type)) return false;
+  try {
+    if (!_cooLoginsCache) {
+      const props = PropertiesService.getScriptProperties();
+      const list = props.getProperty(COO_KEY_PROP) ? JSON.parse(props.getProperty(COO_LOGINS_PROP) || "[]") : [];
+      _cooLoginsCache = new Set(list);
+    }
+    return _cooLoginsCache.has(String(login || "").toLowerCase().trim());
+  } catch(_) { return false; }
+}
+
+function _cooEnsureTaskColumns(sheet) {
+  const missing = COO_COL_REQUEST - sheet.getMaxColumns();
+  if (missing > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), missing);
+  _ensureHeaderCell(sheet, COO_COL_TIME, "deadlineTime");
+  _ensureHeaderCell(sheet, COO_COL_REQUEST, "requestId");
+}
+
+function _cooCleanTime(val) {
+  const m = String(val || "").trim().replace(/^'+/, "").match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  return m ? m[0] : "";
+}
+
+function _cooRequestId(r) { return String(r[COO_COL_REQUEST - 1] || "").replace(/^'+/, ""); }
+
+function _cooTaskObj(r, myLogin, uMap) {
+  const t = _buildTaskObj(r, myLogin, uMap);
+  t.deadlineTime = t.deadline ? _cooCleanTime(r[COO_COL_TIME - 1]) : "";
+  t.requestId    = _cooRequestId(r);
+  return t;
+}
+
+function _cooTaskRows() {
+  return sh("Tasks").getDataRange().getValues()
+    .filter((r, i) => i > 0 && r[0] && String(r[0]) !== "id" && String(r[1]) !== "title");
+}
+
+function _handleCoo(body) {
+  try {
+    if (!_cooKeyValid(body.key)) return _ok(_cooFail("auth", "Невірний ключ інтеграції"));
+    const p = body.p || {};
+    const login = String(body.caller || "").toLowerCase().trim();
+    const caller = getUser(login);
+    if (!caller || !caller.active) return _ok(_cooFail("caller", "Користувача RamPuls не знайдено або деактивовано: " + login));
+
+    switch (body.action) {
+      case "getTasks":    return _ok(_cooGetTasks(p, caller, login));
+      case "getTask":     return _ok(_cooGetTask(p.taskId, caller, login));
+      case "getActivity": return _ok(getTaskActivity(p.taskId, login));
+      case "createTask":
+      case "editTask":
+      case "updateStatus":
+      case "addComment":
+      case "setConnected":
+        return _ok(_cooWrite(body.action, p, caller, login));
+      default:            return _ok(_cooFail("action", "Дія не дозволена"));
+    }
+  } catch(err) {
+    Logger.log("COO route: " + err.message);
+    return _ok(_cooFail("error", err.message));
+  }
+}
+
+function _cooGetTasks(p, caller, login) {
+  const uMap = {};
+  const users = [];
+  _getUsersMap().forEach(u => {
+    uMap[u.login] = { name: u.name };
+    users.push({ login: u.login, name: u.name, dept: u.dept, role: u.role, active: u.active });
+  });
+  const visible = new Set();
+  const tasks = [];
+  _cooTaskRows().forEach(r => {
+    if (!_isTaskVisibleForCaller(r, caller, login)) return;
+    visible.add(String(r[0]));
+    if (p.archive !== true && _isArchivedStatus(r[4])) return;
+    tasks.push(_cooTaskObj(r, login, uMap));
+  });
+  // Recent comments let the assistant forward comments written on the site
+  const comments = [];
+  const cSheet = sh("Comments");
+  if (cSheet) {
+    const since = Date.now() - COO_COMMENT_DAYS * 86400000;
+    const rows = cSheet.getDataRange().getValues();
+    for (let i = rows.length - 1; i > 0 && comments.length < 200; i--) {
+      const r = rows[i];
+      if (_activityTimeMs(r[5]) < since) break;
+      if (!visible.has(String(r[1]))) continue;
+      comments.push({ id: String(r[0]), taskId: String(r[1]), author: String(r[2]).toLowerCase().trim(),
+        authorName: String(r[3] || r[2]), text: String(r[4] || ""), createdAt: _cellIso(r[5], false) });
+    }
+  }
+  return { ok: true, tasks: tasks, users: users, comments: comments.reverse() };
+}
+
+function _cooGetTask(taskId, caller, login) {
+  const r = _getTaskRow(taskId);
+  if (!r) return _cooFail("not_found", "Задачу не знайдено");
+  if (!_isTaskVisibleForCaller(r, caller, login)) return _cooFail("forbidden", "Немає доступу до цієї задачі");
+  return { ok: true, task: _cooTaskObj(r, login) };
+}
+
+function _cooAssigneesError(data) {
+  for (const l of [...parseCoExecs(data.executors), ...parseCoExecs(data.coExecs)]) {
+    const u = getUser(l);
+    if (!u) return "Користувача RamPuls не знайдено: " + l;
+    if (!u.active) return "Не можна призначити деактивованого працівника: " + (u.name || l);
+  }
+  return "";
+}
+
+// Names of the fields that no longer match what the assistant has seen
+function _cooConflicts(task, expected) {
+  const norm = v => JSON.stringify(Array.isArray(v) ? v.map(String).sort() : String(v === undefined || v === null ? "" : v).trim());
+  return Object.keys(expected || {}).filter(k => norm(task[k]) !== norm(expected[k]));
+}
+
+function _cooWrite(action, p, caller, login) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return _cooFail("busy", "TaskTracker зайнятий, спробуйте ще раз");
+  try {
+    if (action === "setConnected") {
+      if (caller.role !== "Адмін" && caller.role !== "Дирекція") return _cooFail("forbidden", "Немає прав");
+      const list = parseCoExecs(p.logins || []).filter(l => { const u = getUser(l); return u && u.active; });
+      PropertiesService.getScriptProperties().setProperty(COO_LOGINS_PROP, JSON.stringify(list));
+      return { ok: true, count: list.length };
+    }
+    if (action === "createTask") return _cooCreate(p, login);
+
+    const row = _getTaskRow(p.taskId);
+    if (!row) return _cooFail("not_found", "Задачу не знайдено");
+    if (!_isTaskVisibleForCaller(row, caller, login)) return _cooFail("forbidden", "Немає доступу до цієї задачі");
+    const current = _cooTaskObj(row, login);
+    const conflicts = _cooConflicts(current, p.expected);
+    if (conflicts.length) {
+      return _cooFail("conflict", "Задачу щойно змінили в RamPuls, перевірте актуальний стан", { fields: conflicts, task: current });
+    }
+
+    let res;
+    if (action === "addComment") {
+      res = addComment(p.taskId, p.text, login);
+    } else if (action === "updateStatus") {
+      res = updateTaskStatus(p.taskId, p.status, login, p.revComment || "", p.waitReason || "");
+    } else {
+      res = _cooEdit(p, current, login);
+    }
+    if (!res.ok) return _cooFail("rejected", res.err);
+    SpreadsheetApp.flush();
+    return { ok: true, task: _cooTaskObj(_getTaskRow(p.taskId), login) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function _cooCreate(p, login) {
+  const requestId = String(p.requestId || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) return _cooFail("invalid", "Потрібен requestId");
+  const same = _cooTaskRows().find(r => _cooRequestId(r) === requestId);
+  if (same) return { ok: true, duplicate: true, task: _cooTaskObj(same, login) };
+
+  const src = p.data || {};
+  const data = {};
+  ["title","desc","type","dept","executors","coExecs","deadline","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
+  // A meeting type would create a second calendar event: the assistant keeps its own calendar
+  if (String(data.type || "").toLowerCase() === "нарада") data.type = "Операційна";
+  const bad = _cooAssigneesError(data);
+  if (bad) return _cooFail("invalid", bad);
+  if (!data.dept) {
+    const first = getUser(parseCoExecs(data.executors)[0]);
+    data.dept = first ? first.dept : "";
+  }
+  const res = createTask(data, login, { requestId: requestId, deadlineTime: _cooCleanTime(src.deadlineTime) });
+  if (!res.ok) return _cooFail("rejected", res.err);
+  SpreadsheetApp.flush();
+  return { ok: true, task: _cooTaskObj(_getTaskRow(res.taskId), login) };
+}
+
+function _cooEdit(p, current, login) {
+  const src = p.data || {};
+  const data = {};
+  // No "status" here: editTask would skip the author-only rule for closing a task
+  ["title","desc","dept","executors","coExecs","deadline","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
+  const bad = _cooAssigneesError(data);
+  if (bad) return { ok: false, err: bad };
+  const res = editTask(p.taskId, data, login);
+  if (!res.ok || src.deadlineTime === undefined) return res;
+
+  const time = res.task.deadline ? _cooCleanTime(src.deadlineTime) : "";
+  if (time !== current.deadlineTime) {
+    const sheet = sh("Tasks");
+    _cooEnsureTaskColumns(sheet);
+    const ids = sheet.getRange(1, 1, sheet.getLastRow(), 1).getValues();
+    const idx = ids.findIndex(r => String(r[0]) === String(p.taskId));
+    if (idx > 0) sheet.getRange(idx + 1, COO_COL_TIME).setNumberFormat("@").setValue(time);
+    logTaskHistory(p.taskId, login, "EDIT", "deadlineTime", current.deadlineTime, time,
+      "Час дедлайну: " + (current.deadlineTime || "—") + " → " + (time || "—"));
+  }
+  return res;
 }
 
 function _isDuplicateTgUpdate(updateId) {
@@ -3143,8 +3379,8 @@ function _notifyOne(login, subject, body, type) {
     Logger.log("Email failed to " + login + ": " + e.message);
   }
 
-  // Telegram
-  if (u.tgId) {
+  // Telegram (task messages to COO users come from the COO assistant instead)
+  if (u.tgId && !_cooHandlesTelegram(cl, type)) {
     const token = cfg("TG_TOKEN");
     if (token) {
       _tgSendWithLog(token, u.tgId, "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body));
@@ -3187,7 +3423,7 @@ function _notifyMany(logins, subject, body, type) {
   // Telegram: паралельно через UrlFetchApp.fetchAll якщо більше 1 отримувача
   const token = cfg("TG_TOKEN");
   if (token) {
-    const tgUsers = users.filter(u => u.tgId);
+    const tgUsers = users.filter(u => u.tgId && !_cooHandlesTelegram(u.login, type));
     const tgText  = "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body);
     if (tgUsers.length === 1) {
       _tgSendWithLog(token, tgUsers[0].tgId, tgText);
@@ -3270,7 +3506,7 @@ function morningDigest() {
         msg += "\n\n";
       });
 
-      if (tgId && token) _tgSendWithLog(token, tgId, msg);
+      if (tgId && token && !_cooHandlesTelegram(l, "reminders")) _tgSendWithLog(token, tgId, msg);
 
       try {
         const email = _getUserEmail({ login: l });

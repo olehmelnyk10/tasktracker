@@ -157,3 +157,84 @@ describe('HRM candidate documents', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(b.constants.fileKinds)), ['Медкнижка', 'Диплом / сертифікат', 'Портфоліо', 'Інше']);
   });
 });
+
+describe('HRM offer files (HR_CandidateFiles with applicationId)', () => {
+  const upOffer = (t, candId, appId, who, name, kind, mime) =>
+    t.api.uploadHrCandidateFile(candId, name || 'offer.pdf', PDF, mime || 'application/pdf', kind === undefined ? 'Офер' : kind, appId, who);
+
+  it('attaches multiple offer files to an application and writes application audit', () => {
+    const { t, candidateId, applicationId } = setup();
+    const r1 = upOffer(t, candidateId, applicationId, 'rec', 'offer-v1.pdf');
+    assert.equal(r1.ok, true, JSON.stringify(r1));
+    const r2 = upOffer(t, candidateId, applicationId, 'hr', 'offer-signed.jpg', '', 'image/jpeg');
+    assert.equal(r2.ok, true, JSON.stringify(r2));
+    assert.equal(r2.file.kind, 'Офер', 'kind defaults to Офер when applicationId is given');
+    assert.equal(r2.file.applicationId, applicationId);
+
+    const files = filesOf(t, candidateId, 'rec');
+    assert.equal(files.length, 2);
+    assert.ok(files.every(f => f.applicationId === applicationId && f.kind === 'Офер'));
+    const aud = table(t, 'HR_AuditLog').filter(x => x.entityType === 'application' && x.entityId === applicationId && x.action === 'file');
+    assert.deepEqual(aud.map(x => x.detail), ['offer-v1.pdf', 'offer-signed.jpg']);
+
+    assert.equal(t.api.deleteHrCandidateFile(r1.id, 'rec').ok, true);
+    const delAud = table(t, 'HR_AuditLog').filter(x => x.entityType === 'application' && x.entityId === applicationId && x.action === 'fileDelete');
+    assert.deepEqual(delAud.map(x => x.detail), ['offer-v1.pdf']);
+  });
+
+  it('rejects offer kind without applicationId, non-offer kind with applicationId, and foreign applicationId', () => {
+    const { t, candidateId, applicationId } = setup();
+    assert.match(up(t, candidateId, 'rec', 'x.pdf', 'Офер').err, /Невідомий тип документа/);
+    assert.match(upOffer(t, candidateId, applicationId, 'rec', 'x.pdf', 'Медкнижка').err, /Невідомий тип документа/);
+    assert.match(upOffer(t, candidateId, 'APP-NOPE', 'rec').err, new RegExp(NOT_FOUND));
+    const other = t.api.saveHrCandidate({ fullName: 'Інший Кандидат', phone: '0679998877' }, 'rec');
+    assert.equal(other.ok, true);
+    assert.match(upOffer(t, other.id, applicationId, 'rec').err, new RegExp(NOT_FOUND));
+  });
+
+  it('isolates offer files by application access across vacancies of the same candidate', () => {
+    const { t, candidateId, applicationId } = setup();
+    const vac2 = openVacancy(t, 'mgr2', 'rec2', 'Аналітик');
+    const att = t.api.attachCandidateToVacancy(candidateId, vac2, 'hr');
+    assert.equal(att.ok, true, JSON.stringify(att));
+    const app2 = att.applicationId || att.id;
+
+    // General candidate document + offer file for vacancy 1 + offer file for vacancy 2.
+    assert.equal(up(t, candidateId, 'rec', 'cv-extra.pdf', 'Інше').ok, true);
+    const f1 = upOffer(t, candidateId, applicationId, 'rec', 'offer-vac1.pdf');
+    assert.equal(f1.ok, true);
+    const f2 = upOffer(t, candidateId, app2, 'rec2', 'offer-vac2.pdf');
+    assert.equal(f2.ok, true);
+
+    // rec (vacancy 1) sees general doc + offer-vac1, NOT offer-vac2; cannot upload/delete for app2.
+    assert.deepEqual(Array.from(filesOf(t, candidateId, 'rec').map(f => f.fileName)).sort(), ['cv-extra.pdf', 'offer-vac1.pdf']);
+    assert.equal(upOffer(t, candidateId, app2, 'rec', 'hack.pdf').err, NOT_FOUND);
+    assert.equal(t.api.deleteHrCandidateFile(f2.id, 'rec').err, NOT_FOUND);
+
+    // rec2 (vacancy 2) sees general doc + offer-vac2, NOT offer-vac1.
+    assert.deepEqual(Array.from(filesOf(t, candidateId, 'rec2').map(f => f.fileName)).sort(), ['cv-extra.pdf', 'offer-vac2.pdf']);
+    assert.equal(t.api.deleteHrCandidateFile(f1.id, 'rec2').err, NOT_FOUND);
+
+    // HR sees and can delete both.
+    assert.deepEqual(Array.from(filesOf(t, candidateId, 'hr').map(f => f.fileName)).sort(), ['cv-extra.pdf', 'offer-vac1.pdf', 'offer-vac2.pdf']);
+    assert.equal(t.api.deleteHrCandidateFile(f2.id, 'hr').ok, true);
+    // Manager with masked access still gets an empty list.
+    assert.equal(filesOf(t, candidateId, 'mgr').length, 0);
+  });
+
+  it('migrates legacy 9-column HR_CandidateFiles header by appending applicationId', () => {
+    const t = createSandbox({
+      extraGsPaths: [SEED_GS],
+      sheets: {
+        Users: [USERS_HDR, ['hr', 'HR', 'HR', 'Співробітник', 'x', '', '', 'hr@x', '', 'TRUE', '']],
+        Tasks: [TASKS_HDR],
+        AuditLog: [['ts', 'actor', 'action', 'target', 'detail']],
+        Settings: [['key', 'value']],
+        HR_CandidateFiles: [['id', 'candidateId', 'kind', 'fileName', 'fileUrl', 'driveFileId', 'mimeType', 'uploadedBy', 'uploadedAt']]
+      }
+    });
+    const b = t.api.getHrmBootstrap('', 'hr');
+    assert.equal(b.ok, true);
+    assert.equal(t.rows('HR_CandidateFiles')[0][9], 'applicationId');
+  });
+});

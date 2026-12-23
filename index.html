@@ -202,7 +202,7 @@ button.hrm-kpi:hover,button.hrm-kpi:focus-visible{border-color:rgba(247,132,17,.
 .hrm-upl input[type=file]{flex:1;min-width:180px;font-size:11px;padding:5px;}
 .hrm-files{display:flex;flex-direction:column;gap:2px;}
 .hrm-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--bd2);font-size:12px;}
-.hrm-file a{word-break:break-all;}
+.hrm-file a{color:var(--ac);word-break:break-all;}
 .hrm-cand-app{white-space:nowrap;}
 .hrm-tl{display:flex;flex-direction:column;gap:4px;border-left:2px solid var(--bd);padding-left:10px;}
 .hrm-tl-i{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--tx);}
@@ -2540,7 +2540,7 @@ function _argsToParams(fn, args) {
     'saveInterviewFeedback':   { appId:a[0], feedback:a[1], caller:a[2] },
     'closeCandidateSelection': { appId:a[0], closeReason:a[1], closeComment:a[2], caller:a[3] },
     'uploadHrResume':          { candidateId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], caller:a[4] },
-    'uploadHrCandidateFile':   { candidateId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], kind:a[4], caller:a[5] },
+    'uploadHrCandidateFile':   { candidateId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], kind:a[4], applicationId:a[5]||'', caller:a[6] },
     'deleteHrCandidateFile':   { fileId:a[0], caller:a[1] },
     'confirmCandidateStart':   { id:a[0], actualDate:a[1], createEmployee:a[2], caller:a[3] },
     'cancelPreboarding':       { onboardingId:a[0], reason:a[1], caller:a[2] },
@@ -10336,6 +10336,12 @@ function hrmCandAppHtml(a, v, c) {
   var afull = hrmAppFull(a), active = a.selectionStatus === 'В роботі', caps = hrmCaps();
   var lock = hrmLock('Видно рекрутеру вакансії та HR');
   var st = hrmStageObj(v, a.stage) || {}, trig = hrmTriggerStage(v);
+  var offerFiles = afull ? ((hrmCand && hrmCand.data && hrmCand.data.files) || []).filter(function(f) { return f.applicationId === a.id; }) : [];
+  var offerSum = [a.offerStatus, a.offerSentAt ? 'надіслано ' + hrmFmtDate(a.offerSentAt) : ''].filter(Boolean).join(' · ');
+  var offerFilesSum = offerFiles.length ? (offerFiles.length === 1 && hrmSafeUrl(offerFiles[0].fileUrl)
+    ? '<a href="' + hs(hrmSafeUrl(offerFiles[0].fileUrl)) + '" target="_blank" rel="noopener noreferrer">' + hs(offerFiles[0].fileName || 'Файл оферу') + '</a>'
+    : hs('файлів: ' + offerFiles.length)) : '';
+  var offerKV = [offerSum ? hs(offerSum) : '', offerFilesSum].filter(Boolean).join(' · ') || '—';
   var html = '<div class="hrm-sec"><div class="hrm-sec-h">' + hs(v.title || 'Вакансія') + (v.requestNumber ? ' <span class="ps">' + hs(v.requestNumber) + '</span>' : '') + '</div>' +
     '<div class="hrm-app-h"><span class="hrm-tag">Етап: ' + hs(st.name || a.stage || '—') + '</span> ' + hrmChip(a.selectionStatus) +
     (a.closeReason ? ' <span class="ps">' + hs(a.closeReason) + '</span>' : '') + '</div>';
@@ -10348,7 +10354,7 @@ function hrmCandAppHtml(a, v, c) {
     hrmKVh('Скринінг', afull ? hs(a.screeningResult || '—') : lock) +
     (a.testTask || a.testResult ? hrmKVh('Тестове', hs([a.testTask, a.testDeadline ? 'до ' + hrmFmtDate(a.testDeadline) : '', a.testResult ? 'результат: ' + a.testResult : ''].filter(Boolean).join(' · '))) : '') +
     hrmKVh('Оцінка керівника', a.managerScore ? '★ ' + hs(a.managerScore) + '/5' : '—') +
-    (v.type === 'expert' || a.offerStatus ? hrmKVh('Офер', hs([a.offerStatus, a.offerSentAt ? 'надіслано ' + hrmFmtDate(a.offerSentAt) : ''].filter(Boolean).join(' · ') || '—')) : '') +
+    (v.type === 'expert' || a.offerStatus || offerFiles.length ? hrmKVh('Офер', offerKV) : '') +
     hrmKVh('Планова дата виходу', hs(hrmFmtDate(a.plannedStartDate) || '—')) +
     (a.actualStartDate ? hrmKVh('Фактична дата виходу', hs(hrmFmtDate(a.actualStartDate))) : '') +
     (a.closeReason ? hrmKVh('Коментар до закриття', afull ? hs(a.closeComment || '—') : lock) : '') +
@@ -10382,14 +10388,21 @@ function hrmCandAppHtml(a, v, c) {
       '</div><div style="margin-top:7px;"><button type="button" class="btn bgh bsm" onclick="hrmCandSaveFeedback()">Зберегти фідбек</button></div></div>';
   }
   // offer terms
-  if (v.type === 'expert' || a.offerStatus || a.offerTerms) {
+  if (v.type === 'expert' || a.offerStatus || a.offerTerms || offerFiles.length) {
     if (afull) {
+      var offerFilesHtml = '<div id="hrCdOfferFiles" style="margin-top:8px;"><div class="lbl" style="margin-bottom:4px;">Файли оферу</div>' +
+        (offerFiles.length ? '<div class="hrm-files">' + offerFiles.map(function(f) { return hrmFileRowHtml(f, false); }).join('') + '</div>'
+          : '<div class="ps">Файли оферу не прикріплені</div>') +
+        (active ? '<div class="hrm-upl" style="margin-top:6px;"><input type="file" id="hrCdOfFiles" class="inp" multiple accept="' + HRM_RESUME_ACCEPT + '" aria-label="Файли оферу">' +
+          '<button type="button" class="btn bgh bsm" onclick="hrmCandAddOfferFiles()">Прикріпити файл</button></div>' : '') +
+        '</div>';
       html += '<div class="hrm-panel"><div class="hrm-sub-h">Умови оферу</div><div class="hrm-form">' +
         hrmField('Статус оферу', hrmSel('hrCdOfSt', HRM_OFFER_STATUSES, a.offerStatus || '', '—')) +
         hrmField('Дата надсилання', hrmDateInp('hrCdOfAt', a.offerSentAt)) +
         hrmField('Очікування по ЗП', hrmInp('hrCdSal', a.salaryExpectation, 'text', 'напр. 30 000 грн')) +
         hrmField('Умови', hrmTa('hrCdOfT', a.offerTerms, 'Оклад, графік, випробувальний термін', 2), true) +
-        '</div><div style="margin-top:7px;">' + (active ? '<button type="button" class="btn bgh bsm" onclick="hrmCandSaveOffer()">Зберегти умови оферу</button>' : '') + '</div></div>';
+        '</div>' + offerFilesHtml +
+        '<div style="margin-top:7px;">' + (active ? '<button type="button" class="btn bgh bsm" onclick="hrmCandSaveOffer()">Зберегти умови оферу</button>' : '') + '</div></div>';
     } else {
       html += '<div class="hrm-panel"><div class="hrm-sub-h">Умови оферу</div>' + lock + '</div>';
     }
@@ -10459,12 +10472,33 @@ function hrmCandSaveFeedback() {
   if (!f.managerScore) delete f.managerScore;
   hrmCall('saveInterviewFeedback', [a.id, f], function() { hrmRefreshAll('Фідбек збережено'); });
 }
+function hrmCandAddOfferFiles() {
+  var a = hrmCandCurApp(); if (!a || !hrmCand) return;
+  var docs = hrmPickedDocs('hrCdOfFiles');
+  if (!docs) return;
+  if (!docs.length) { toast('Оберіть файли оферу', 'err'); return; }
+  var id = hrmCand.id, jobs = hrmDocJobs(docs, 'Офер', a.id);
+  hrmRunUploads(id, jobs, function(failed) {
+    if (failed.length) toast('Не завантажено: ' + failed.join('; '), 'err');
+    if (failed.length < jobs.length) toast(jobs.length - failed.length === 1 ? 'Файл оферу прикріплено' : 'Файли оферу прикріплено', 'ok');
+    if (hrmCand && hrmCand.id === id) hrmFetchCandidate();
+  });
+}
 function hrmCandSaveOffer() {
   var a = hrmCandCurApp(); if (!a) return;
   var ofAt = hrmDateVal('hrCdOfAt', 'Дата надсилання');
   if (ofAt === null) return;
+  var docs = hrmPickedDocs('hrCdOfFiles');
+  if (!docs) return;
   var e = { offerStatus:hrmVal('hrCdOfSt') || '', offerSentAt:ofAt || '', offerTerms:hrmVal('hrCdOfT') || '', salaryExpectation:hrmVal('hrCdSal') || '' };
-  hrmCall('moveCandidateStage', [a.id, a.stage, e], function() { hrmRefreshAll('Умови оферу збережено'); });
+  var candId = hrmCand ? hrmCand.id : a.candidateId;
+  hrmCall('moveCandidateStage', [a.id, a.stage, e], function() {
+    if (!docs.length || !candId) { hrmRefreshAll('Умови оферу збережено'); return; }
+    hrmRunUploads(candId, hrmDocJobs(docs, 'Офер', a.id), function(failed) {
+      if (failed.length) toast('Не завантажено: ' + failed.join('; ') + '. Спробуйте ще раз у блоці «Умови оферу»', 'err');
+      hrmRefreshAll('Умови оферу збережено' + (failed.length < docs.length ? ' · файли прикріплено' : ''));
+    });
+  });
 }
 function hrmCandAttach() {
   var vac = hrmVal('hrCdAttachV'); if (!vac || !hrmCand) { toast('Оберіть вакансію', 'err'); return; }
@@ -10522,8 +10556,8 @@ function hrmPickedDocs(inputId) {
   for (var i = 0; i < files.length; i++) if (!hrmResumeOk(files[i])) return null;
   return files;
 }
-function hrmDocJobs(files, kind) {
-  return files.map(function(f) { return { fn:'uploadHrCandidateFile', file:f, extra:[kind || 'Інше'] }; });
+function hrmDocJobs(files, kind, appId) {
+  return files.map(function(f) { return { fn:'uploadHrCandidateFile', file:f, extra:[kind || 'Інше', appId || ''] }; });
 }
 // Uploads files one by one (one Apps Script call each, so a large batch does not hit request limits).
 // A file the server refuses is reported and the rest continue; done(failedLabels) runs at the end.
@@ -10546,19 +10580,21 @@ function hrmRunUploads(candId, jobs, done) {
 function hrmCandFileCanDelete(f) {
   return hrmCaps().isHr || String(f.uploadedBy || '').toLowerCase().trim() === hrmMyLogin();
 }
+function hrmFileRowHtml(f, showKind) {
+  var u = hrmSafeUrl(f.fileUrl);
+  return '<div class="hrm-file" data-file-id="' + hs(f.id) + '">' +
+    (showKind ? '<span class="hrm-tag">' + hs(f.kind || 'Інше') + '</span>' : '') +
+    (u ? '<a href="' + hs(u) + '" target="_blank" rel="noopener noreferrer">' + hs(f.fileName || 'Файл') + '</a>' : '<span>' + hs(f.fileName || 'Файл') + '</span>') +
+    '<span class="ps">' + hs([hrmUserName(f.uploadedBy), hrmFmtDate(f.uploadedAt)].filter(Boolean).join(' · ')) + '</span>' +
+    (hrmCandFileCanDelete(f) ? '<button type="button" class="btn bgh bsm" style="padding:1px 7px;margin-left:auto;" aria-label="Видалити документ" onclick="hrmCandDeleteFile(\'' + hs(f.id) + '\')">Видалити</button>' : '') +
+    '</div>';
+}
 function hrmCandFilesHtml(r, full) {
   var caps = hrmCaps();
   var html = '<div class="hrm-sec" id="hrCdFiles"><div class="hrm-sec-h">Документи</div>';
   if (!full) return html + '<div class="ps">' + hrmLock('Документи видно рекрутеру кандидата та HR') + '</div></div>';
-  var files = r.files || [];
-  html += files.length ? '<div class="hrm-files">' + files.map(function(f) {
-    var u = hrmSafeUrl(f.fileUrl);
-    return '<div class="hrm-file" data-file-id="' + hs(f.id) + '"><span class="hrm-tag">' + hs(f.kind || 'Інше') + '</span>' +
-      (u ? '<a href="' + hs(u) + '" target="_blank" rel="noopener noreferrer">' + hs(f.fileName || 'Файл') + '</a>' : '<span>' + hs(f.fileName || 'Файл') + '</span>') +
-      '<span class="ps">' + hs([hrmUserName(f.uploadedBy), hrmFmtDate(f.uploadedAt)].filter(Boolean).join(' · ')) + '</span>' +
-      (hrmCandFileCanDelete(f) ? '<button type="button" class="btn bgh bsm" style="padding:1px 7px;margin-left:auto;" aria-label="Видалити документ" onclick="hrmCandDeleteFile(\'' + hs(f.id) + '\')">Видалити</button>' : '') +
-      '</div>';
-  }).join('') + '</div>' : '<div class="ps">Документів ще немає</div>';
+  var files = (r.files || []).filter(function(f) { return !f.applicationId && f.kind !== 'Офер'; });
+  html += files.length ? '<div class="hrm-files">' + files.map(function(f) { return hrmFileRowHtml(f, true); }).join('') + '</div>' : '<div class="ps">Документів ще немає</div>';
   if (caps.isHr || caps.isRec) {
     html += '<div class="hrm-upl">' + hrmDocPickerHtml('hrCdDocKind', 'hrCdDocs') +
       '<button type="button" class="btn bgh bsm" onclick="hrmCandAddFiles()">Додати документи</button></div>';
@@ -11275,17 +11311,20 @@ function _hrmDemo(fn, p) {
     case 'uploadHrCandidateFile':
       var fc = find(db.candidates, p[0]); if (!fc) return { ok:false, err:'Не знайдено або немає доступу' };
       if (!p[2]) return { ok:false, err:'Порожній файл' };
-      if (db.constants.fileKinds.indexOf(p[4] || 'Інше') === -1) return { ok:false, err:'Невідомий тип документа: ' + p[4] };
+      var fAppId = String(p[5] || '').trim();
+      if (fAppId && !db.applications.some(function(a) { return a.id === fAppId && a.candidateId === fc.id; })) return { ok:false, err:'Не знайдено або немає доступу' };
+      var fKind = p[4] || (fAppId ? 'Офер' : 'Інше');
+      if (fAppId ? fKind !== 'Офер' : db.constants.fileKinds.indexOf(fKind) === -1) return { ok:false, err:'Невідомий тип документа: ' + fKind };
       db.files = db.files || [];
-      var nf = { id:nid('CFL'), candidateId:fc.id, kind:p[4] || 'Інше', fileName:p[1] || 'document',
-        fileUrl:'https://example.com/demo-doc/' + encodeURIComponent(p[1] || 'document'), driveFileId:'', mimeType:p[3] || '', uploadedBy:DEMO.me.login, uploadedAt:now };
+      var nf = { id:nid('CFL'), candidateId:fc.id, kind:fKind, fileName:p[1] || 'document',
+        fileUrl:'https://example.com/demo-doc/' + encodeURIComponent(p[1] || 'document'), driveFileId:'', mimeType:p[3] || '', uploadedBy:DEMO.me.login, uploadedAt:now, applicationId:fAppId };
       db.files.push(nf);
-      audit('candidate', fc.id, 'file', 'kind', '', nf.kind, nf.fileName);
+      audit(fAppId ? 'application' : 'candidate', fAppId || fc.id, 'file', 'kind', '', nf.kind, nf.fileName);
       return _hrmDemoClone({ ok:true, id:nf.id, file:nf });
     case 'deleteHrCandidateFile':
       var df = find(db.files || [], p[0]); if (!df) return { ok:false, err:'Не знайдено або немає доступу' };
       db.files = db.files.filter(function(f) { return f.id !== df.id; });
-      audit('candidate', df.candidateId, 'fileDelete', 'kind', df.kind, '', df.fileName);
+      audit(df.applicationId ? 'application' : 'candidate', df.applicationId || df.candidateId, 'fileDelete', 'kind', df.kind, '', df.fileName);
       return { ok:true, id:df.id };
     case 'addCandidateNote':
       var nc = find(db.candidates, p[0]), nd = p[1] || {};

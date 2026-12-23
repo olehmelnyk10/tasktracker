@@ -63,6 +63,13 @@ describe('UI HRM: API mapping, canon, demo', () => {
     const boot = plain(u.api._hrmDemo('getHrmBootstrap', []));
     assert.equal(boot.ok, true);
     ['requests', 'vacancies', 'facilities', 'users', 'constants'].forEach((k) => assert.ok(boot[k], k));
+    const app = boot.applications[0];
+    const up = plain(u.api._hrmDemo('uploadHrCandidateFile', [app.candidateId, 'offer.pdf', 'JVBERi0=', 'application/pdf', 'Офер', app.id]));
+    assert.equal(up.ok, true);
+    assert.equal(up.file.kind, 'Офер');
+    assert.equal(up.file.applicationId, app.id);
+    const bad = plain(u.api._hrmDemo('uploadHrCandidateFile', [app.candidateId, 'offer.pdf', 'JVBERi0=', 'application/pdf', 'Офер', '']));
+    assert.equal(bad.ok, false);
   });
 
   it('hrmTabVisible: plain staff sees no HRM section until a flag or the bootstrap brings data', () => {

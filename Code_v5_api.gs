@@ -109,6 +109,8 @@ function _route(fn, p) {
     case "deleteCandidateNote":     return _ok(deleteCandidateNote(p.noteId, p.caller));
     case "closeCandidateSelection": return _ok(closeCandidateSelection(p.appId, p.closeReason, p.closeComment||"", p.caller));
     case "uploadHrResume":          return _ok(uploadHrResume(p.candidateId, p.fileName, p.base64, p.mimeType, p.caller));
+    case "uploadHrCandidateFile":   return _ok(uploadHrCandidateFile(p.candidateId, p.fileName, p.base64, p.mimeType, p.kind, p.caller));
+    case "deleteHrCandidateFile":   return _ok(deleteHrCandidateFile(p.fileId, p.caller));
     case "confirmCandidateStart":   return _ok(confirmCandidateStart(p.id, p.actualDate||"", p.createEmployee === true, p.caller));
     case "cancelPreboarding":       return _ok(cancelPreboarding(p.onboardingId || p.id, p.reason, p.caller));
     case "updateHrOnboarding":      return _ok(updateHrOnboarding(p.id, p.data, p.caller));
@@ -4344,6 +4346,11 @@ const HRM_SHEETS = _hrmDeepFreeze({
   HR_CandidateNotes: [
     "id","candidateId","applicationId","type","text","authorLogin","createdAt","updatedAt"
   ],
+  // Extra documents of a candidate besides the resume (medical book, diplomas, portfolio).
+  // Private like notes: only "full" access to the candidate.
+  HR_CandidateFiles: [
+    "id","candidateId","kind","fileName","fileUrl","driveFileId","mimeType","uploadedBy","uploadedAt"
+  ],
   // Зв'язка M:N кандидат ↔ вакансія: етап і результат окремо для кожної вакансії.
   HR_CandidateVacancies: [
     "id","candidateId","vacancyId","stage","prevStage","stageChangedAt","stageChangedBy",
@@ -5182,7 +5189,8 @@ function _hrmConstants() {
     onboardingBlocks: _hrmClone(HRM_ONBOARDING_BLOCKS),
     kbSections: _hrmClone(HRM_KB_SECTIONS),
     kbStatuses: _hrmClone(HRM_KB_STATUSES),
-    noteTypes: _hrmClone(HRM_NOTE_TYPES)
+    noteTypes: _hrmClone(HRM_NOTE_TYPES),
+    fileKinds: _hrmClone(HRM_FILE_KINDS)
   };
 }
 
@@ -5314,7 +5322,9 @@ function getHrmCandidate(id, callerLogin) {
         .map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
       history,
       // Notes are private: a non-full caller gets an empty list, not a masked one.
-      notes: _hrmCandidateNotes(ctx, sc, c).map(_hrmPublic)
+      notes: _hrmCandidateNotes(ctx, sc, c).map(_hrmPublic),
+      // Documents are private as well: empty list without "full" access.
+      files: _hrmCandidateFiles(ctx, sc, c).map(_hrmPublic)
     };
   });
 }
@@ -6021,11 +6031,9 @@ function uploadHrResume(candidateId, fileName, base64Data, mimeType, callerLogin
     const b64 = String(base64Data || "");
     if (!b64) return { ok: false, err: "Порожній файл" };
     if (b64.length > 14 * 1024 * 1024) return { ok: false, err: "Файл завеликий (максимум 10 МБ)" };
-    const name = String(fileName || "resume").replace(/[\\/:*?"<>|]+/g, "_").substring(0, 150);
+    const name = _hrmFileName(fileName, "resume");
     const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime, c.id + "_" + name);
-    const fl = DriveApp.getFoldersByName("RamPuls_HRM_Resumes");
-    const folder = fl.hasNext() ? fl.next() : DriveApp.createFolder("RamPuls_HRM_Resumes");
-    const file = folder.createFile(blob);
+    const file = _hrmFilesFolder().createFile(blob);
     // Як і файли задач: доступ за посиланням; саме посилання бачать лише HR і рекрутер (маскування).
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     const prevId = c.resumeFileId;
@@ -6033,6 +6041,75 @@ function uploadHrResume(candidateId, fileName, base64Data, mimeType, callerLogin
     if (prevId && prevId !== c.resumeFileId) { try { DriveApp.getFileById(prevId).setTrashed(true); } catch(_) {} }
     _hrmAudit(ctx.me, "candidate", c.id, "resume", "resumeFileId", prevId, c.resumeFileId, name);
     return { ok: true, id: c.id, resumeUrl: c.resumeUrl };
+  });
+}
+
+function _hrmFileName(fileName, fallback) {
+  return String(fileName || fallback).replace(/[\\/:*?"<>|]+/g, "_").substring(0, 150);
+}
+
+function _hrmFilesFolder() {
+  const fl = DriveApp.getFoldersByName("RamPuls_HRM_Resumes");
+  return fl.hasNext() ? fl.next() : DriveApp.createFolder("RamPuls_HRM_Resumes");
+}
+
+// ── Candidate documents (HR_CandidateFiles) ──
+const HRM_FILE_KINDS = _hrmDeepFreeze(["Медкнижка", "Диплом / сертифікат", "Портфоліо", "Інше"]);
+const HRM_FILE_MAX_PER_CANDIDATE = 30;
+
+function _hrmCandidateFiles(ctx, sc, c) {
+  if (!c || sc.cand[c.id] !== "full") return [];
+  return ctx.t("HR_CandidateFiles").rows
+    .filter(f => f.candidateId === c.id)
+    .sort((x, y) => String(y.uploadedAt).localeCompare(String(x.uploadedAt)));
+}
+
+// One file per call: the client sends several files one after another (each up to 10 MB).
+function uploadHrCandidateFile(candidateId, fileName, base64Data, mimeType, kind, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    if (!ctx.isHr && !ctx.isRec) return { ok: false, err: "Недостатньо прав" };
+    const sc = _hrmScope(ctx);
+    const c = ctx.t("HR_Candidates").rows.find(x => x.id === String(candidateId || ""));
+    if (!c || sc.cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+    const k = String(kind || "Інше").trim();
+    if (HRM_FILE_KINDS.indexOf(k) === -1) return { ok: false, err: "Невідомий тип документа: " + k };
+    const mime = String(mimeType || "application/octet-stream").toLowerCase();
+    if (HRM_RESUME_MIME.indexOf(mime) === -1) return { ok: false, err: "Непідтримуваний тип файлу" };
+    const b64 = String(base64Data || "");
+    if (!b64) return { ok: false, err: "Порожній файл" };
+    if (b64.length > 14 * 1024 * 1024) return { ok: false, err: "Файл завеликий (максимум 10 МБ)" };
+    const F = ctx.t("HR_CandidateFiles");
+    if (F.rows.filter(f => f.candidateId === c.id).length >= HRM_FILE_MAX_PER_CANDIDATE)
+      return { ok: false, err: "У кандидата вже " + HRM_FILE_MAX_PER_CANDIDATE + " документів. Видаліть зайві" };
+    const name = _hrmFileName(fileName, "document");
+    const file = _hrmFilesFolder().createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, c.id + "_" + name));
+    // Same as the resume: link access, but the link itself is shown only with "full" access.
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const f = _hrmInsert(F, {
+      id: _hrmUid("CFL"), candidateId: c.id, kind: k, fileName: name, fileUrl: file.getUrl(),
+      driveFileId: file.getId(), mimeType: mime, uploadedBy: ctx.me, uploadedAt: nowStr()
+    });
+    _hrmAudit(ctx.me, "candidate", c.id, "file", "kind", "", k, name);
+    return { ok: true, id: f.id, file: _hrmPublic(f) };
+  });
+}
+
+// HR may delete any document of a candidate they see; others only the files they uploaded.
+function deleteHrCandidateFile(fileId, callerLogin) {
+  return _hrmTx(callerLogin, ctx => {
+    const sc = _hrmScope(ctx);
+    const F = ctx.t("HR_CandidateFiles");
+    const f = F.rows.find(x => x.id === String(fileId || ""));
+    const c = f ? ctx.t("HR_Candidates").rows.find(x => x.id === f.candidateId) : null;
+    if (!f || !c || sc.cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+    if (!ctx.isHr && _hrmLogin(f.uploadedBy) !== ctx.me)
+      return { ok: false, err: "Видалити документ може лише той, хто його завантажив, або HR" };
+    F.sheet.deleteRow(f._row);
+    F.rows = F.rows.filter(x => x !== f);
+    F.rows.forEach(x => { if (x._row > f._row) x._row--; });
+    if (f.driveFileId) { try { DriveApp.getFileById(f.driveFileId).setTrashed(true); } catch(_) {} }
+    _hrmAudit(ctx.me, "candidate", c.id, "fileDelete", "kind", f.kind, "", f.fileName);
+    return { ok: true, id: f.id };
   });
 }
 
@@ -6577,6 +6654,7 @@ const HRM_LOGIN_COLUMNS = _hrmDeepFreeze({
   HR_Vacancies: { plain: ["customerLogin", "recruiterLogin", "createdBy"], list: ["interviewers"] },
   HR_Candidates: { plain: ["recruiterLogin", "createdBy"] },
   HR_CandidateNotes: { plain: ["authorLogin"] },
+  HR_CandidateFiles: { plain: ["uploadedBy"] },
   HR_CandidateVacancies: { plain: ["stageChangedBy", "createdBy"], list: ["interviewers"] },
   HR_Onboarding: { plain: ["managerLogin", "mentorLogin", "employeeLogin", "createdBy"] },
   HR_OnboardingTasks: { plain: ["assigneeLogin", "completedBy"] },

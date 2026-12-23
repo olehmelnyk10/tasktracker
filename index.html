@@ -200,6 +200,9 @@ button.hrm-kpi:hover,button.hrm-kpi:focus-visible{border-color:rgba(247,132,17,.
 .hrm-inline .inp{flex:1;min-width:150px;}
 .hrm-upl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;}
 .hrm-upl input[type=file]{flex:1;min-width:180px;font-size:11px;padding:5px;}
+.hrm-files{display:flex;flex-direction:column;gap:2px;}
+.hrm-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--bd2);font-size:12px;}
+.hrm-file a{word-break:break-all;}
 .hrm-cand-app{white-space:nowrap;}
 .hrm-tl{display:flex;flex-direction:column;gap:4px;border-left:2px solid var(--bd);padding-left:10px;}
 .hrm-tl-i{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--tx);}
@@ -2428,7 +2431,7 @@ function _callAPI(fn, params, onSuccess, onFailure) {
   var url = GAS_API_URL + '?fn=' + encodeURIComponent(fn) + '&p=' + encodeURIComponent(JSON.stringify(p));
 
   // Файлові функції використовують POST (base64 занадто великий для GET URL)
-  var FILE_FNS = ['uploadTaskFile','uploadInfoFile','uploadEmployeePhoto','uploadHrResume'];
+  var FILE_FNS = ['uploadTaskFile','uploadInfoFile','uploadEmployeePhoto','uploadHrResume','uploadHrCandidateFile'];
   var usePost = FILE_FNS.indexOf(fn) !== -1;
 
   // Apps Script often needs 10-30 s under the script lock: a short timeout reports a failure
@@ -2537,6 +2540,8 @@ function _argsToParams(fn, args) {
     'saveInterviewFeedback':   { appId:a[0], feedback:a[1], caller:a[2] },
     'closeCandidateSelection': { appId:a[0], closeReason:a[1], closeComment:a[2], caller:a[3] },
     'uploadHrResume':          { candidateId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], caller:a[4] },
+    'uploadHrCandidateFile':   { candidateId:a[0], fileName:a[1], base64:a[2], mimeType:a[3], kind:a[4], caller:a[5] },
+    'deleteHrCandidateFile':   { fileId:a[0], caller:a[1] },
     'confirmCandidateStart':   { id:a[0], actualDate:a[1], createEmployee:a[2], caller:a[3] },
     'cancelPreboarding':       { onboardingId:a[0], reason:a[1], caller:a[2] },
     'updateHrOnboarding':      { id:a[0], data:a[1], caller:a[2] },
@@ -10020,15 +10025,22 @@ function hrmOpenCandForm(vacId, editId) {
   hrmSetText('hrCfTitle', editId ? 'Профіль кандидата' : 'Новий кандидат');
   hrmSetText('hrCfSave', editId ? 'Зберегти профіль' : 'Додати кандидата');
   var recs = hrmRecruiters().map(function(u) { return { v:u.login, l:u.name }; });
+  var recruiterField = caps.isHr ? hrmField('Рекрутер', hrmSel('hrCf_recruiterLogin', recs, c.recruiterLogin || '', 'Не призначено')) : '';
   hrmSetHtml('hrCfBody', '<div class="hrm-form">' +
     hrmField('ПІБ', hrmInp('hrCf_fullName', c.fullName, 'text', 'Прізвище Імʼя По батькові', ' autocomplete="off"'), true, true) +
     hrmField('Телефон', hrmInp('hrCf_phone', c.phone, 'tel', '+380…', ' oninput="hrmCfDupSoon()"')) +
     hrmField('Email', hrmInp('hrCf_email', c.email, 'email', 'name@example.com', ' oninput="hrmCfDupSoon()"')) +
     hrmField('Джерело', hrmInp('hrCf_source', c.source, 'text', 'Work.ua, рекомендація…', ' list="hrCfSrcList"') +
       '<datalist id="hrCfSrcList">' + HRM_SOURCES.map(function(s) { return '<option value="' + hs(s) + '">'; }).join('') + '</datalist>') +
-    hrmField('Посилання на профіль / резюме', hrmInp('hrCf_profileUrl', c.profileUrl, 'url', 'https://…')) +
+    (editId ? recruiterField : '') +
+    hrmField('Посилання на профіль / резюме', hrmInp('hrCf_profileUrl', c.profileUrl, 'url', 'https://…'), !!editId && caps.isHr) +
+    (editId ? '' :
+      hrmField('Файл резюме', '<input type="file" id="hrCf_resume" class="inp" accept="' + HRM_RESUME_ACCEPT + '" aria-label="Файл резюме">' +
+        '<div class="ps" style="margin-top:4px;">PDF, DOC, DOCX, RTF, ODT, JPG, PNG, TXT · до 10 МБ</div>', true) +
+      hrmField('Інші документи', '<div class="hrm-upl" style="margin-top:0;">' + hrmDocPickerHtml('hrCf_docKind', 'hrCf_docs') + '</div>' +
+        '<div class="ps" style="margin-top:4px;">Медкнижка, дипломи, портфоліо. Можна вибрати кілька файлів, кожен до 10 МБ</div>', true)) +
     (editId ? '' : hrmField('Вакансія', hrmSel('hrCf_vacancyId', hrmOpenVacOptions(), vacId || '', 'Без вакансії (лише база)') , true)) +
-    (caps.isHr ? hrmField('Рекрутер', hrmSel('hrCf_recruiterLogin', recs, c.recruiterLogin || '', 'Не призначено')) : '') +
+    (editId ? '' : recruiterField) +
     hrmField('Коментар', hrmTa('hrCf_comment', c.comment, 'Що важливо знати про кандидата', 2), true) +
     '</div><div class="hrm-hint">Обовʼязково: ПІБ і телефон або email. Дублікати перевіряються автоматично.</div><div id="hrCfDup"></div>');
   var vs = document.getElementById('hrCf_vacancyId'); if (vs) vs.onchange = hrmCfDupSoon;
@@ -10098,9 +10110,20 @@ function hrmSaveCandForm(allowDup) {
     if (rec) d.recruiterLogin = rec;
   }
   if (allowDup === true) d.allowDuplicate = true;
+  var fin = document.getElementById('hrCf_resume'), file = fin && fin.files && fin.files[0];
+  if (file && !hrmResumeOk(file)) return;
+  var docs = hrmPickedDocs('hrCf_docs');
+  if (!docs) return;
+  var jobs = (file ? [{ fn:'uploadHrResume', file:file, extra:[] }] : []).concat(hrmDocJobs(docs, hrmVal('hrCf_docKind')));
   hrmCall('saveHrCandidate', [d], function(r) {
     closeM('mHrCandForm'); hrmCfEditId = null;
-    hrmRefreshAll(editId ? 'Профіль кандидата збережено' : (r.applicationId ? 'Кандидата додано у воронку' : 'Кандидата додано в базу'));
+    var msg = editId ? 'Профіль кандидата збережено' : (r.applicationId ? 'Кандидата додано у воронку' : 'Кандидата додано в базу');
+    if (!jobs.length || !r.id) { hrmRefreshAll(msg); return; }
+    // The candidate is saved first: files need its id, and a failed upload must not lose the profile.
+    hrmRunUploads(r.id, jobs, function(failed) {
+      if (failed.length) toast('Не завантажено: ' + failed.join('; ') + '. Спробуйте ще раз у картці кандидата', 'err');
+      hrmRefreshAll(msg + (failed.length < jobs.length ? ' · файли завантажено' : ''));
+    });
   }, function(r) {
     if (r && r.duplicate) { hrmCfShowDup(r, true); toast('Знайдено можливий дублікат', 'info'); return true; }
     return false;
@@ -10222,16 +10245,24 @@ function hrmRenderCandidate() {
     hrmKVh('Джерело', hs(c.source || '—')) +
     hrmKVh('Телефон', full ? (c.phone ? '<a href="tel:' + hs(String(c.phone).replace(/[^\d+]/g, '')) + '">' + hs(c.phone) + '</a>' : '<span class="ps">—</span>') : lock) +
     hrmKVh('Email', full ? (c.email ? '<a href="mailto:' + hs(c.email) + '">' + hs(c.email) + '</a>' : '<span class="ps">—</span>') : lock) +
-    hrmKVh('Резюме', full ? link(c.resumeUrl, 'Відкрити резюме') : lock) +
     hrmKVh('Профіль', full ? link(c.profileUrl, 'Відкрити профіль') : lock) +
     hrmKVh('Рекрутер', hs(hrmUserName(c.recruiterLogin) || '—')) +
     '</div>' + (full && c.comment ? '<div style="margin-top:8px;">' + hrmKV('Короткий коментар', c.comment) + '</div>' : '');
-  if (full) {
-    html += '<div class="hrm-upl"><input type="file" id="hrCdResume" class="inp" accept=".pdf,.doc,.docx,.rtf,.odt,.jpg,.jpeg,.png,.txt" aria-label="Файл резюме">' +
-      '<button type="button" class="btn bgh bsm" onclick="hrmUploadResume()">Завантажити резюме</button>' +
-      ((caps.isHr || caps.isRec) ? '<button type="button" class="btn bgh bsm" onclick="hrmOpenCandForm(\'\',\'' + hs(c.id) + '\')">Редагувати профіль</button>' : '') + '</div>';
+  if (full && (caps.isHr || caps.isRec)) {
+    html += '<div class="hrm-inline"><button type="button" class="btn bgh bsm" onclick="hrmOpenCandForm(\'\',\'' + hs(c.id) + '\')">Редагувати профіль</button></div>';
   }
   html += '</div>';
+  var hasResume = !!hrmSafeUrl(c.resumeUrl);
+  html += '<div class="hrm-sec" id="hrCdResumeSection"><div class="hrm-sec-h">Резюме</div>';
+  if (full) {
+    html += '<div class="hrm-kv">' + (hasResume ? link(c.resumeUrl, 'Відкрити резюме') : '<span class="ps">Резюме ще не завантажено</span>') + '</div>' +
+      '<div class="hrm-upl"><input type="file" id="hrCdResume" class="inp" accept="' + HRM_RESUME_ACCEPT + '" aria-label="Файл резюме">' +
+      '<button type="button" class="btn bgh bsm" onclick="hrmUploadResume()">' + (hasResume ? 'Замінити резюме' : 'Завантажити резюме') + '</button></div>';
+  } else {
+    html += lock;
+  }
+  html += '</div>';
+  html += hrmCandFilesHtml(r, full);
   // vacancies of the candidate + attach
   html += '<div class="hrm-sec"><div class="hrm-sec-h">Вакансії кандидата</div>';
   html += apps.length ? '<div class="fbar" id="hrCdApps" role="tablist">' + apps.map(function(a) {
@@ -10387,6 +10418,8 @@ function hrmHistItem(h, v, vacTitle) {
     case 'close': txt = 'Відбір закрито' + (h.newValue ? ': ' + h.newValue : ''); break;
     case 'create': txt = h.entityType === 'candidate' ? 'Створено профіль кандидата' : 'Додано до вакансії'; break;
     case 'resume': txt = 'Завантажено резюме'; break;
+    case 'file': txt = 'Додано документ' + (h.newValue ? ' · ' + h.newValue : ''); break;
+    case 'fileDelete': txt = 'Видалено документ' + (h.oldValue ? ' · ' + h.oldValue : ''); break;
     default: txt = 'Оновлено' + (h.field ? ': ' + h.field : '');
   }
   if (h.detail && h.action !== 'create') txt += ' (' + h.detail + ')';
@@ -10440,18 +10473,113 @@ function hrmCandAttach() {
     hrmRefreshAll(r.existing ? 'Кандидат уже є в цій вакансії' : 'Кандидата прикріплено до вакансії');
   });
 }
+var HRM_RESUME_ACCEPT = '.pdf,.doc,.docx,.rtf,.odt,.jpg,.jpeg,.png,.txt';
+function hrmResumeOk(f) {
+  if (f.size > 10 * 1024 * 1024) { toast('Файл завеликий (максимум 10 МБ)', 'err'); return false; }
+  if (!/\.(pdf|docx?|rtf|odt|jpe?g|png|txt)$/i.test(f.name)) { toast('Підтримуються PDF, DOC, DOCX, RTF, ODT, JPG, PNG, TXT', 'err'); return false; }
+  return true;
+}
+// Browsers often leave File.type empty for .doc/.rtf/.odt; the server checks the MIME type, so derive it from the extension.
+var HRM_EXT_MIME = { pdf:'application/pdf', doc:'application/msword', docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  rtf:'application/rtf', odt:'application/vnd.oasis.opendocument.text', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', txt:'text/plain' };
+function hrmFileMime(f) {
+  var ext = String(f.name || '').split('.').pop().toLowerCase();
+  return HRM_EXT_MIME[ext] || f.type || 'application/octet-stream';
+}
+// Reads a file as base64 and passes { name, b64, type } to done (skipped if the session changed).
+function hrmReadResume(f, done, onErr) {
+  var sseq = sessionSeq, rd = new FileReader();
+  rd.onload = function(ev) {
+    if (sseq !== sessionSeq) return;
+    done({ name:f.name, b64:String(ev.target.result || '').split(',')[1] || '', type:hrmFileMime(f) });
+  };
+  rd.onerror = function() { if (onErr) onErr(); else toast('Не вдалося прочитати файл', 'err'); };
+  rd.readAsDataURL(f);
+}
 function hrmUploadResume() {
   var inp = document.getElementById('hrCdResume'), f = inp && inp.files && inp.files[0];
   if (!f || !hrmCand) { toast('Оберіть файл резюме', 'err'); return; }
-  if (f.size > 10 * 1024 * 1024) { toast('Файл завеликий (максимум 10 МБ)', 'err'); return; }
-  if (!/\.(pdf|docx?|rtf|odt|jpe?g|png|txt)$/i.test(f.name)) { toast('Підтримуються PDF, DOC, DOCX, RTF, ODT, JPG, PNG, TXT', 'err'); return; }
-  var id = hrmCand.id, sseq = sessionSeq, rd = new FileReader();
-  rd.onload = function(ev) {
-    if (sseq !== sessionSeq) return;
-    var b64 = String(ev.target.result || '').split(',')[1] || '';
-    hrmCall('uploadHrResume', [id, f.name, b64, f.type || 'application/octet-stream'], function() { hrmRefreshAll('Резюме завантажено'); });
+  if (!hrmResumeOk(f)) return;
+  var id = hrmCand.id;
+  hrmReadResume(f, function(res) {
+    hrmCall('uploadHrResume', [id, res.name, res.b64, res.type], function() { hrmRefreshAll('Резюме завантажено'); });
+  });
+}
+
+// ── candidate documents (several files besides the resume) ──
+var HRM_DOCS_PER_PICK = 10;
+function hrmFileKinds() { return hrmConst('fileKinds', ['Медкнижка','Диплом / сертифікат','Портфоліо','Інше']); }
+// Kind select + multi-file input; the caller wraps them in a .hrm-upl row.
+function hrmDocPickerHtml(kindId, inputId) {
+  return '<select id="' + kindId + '" class="inp" style="flex:0 0 auto;width:auto;" aria-label="Тип документа">' +
+    hrmOptions(hrmFileKinds().map(function(k) { return { v:k, l:k }; }), 'Інше') + '</select>' +
+    '<input type="file" id="' + inputId + '" class="inp" multiple accept="' + HRM_RESUME_ACCEPT + '" aria-label="Файли документів">';
+}
+// Validated list of picked files ([] when none), or null when something is wrong (a toast is shown).
+function hrmPickedDocs(inputId) {
+  var inp = document.getElementById(inputId), files = inp && inp.files ? Array.prototype.slice.call(inp.files) : [];
+  if (files.length > HRM_DOCS_PER_PICK) { toast('За один раз можна додати до ' + HRM_DOCS_PER_PICK + ' документів', 'err'); return null; }
+  for (var i = 0; i < files.length; i++) if (!hrmResumeOk(files[i])) return null;
+  return files;
+}
+function hrmDocJobs(files, kind) {
+  return files.map(function(f) { return { fn:'uploadHrCandidateFile', file:f, extra:[kind || 'Інше'] }; });
+}
+// Uploads files one by one (one Apps Script call each, so a large batch does not hit request limits).
+// A file the server refuses is reported and the rest continue; done(failedLabels) runs at the end.
+// A network failure stops the chain: hrmCall reloads the data in that case.
+function hrmRunUploads(candId, jobs, done) {
+  var failed = [], i = 0;
+  var next = function() {
+    if (i >= jobs.length) { done(failed); return; }
+    var j = jobs[i++];
+    hrmReadResume(j.file, function(res) {
+      var started = hrmCall(j.fn, [candId, res.name, res.b64, res.type].concat(j.extra), next, function(u) {
+        if (!u) return false;
+        failed.push(j.file.name + ' (' + (u.err || 'помилка') + ')'); next(); return true;
+      });
+      if (!started) { jobs.slice(i - 1).forEach(function(x) { failed.push(x.file.name); }); i = jobs.length; done(failed); }
+    }, function() { failed.push(j.file.name + ' (не вдалося прочитати)'); next(); });
   };
-  rd.readAsDataURL(f);
+  next();
+}
+function hrmCandFileCanDelete(f) {
+  return hrmCaps().isHr || String(f.uploadedBy || '').toLowerCase().trim() === hrmMyLogin();
+}
+function hrmCandFilesHtml(r, full) {
+  var caps = hrmCaps();
+  var html = '<div class="hrm-sec" id="hrCdFiles"><div class="hrm-sec-h">Документи</div>';
+  if (!full) return html + '<div class="ps">' + hrmLock('Документи видно рекрутеру кандидата та HR') + '</div></div>';
+  var files = r.files || [];
+  html += files.length ? '<div class="hrm-files">' + files.map(function(f) {
+    var u = hrmSafeUrl(f.fileUrl);
+    return '<div class="hrm-file" data-file-id="' + hs(f.id) + '"><span class="hrm-tag">' + hs(f.kind || 'Інше') + '</span>' +
+      (u ? '<a href="' + hs(u) + '" target="_blank" rel="noopener noreferrer">' + hs(f.fileName || 'Файл') + '</a>' : '<span>' + hs(f.fileName || 'Файл') + '</span>') +
+      '<span class="ps">' + hs([hrmUserName(f.uploadedBy), hrmFmtDate(f.uploadedAt)].filter(Boolean).join(' · ')) + '</span>' +
+      (hrmCandFileCanDelete(f) ? '<button type="button" class="btn bgh bsm" style="padding:1px 7px;margin-left:auto;" aria-label="Видалити документ" onclick="hrmCandDeleteFile(\'' + hs(f.id) + '\')">Видалити</button>' : '') +
+      '</div>';
+  }).join('') + '</div>' : '<div class="ps">Документів ще немає</div>';
+  if (caps.isHr || caps.isRec) {
+    html += '<div class="hrm-upl">' + hrmDocPickerHtml('hrCdDocKind', 'hrCdDocs') +
+      '<button type="button" class="btn bgh bsm" onclick="hrmCandAddFiles()">Додати документи</button></div>';
+  }
+  return html + '</div>';
+}
+function hrmCandAddFiles() {
+  if (!hrmCand) return;
+  var docs = hrmPickedDocs('hrCdDocs');
+  if (!docs) return;
+  if (!docs.length) { toast('Оберіть файли', 'err'); return; }
+  var id = hrmCand.id, jobs = hrmDocJobs(docs, hrmVal('hrCdDocKind'));
+  hrmRunUploads(id, jobs, function(failed) {
+    if (failed.length) toast('Не завантажено: ' + failed.join('; '), 'err');
+    if (failed.length < jobs.length) toast(jobs.length - failed.length === 1 ? 'Документ додано' : 'Документи додано', 'ok');
+    if (hrmCand && hrmCand.id === id) hrmFetchCandidate();
+  });
+}
+function hrmCandDeleteFile(id) {
+  if (!id || !confirm('Видалити документ?')) return;
+  hrmCall('deleteHrCandidateFile', [id], function() { toast('Документ видалено', 'ok'); hrmFetchCandidate(); });
 }
 
 // ── confirm start / close selection / prompt ──
@@ -10887,6 +11015,7 @@ function _hrmDemoDb() {
       selectionStatuses: ['В роботі','Найнято','Відбір завершено'],
       closeReasons: ['Відмова компанії','Кандидат відмовився','Не вийшов на звʼязок','Не вийшов на роботу'],
       noteTypes: ['Дзвінок','Повідомлення','Зустріч','Нотатка'],
+      fileKinds: ['Медкнижка','Диплом / сертифікат','Портфоліо','Інше'],
       onboardingStatuses: ['Очікує виходу','На адаптації','Завершено','Скасовано'],
       taskStatuses: ['Заплановано','Готово','Скасовано'],
       assigneeRoles: ['HR','Керівник','Наставник','Системний адміністратор','Новачок'],
@@ -11111,7 +11240,7 @@ function _hrmDemo(fn, p) {
     'reviewHrRequest','updateHrVacancy','checkCandidateDuplicate','saveHrCandidate','attachCandidateToVacancy','moveCandidateStage',
     'saveInterviewFeedback','closeCandidateSelection','uploadHrResume','confirmCandidateStart','cancelPreboarding','updateHrOnboarding','saveOnboardingTask',
     'toggleOnboardingTask','completeOnboarding','saveChecklistTemplate','deleteChecklistTemplate','getHrDashboard',
-    'addCandidateNote','deleteCandidateNote','saveHrmFunnelTemplate'];
+    'addCandidateNote','deleteCandidateNote','saveHrmFunnelTemplate','uploadHrCandidateFile','deleteHrCandidateFile'];
   if (HRM_FNS.indexOf(fn) === -1) return null;
   var db = _hrmDemoDb(), now = new Date().toISOString().slice(0, 16).replace('T', ' ');
   var find = function(list, id) { return list.filter(function(x) { return x.id === id; })[0] || null; };
@@ -11140,7 +11269,24 @@ function _hrmDemo(fn, p) {
         vacancies:db.vacancies.filter(function(v) { return happs.some(function(a) { return a.vacancyId === v.id; }); }).map(full),
         history:db.history.filter(function(x) { return (x.entityType === 'candidate' && x.entityId === hc.id) || (x.entityType === 'application' && hids.indexOf(x.entityId) !== -1); }),
         notes:(db.notes || []).filter(function(n) { return n.candidateId === hc.id; })
-          .sort(function(x, y) { return String(y.createdAt).localeCompare(String(x.createdAt)); }) });
+          .sort(function(x, y) { return String(y.createdAt).localeCompare(String(x.createdAt)); }),
+        files:(db.files || []).filter(function(f) { return f.candidateId === hc.id; })
+          .sort(function(x, y) { return String(y.uploadedAt).localeCompare(String(x.uploadedAt)); }) });
+    case 'uploadHrCandidateFile':
+      var fc = find(db.candidates, p[0]); if (!fc) return { ok:false, err:'Не знайдено або немає доступу' };
+      if (!p[2]) return { ok:false, err:'Порожній файл' };
+      if (db.constants.fileKinds.indexOf(p[4] || 'Інше') === -1) return { ok:false, err:'Невідомий тип документа: ' + p[4] };
+      db.files = db.files || [];
+      var nf = { id:nid('CFL'), candidateId:fc.id, kind:p[4] || 'Інше', fileName:p[1] || 'document',
+        fileUrl:'https://example.com/demo-doc/' + encodeURIComponent(p[1] || 'document'), driveFileId:'', mimeType:p[3] || '', uploadedBy:DEMO.me.login, uploadedAt:now };
+      db.files.push(nf);
+      audit('candidate', fc.id, 'file', 'kind', '', nf.kind, nf.fileName);
+      return _hrmDemoClone({ ok:true, id:nf.id, file:nf });
+    case 'deleteHrCandidateFile':
+      var df = find(db.files || [], p[0]); if (!df) return { ok:false, err:'Не знайдено або немає доступу' };
+      db.files = db.files.filter(function(f) { return f.id !== df.id; });
+      audit('candidate', df.candidateId, 'fileDelete', 'kind', df.kind, '', df.fileName);
+      return { ok:true, id:df.id };
     case 'addCandidateNote':
       var nc = find(db.candidates, p[0]), nd = p[1] || {};
       if (!nc) return { ok:false, err:'Не знайдено або немає доступу' };

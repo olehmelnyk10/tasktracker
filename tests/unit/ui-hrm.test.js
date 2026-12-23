@@ -24,7 +24,8 @@ const HRM_FNS = ['getHrmBootstrap', 'getHrmRequest', 'getHrmVacancy', 'getHrmCan
   'saveHrRequest', 'reviewHrRequest', 'updateHrVacancy', 'checkCandidateDuplicate', 'saveHrCandidate',
   'attachCandidateToVacancy', 'moveCandidateStage', 'saveInterviewFeedback', 'closeCandidateSelection', 'uploadHrResume',
   'confirmCandidateStart', 'cancelPreboarding', 'updateHrOnboarding', 'saveOnboardingTask', 'toggleOnboardingTask', 'completeOnboarding',
-  'saveChecklistTemplate', 'deleteChecklistTemplate', 'getHrDashboard', 'addCandidateNote', 'deleteCandidateNote'];
+  'saveChecklistTemplate', 'deleteChecklistTemplate', 'getHrDashboard', 'addCandidateNote', 'deleteCandidateNote',
+  'uploadHrCandidateFile', 'deleteHrCandidateFile'];
 
 describe('UI HRM: API mapping, canon, demo', () => {
   it('_argsToParams maps every HRM function to the keys _route reads, caller last', () => {
@@ -41,6 +42,7 @@ describe('UI HRM: API mapping, canon, demo', () => {
   it('uploadHrResume goes through POST like other file uploads', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
     assert.match(src, /FILE_FNS\s*=\s*\[[^\]]*'uploadHrResume'/);
+    assert.match(src, /FILE_FNS\s*=\s*\[[^\]]*'uploadHrCandidateFile'/);
   });
 
   it('hrmCanon normalizes Latin/Cyrillic look-alikes and number padding', () => {

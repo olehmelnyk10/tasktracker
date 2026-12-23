@@ -109,7 +109,7 @@ function _route(fn, p) {
     case "deleteCandidateNote":     return _ok(deleteCandidateNote(p.noteId, p.caller));
     case "closeCandidateSelection": return _ok(closeCandidateSelection(p.appId, p.closeReason, p.closeComment||"", p.caller));
     case "uploadHrResume":          return _ok(uploadHrResume(p.candidateId, p.fileName, p.base64, p.mimeType, p.caller));
-    case "uploadHrCandidateFile":   return _ok(uploadHrCandidateFile(p.candidateId, p.fileName, p.base64, p.mimeType, p.kind, p.caller));
+    case "uploadHrCandidateFile":   return _ok(uploadHrCandidateFile(p.candidateId, p.fileName, p.base64, p.mimeType, p.kind, p.applicationId || "", p.caller));
     case "deleteHrCandidateFile":   return _ok(deleteHrCandidateFile(p.fileId, p.caller));
     case "confirmCandidateStart":   return _ok(confirmCandidateStart(p.id, p.actualDate||"", p.createEmployee === true, p.caller));
     case "cancelPreboarding":       return _ok(cancelPreboarding(p.onboardingId || p.id, p.reason, p.caller));
@@ -4346,10 +4346,10 @@ const HRM_SHEETS = _hrmDeepFreeze({
   HR_CandidateNotes: [
     "id","candidateId","applicationId","type","text","authorLogin","createdAt","updatedAt"
   ],
-  // Extra documents of a candidate besides the resume (medical book, diplomas, portfolio).
-  // Private like notes: only "full" access to the candidate.
+  // Extra documents of a candidate besides the resume (medical book, diplomas, portfolio) and offer files.
+  // Private like notes: only "full" access to the candidate (and to the application when applicationId is set).
   HR_CandidateFiles: [
-    "id","candidateId","kind","fileName","fileUrl","driveFileId","mimeType","uploadedBy","uploadedAt"
+    "id","candidateId","kind","fileName","fileUrl","driveFileId","mimeType","uploadedBy","uploadedAt","applicationId"
   ],
   // Зв'язка M:N кандидат ↔ вакансія: етап і результат окремо для кожної вакансії.
   HR_CandidateVacancies: [
@@ -4550,7 +4550,7 @@ function _hrmEnsureSchema(sheet, name, headers) {
   return wasEmpty;
 }
 
-const HRM_SCHEMA_CACHE_KEY = "hrm_schema_v1";
+const HRM_SCHEMA_CACHE_KEY = "hrm_schema_v2";
 
 // Лінива ініціалізація 9 HRM-аркушів. Повертає { HR_Requests: sheet, ... }.
 // Швидкий шлях: усі аркуші існують і схема перевірялась недавно (кеш 6 год).
@@ -6055,24 +6055,42 @@ function _hrmFilesFolder() {
 
 // ── Candidate documents (HR_CandidateFiles) ──
 const HRM_FILE_KINDS = _hrmDeepFreeze(["Медкнижка", "Диплом / сертифікат", "Портфоліо", "Інше"]);
+const HRM_OFFER_FILE_KIND = "Офер";
 const HRM_FILE_MAX_PER_CANDIDATE = 30;
+
+function _hrmFileVisible(ctx, sc, c, f) {
+  if (!c || sc.cand[c.id] !== "full") return false;
+  return !f.applicationId || sc.app[f.applicationId] === "full";
+}
 
 function _hrmCandidateFiles(ctx, sc, c) {
   if (!c || sc.cand[c.id] !== "full") return [];
   return ctx.t("HR_CandidateFiles").rows
-    .filter(f => f.candidateId === c.id)
+    .filter(f => f.candidateId === c.id && _hrmFileVisible(ctx, sc, c, f))
     .sort((x, y) => String(y.uploadedAt).localeCompare(String(x.uploadedAt)));
 }
 
 // One file per call: the client sends several files one after another (each up to 10 MB).
-function uploadHrCandidateFile(candidateId, fileName, base64Data, mimeType, kind, callerLogin) {
+// When applicationId is provided, the file is attached to that application's offer (kind = "Офер").
+function uploadHrCandidateFile(candidateId, fileName, base64Data, mimeType, kind, applicationId, callerLogin) {
+  if (callerLogin === undefined) { callerLogin = applicationId; applicationId = ""; }
   return _hrmTx(callerLogin, ctx => {
     if (!ctx.isHr && !ctx.isRec) return { ok: false, err: "Недостатньо прав" };
     const sc = _hrmScope(ctx);
     const c = ctx.t("HR_Candidates").rows.find(x => x.id === String(candidateId || ""));
     if (!c || sc.cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
-    const k = String(kind || "Інше").trim();
-    if (HRM_FILE_KINDS.indexOf(k) === -1) return { ok: false, err: "Невідомий тип документа: " + k };
+    let appId = String(applicationId || "").trim();
+    if (appId) {
+      const a = ctx.t("HR_CandidateVacancies").rows.find(x => x.id === appId && x.candidateId === c.id);
+      if (!a || sc.app[a.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+      appId = a.id;
+    }
+    const k = String(kind || (appId ? HRM_OFFER_FILE_KIND : "Інше")).trim();
+    if (appId) {
+      if (k !== HRM_OFFER_FILE_KIND) return { ok: false, err: "Невідомий тип документа: " + k };
+    } else if (HRM_FILE_KINDS.indexOf(k) === -1) {
+      return { ok: false, err: "Невідомий тип документа: " + k };
+    }
     const mime = String(mimeType || "application/octet-stream").toLowerCase();
     if (HRM_RESUME_MIME.indexOf(mime) === -1) return { ok: false, err: "Непідтримуваний тип файлу" };
     const b64 = String(base64Data || "");
@@ -6087,9 +6105,10 @@ function uploadHrCandidateFile(candidateId, fileName, base64Data, mimeType, kind
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     const f = _hrmInsert(F, {
       id: _hrmUid("CFL"), candidateId: c.id, kind: k, fileName: name, fileUrl: file.getUrl(),
-      driveFileId: file.getId(), mimeType: mime, uploadedBy: ctx.me, uploadedAt: nowStr()
+      driveFileId: file.getId(), mimeType: mime, uploadedBy: ctx.me, uploadedAt: nowStr(),
+      applicationId: appId
     });
-    _hrmAudit(ctx.me, "candidate", c.id, "file", "kind", "", k, name);
+    _hrmAudit(ctx.me, appId ? "application" : "candidate", appId || c.id, "file", "kind", "", k, name);
     return { ok: true, id: f.id, file: _hrmPublic(f) };
   });
 }
@@ -6101,14 +6120,14 @@ function deleteHrCandidateFile(fileId, callerLogin) {
     const F = ctx.t("HR_CandidateFiles");
     const f = F.rows.find(x => x.id === String(fileId || ""));
     const c = f ? ctx.t("HR_Candidates").rows.find(x => x.id === f.candidateId) : null;
-    if (!f || !c || sc.cand[c.id] !== "full") return { ok: false, err: HRM_NOT_FOUND };
+    if (!f || !c || !_hrmFileVisible(ctx, sc, c, f)) return { ok: false, err: HRM_NOT_FOUND };
     if (!ctx.isHr && _hrmLogin(f.uploadedBy) !== ctx.me)
       return { ok: false, err: "Видалити документ може лише той, хто його завантажив, або HR" };
     F.sheet.deleteRow(f._row);
     F.rows = F.rows.filter(x => x !== f);
     F.rows.forEach(x => { if (x._row > f._row) x._row--; });
     if (f.driveFileId) { try { DriveApp.getFileById(f.driveFileId).setTrashed(true); } catch(_) {} }
-    _hrmAudit(ctx.me, "candidate", c.id, "fileDelete", "kind", f.kind, "", f.fileName);
+    _hrmAudit(ctx.me, f.applicationId ? "application" : "candidate", f.applicationId || c.id, "fileDelete", "kind", f.kind, "", f.fileName);
     return { ok: true, id: f.id };
   });
 }

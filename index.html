@@ -1358,7 +1358,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div><label class="lbl">Назва <span class="req">*</span></label><input id="fTi" type="text" class="inp" placeholder="Чітко та конкретно..."></div>
       <div><label class="lbl">Опис</label><textarea id="fDe" rows="4" class="inp" style="resize:vertical;min-height:92px;line-height:1.45;" placeholder="Деталі завдання..."></textarea></div>
       <div class="emp-form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
-        <div><label class="lbl">Тип</label><select id="fTy" class="inp"><option>Операційна</option><option>Проєктна</option><option>Термінова</option><option>Нарада</option></select></div>
+        <div><label class="lbl">Тип</label><select id="fTy" class="inp" onchange="onTaskTypeChange()"><option>Операційна</option><option>Проєктна</option><option>Термінова</option><option>Нарада</option></select></div>
         <div><label class="lbl">Пріоритет</label><select id="fPr" class="inp"><option>Середній</option><option>Низький</option><option>Важливий</option><option>Критичний</option></select></div>
       </div>
       <div><label class="lbl">Відділ</label><select id="fDp" class="inp" onchange="onDeptChange()"><option value="">— Усі відділи —</option></select></div>
@@ -1401,7 +1401,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
           <input id="fDl" type="date" class="dlinp" onchange="syncDeadlineDisp(true)" oninput="syncDeadlineDisp(true)" onclick="if(this.showPicker)try{this.showPicker();}catch(_){}">
           <button type="button" id="fDlClr" class="dlclr" style="display:none;" onclick="clearDeadlineField(event)" title="Очистити дедлайн">×</button>
         </div>
-        <input id="fDlT" type="time" class="inp dltime" step="60" disabled title="Час дедлайну (за замовчуванням 18:00)">
+        <input id="fDlT" type="time" class="inp dltime" step="60" disabled title="Час дедлайну (за замовчуванням 18:00, для наради 10:00)" oninput="this.dataset.auto=''">
         </div>
       </div>
       <div id="fStRow" style="display:none;"><label class="lbl" style="color:var(--am);">Статус</label>
@@ -2323,7 +2323,7 @@ function _demoAPI(fn, params, onSuccess) {
           : (d.coExec ? String(d.coExec).split(',').map(function(x){return x.trim().toLowerCase();}).filter(Boolean) : []);
         coArr=coArr.filter(function(x, idx, arr){ return arr.indexOf(x)===idx && exArr.indexOf(x)===-1; });
         var coNms=coArr.map(function(lg){ var u=DEMO.users.find(function(x){return x.login===lg;}); return u?u.name:lg; }).join(', ');
-        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', deadlineTime:d.deadline ? (d.deadlineTime||DEFAULT_DEADLINE_TIME) : '', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
+        var nt={ id:'T-'+(1000+DEMO.tasks.length+1), title:d.title||'Нова задача', desc:d.desc||'', status:'Нова', priority:d.priority||'Середній', deadline:d.deadline||'', deadlineTime:d.deadline ? (d.deadlineTime||(d.type==='Нарада'?'10:00':DEFAULT_DEADLINE_TIME)) : '', dept:d.dept||DEMO.me.dept, author:DEMO.me.login, authorName:DEMO.me.name, authorDept:DEMO.me.dept, executor:exNms, executors:exArr, execNames:exNms, execDepts:d.dept||'', coExec:coArr[0]||'', coExecs:coArr, coExecName:coNms, coExecNames:coNms, isAuthor:true, isExec:exArr.indexOf(DEMO.me.login)!==-1||coArr.indexOf(DEMO.me.login)!==-1, meetLink:'', revComment:'', waitReason:'', startedAt:'', closedAt:'', type:d.type||'Операційна' };
         DEMO.tasks.push(nt); onSuccess({ ok:true, taskId:nt.id, id:nt.id, task:nt }); break;
       case 'editTask':
         var id=p[0], data=p[1]||{}; var t=DEMO.tasks.find(function(x){return x.id===id;});
@@ -4439,8 +4439,8 @@ function syncDeadlineDisp(fromUser) {
   var val = String(inp.value || '').trim();
   var tm = document.getElementById('fDlT');
   if (tm) {
-    if (!val) tm.value = '';
-    else if (fromUser && !tm.value) tm.value = DEFAULT_DEADLINE_TIME;
+    if (!val) { tm.value = ''; tm.dataset.auto = ''; }
+    else if (fromUser && !tm.value) { tm.value = defaultDeadlineTime(); tm.dataset.auto = '1'; }
     tm.disabled = !val;
   }
   if (val) {
@@ -4452,6 +4452,14 @@ function syncDeadlineDisp(fromUser) {
     box.classList.remove('hv');
     if (clr) clr.style.display = 'none';
   }
+}
+function defaultDeadlineTime() {
+  var ty = document.getElementById('fTy');
+  return ty && ty.value === 'Нарада' ? '10:00' : DEFAULT_DEADLINE_TIME;
+}
+function onTaskTypeChange() {
+  var tm = document.getElementById('fDlT');
+  if (tm && tm.value && tm.dataset.auto === '1') tm.value = defaultDeadlineTime();
 }
 function clearDeadlineField(ev) {
   if (ev) { ev.preventDefault(); ev.stopPropagation(); }
@@ -4775,7 +4783,7 @@ function _openTaskFormUI() {
   document.getElementById('fTy').value='Операційна'; document.getElementById('fPr').value='Середній';
   document.getElementById('fDp').value='';
   document.getElementById('fDl').value='';
-  document.getElementById('fDlT').value='';
+  document.getElementById('fDlT').value=''; document.getElementById('fDlT').dataset.auto='';
   syncDeadlineDisp();
   document.getElementById('fStRow').style.display='none';
   selExecs=[]; selCoExecs=[];
@@ -4802,7 +4810,7 @@ function openEdit(tid) {
   dpSel.value=tDept;
   document.getElementById('fStRow').style.display=''; document.getElementById('fSt').value=t.status;
   document.getElementById('fDl').value=deadlineToInput(t.deadline);
-  document.getElementById('fDlT').value=t.deadline ? (t.deadlineTime || '') : '';
+  document.getElementById('fDlT').value=t.deadline ? (t.deadlineTime || '') : ''; document.getElementById('fDlT').dataset.auto='';
   syncDeadlineDisp();
   selExecs=(t.executors||[]).map(function(x){return String(x).toLowerCase().trim();}).filter(Boolean);
   selCoExecs=_taskCoExecs(t).filter(function(l){return selExecs.indexOf(l)===-1;});
@@ -8067,10 +8075,8 @@ function parseDateParts(s) {
   return null;
 }
 
-// Default time of a deadline given as a date only (same as the server)
 var DEFAULT_DEADLINE_TIME = '18:00';
 
-// Task deadline with its time, "2026-12-25 18:00"; old tasks without a time give the date only
 function taskDl(t) {
   if (!t || !t.deadline) return '';
   var tm = String(t.deadlineTime || '').trim();
@@ -8088,15 +8094,26 @@ function deadlineToInput(s) {
   return p ? (p.y + '-' + p.m + '-' + p.d) : '';
 }
 
+// Compare deadlines in the same time zone as Apps Script.
+function kyivNow() {
+  try {
+    var parts = {};
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date()).forEach(function(x) { parts[x.type] = x.value; });
+    if (parts.year && parts.hour) return { day: parts.year + '-' + parts.month + '-' + parts.day, hm: parts.hour + ':' + parts.minute };
+  } catch (e) {}
+  var n = new Date();
+  return { day: todayIsoLocal(), hm: String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0') };
+}
+
 function isDeadlineOverdue(deadlineStr, status) {
   if (!deadlineStr || ['Виконано', 'Скасовано'].indexOf(status) !== -1) return false;
   var p = parseDateParts(deadlineStr);
   if (!p) return false;
   var day = p.y + '-' + p.m + '-' + p.d;
-  if (!p.hh) return day < todayIsoLocal();
-  var n = new Date();
-  var nowStr = todayIsoLocal() + ' ' + String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0');
-  return (day + ' ' + p.hh + ':' + p.mi) < nowStr;
+  var now = kyivNow();
+  if (!p.hh) return day < now.day;
+  return (day + ' ' + p.hh + ':' + p.mi) < (now.day + ' ' + now.hm);
 }
 
 // A date without a time sorts as the end of its day

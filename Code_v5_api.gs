@@ -289,15 +289,12 @@ function _fmtDateTimeUA(val) {
   return m[3] + "." + m[2] + "." + m[1] + (m[4] ? " " + m[4] : "");
 }
 
-// Default time of a task deadline given as a date only (Europe/Kyiv, the script TZ)
 const DEFAULT_DEADLINE_TIME = "18:00";
 
-// "25.12.2026 18:00"; old tasks without a time show the date only
 function _fmtDeadlineUA(dlIso, time) {
   return _fmtDateUA(dlIso) + (dlIso && time ? " " + time : "");
 }
 
-// Deadline of a Tasks sheet row as "25.12.2026 18:00"
 function _rowDeadlineUA(r) {
   const dlIso = _cellIso(r[9], true);
   return _fmtDeadlineUA(dlIso, dlIso ? _cooCleanTime(r[COO_COL_TIME - 1]) : "");
@@ -460,7 +457,6 @@ function _invalidateUsersCache() { _usersCache = null; }
 function _getUsersMap(fresh) {
   if (_usersCache && !fresh) return _usersCache;
   const map = new Map();
-  // State of the permanent ID column, collected on the same read: see _userIdsProblem
   const schema = { header: "", loginRows: {}, idRows: {}, missing: 0, loaded: false };
   map.schema = schema;
   try {
@@ -503,10 +499,7 @@ function getUser(login, fresh) {
   return _getUsersMap(fresh).get(cl) || null;
 }
 
-// ─── ПОСТІЙНІ ID КОРИСТУВАЧІВ ────────────────────
-// Users!L "id" is an immutable user ID: it does not depend on the login, name,
-// role or department. RamPuls itself still links tasks by login; the ID exists
-// for integrations (COO Assistant Bot), which must survive a login change.
+// RamPuls stores task assignees by login. Integrations use the permanent ID in Users!L.
 const USERS_COL_ID          = 12;
 const USERS_ID_HEADER       = "id";
 const USER_IDS_FAIL_CACHE   = "user_ids_fail_v1";
@@ -517,8 +510,6 @@ function _cleanUserId(val) {
   return String(val === null || val === undefined ? "" : val).trim().replace(/^'+/, "").toLowerCase();
 }
 
-// What keeps the integration from trusting the user IDs, or "" when nothing does.
-// fixable: migrateUserIds() can repair it (no header yet, users without an ID).
 function _userIdsProblem(map) {
   const s = map && map.schema;
   if (!s || !s.loaded) return { err: "Аркуш Users не прочитано", fixable: false };
@@ -538,7 +529,7 @@ function _userIdsProblem(map) {
   return null;
 }
 
-// Index of the users map by ID. A value of null marks an ID shared by several users.
+// Null marks a duplicate ID.
 let _usersByIdCache = null;
 function _getUsersById() {
   const map = _getUsersMap();
@@ -551,7 +542,6 @@ function _getUsersById() {
   return index;
 }
 
-// { user } or { code, err }; code is "invalid", "unknown" or "ambiguous".
 function _userByIdStrict(id) {
   const key = _cleanUserId(id);
   if (!key) return { code: "invalid", err: "Не вказано ID користувача RamPuls" };
@@ -567,9 +557,7 @@ function _userIdOf(login) {
   return u ? u.id : "";
 }
 
-// Run from the Apps Script editor once after the code update (and any time later:
-// a repeated run keeps every existing ID). Fills only empty IDs, deactivated users
-// included, and reports duplicates and conflicts instead of changing them.
+// Run after deploying. Fills missing IDs and reports duplicates without changing existing IDs.
 function migrateUserIds() {
   const lock = LockService.getScriptLock();
   try { lock.waitLock(30000); } catch(_) {
@@ -642,7 +630,6 @@ function _migrateUserIdsLocked() {
     fresh.push([i + 2, id]);
   });
 
-  // Only the empty cells are written, in runs of neighbouring rows: other IDs stay untouched.
   let k = 0;
   while (k < fresh.length) {
     let end = k;
@@ -668,11 +655,7 @@ function _migrateUserIdsLocked() {
   return summary;
 }
 
-// Idempotent schema check for the integration. After the migration it costs nothing:
-// it only looks at the users that are already read. Returns ok when every user has an ID.
-// Idempotent schema check for the integration: header of column L, an ID for every
-// user, no repeated ID or login. After the migration it costs nothing more than the
-// users read it shares. Fixable gaps are migrated once per 5 minutes at most.
+// Reuse the users read. Throttle automatic repair to once every five minutes.
 function _ensureUserIds() {
   let problem = _userIdsProblem(_getUsersMap());
   if (!problem) return { ok: true };
@@ -691,7 +674,6 @@ function _ensureUserIds() {
   return { ok: false, err: "Схема ID користувачів RamPuls: " + reason + advice, migrated: res };
 }
 
-// True when column L is the ID column, so a new row may get its ID there.
 function _userIdColumnReady(sheet) {
   try {
     return sheet.getMaxColumns() >= USERS_COL_ID &&
@@ -986,8 +968,15 @@ function createTask(data, authorLogin, coo) {
         const hm     = deadlineTime;
         const start  = Utilities.parseDate(deadlineIso + " " + hm, TZ, "yyyy-MM-dd HH:mm");
         const end    = new Date(start.getTime() + 3600000);
-        const guests = [...new Set([...execs, ...coExecs])].filter(Boolean).map(l => l.includes("@") ? l : l+"@gmail.com").join(",");
-        const ev     = cal.createEvent("["+taskId+"] "+data.title, start, end, { description: data.desc||"", guests, sendInvites: true });
+        const guests = [...new Set([...execs, ...coExecs]
+          .map(login => _getUserEmail(getUser(login)))
+          .filter(email => email && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)))];
+        const options = { description: data.desc || "" };
+        if (guests.length) {
+          options.guests = guests.join(",");
+          options.sendInvites = true;
+        }
+        const ev     = cal.createEvent("["+taskId+"] "+data.title, start, end, options);
         meetLink     = "https://meet.google.com/lookup/" + ev.getId().replace("@google.com","");
       } catch(e) {
         Logger.log("Meet creation failed: " + e.message);
@@ -2373,7 +2362,6 @@ function addUser(data, callerLogin) {
           ". Користувача не додано" };
       }
     }
-    // Column L: the permanent user ID, given once and kept through every later edit
     sheet.appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
       (data && data.hrAccess) ? "TRUE" : "",
       (data && data.recruiterAccess) ? "TRUE" : "",
@@ -2927,7 +2915,6 @@ function doPost(e) {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch(_) {}
 
-    // COO Assistant Bot: key-protected route, reachable through POST only
     if (body.fn === "coo") return _handleCoo(body);
 
     // Telegram update
@@ -2948,22 +2935,18 @@ function doPost(e) {
   }
 }
 
-// ─── ІНТЕГРАЦІЯ З COO ASSISTANT BOT ──────────────
-// POST { fn:"coo", key, action, caller, p:{...} }. The key lives in the Script
-// Property COO_INTEGRATION_KEY; without it the whole route is switched off.
+// COO Assistant Bot API. Set COO_INTEGRATION_KEY in Script Properties to enable it.
 const COO_KEY_PROP     = "COO_INTEGRATION_KEY";
+// Legacy opt-out from RamPuls notifications.
 const COO_LOGINS_PROP  = "COO_CONNECTED_LOGINS";
 const COO_COL_TIME     = 17; // Tasks: "deadlineTime" (HH:mm)
 const COO_COL_REQUEST  = 18; // Tasks: "requestId" (idempotent creation)
-const COO_TASK_NOTIFS  = ["newTask", "comments", "status", "deadline", "executors", "reminders"];
 const COO_COMMENT_DAYS = 3;
-let _cooLoginsCache = null;
 
 function _cooFail(code, err, extra) {
   return Object.assign({ ok: false, code: code, err: String(err) }, extra || {});
 }
 
-// Digests are compared instead of raw strings, so timing says nothing about the key
 function _cooKeyValid(given) {
   const expected = String(PropertiesService.getScriptProperties().getProperty(COO_KEY_PROP) || "");
   if (expected.length < 24 || typeof given !== "string" || !given) return false;
@@ -2974,16 +2957,11 @@ function _cooKeyValid(given) {
   return diff === 0;
 }
 
-function _cooHandlesTelegram(login, type) {
-  if (!COO_TASK_NOTIFS.includes(type)) return false;
+function _cooClearConnected() {
   try {
-    if (!_cooLoginsCache) {
-      const props = PropertiesService.getScriptProperties();
-      const list = props.getProperty(COO_KEY_PROP) ? JSON.parse(props.getProperty(COO_LOGINS_PROP) || "[]") : [];
-      _cooLoginsCache = new Set(list);
-    }
-    return _cooLoginsCache.has(String(login || "").toLowerCase().trim());
-  } catch(_) { return false; }
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty(COO_LOGINS_PROP) !== null) props.deleteProperty(COO_LOGINS_PROP);
+  } catch(e) { Logger.log("COO_CONNECTED_LOGINS cleanup: " + e.message); }
 }
 
 function _cooEnsureTaskColumns(sheet) {
@@ -3049,7 +3027,6 @@ function _cooIdsToLogins(data, src) {
   return "";
 }
 
-// History and comments of a task with the permanent IDs of their authors
 function _cooActivityWithIds(res) {
   if (!res || !res.ok) return res;
   (res.history || []).forEach(h => { h.actorId = _userIdOf(h.actor); });
@@ -3065,11 +3042,9 @@ function _cooTaskRows() {
 function _handleCoo(body) {
   try {
     if (!_cooKeyValid(body.key)) return _ok(_cooFail("auth", "Невірний ключ інтеграції"));
-    // The cheap poll: Script Properties only, no sheet is opened
+    // Poll cursors from Script Properties without reading sheets.
     if (body.action === "getVersion") return _ok(Object.assign({ ok: true }, _cooSyncState()));
     const p = body.p || {};
-    // Missing user IDs are filled here, so the integration works even before
-    // anybody has run migrateUserIds() by hand
     const ids = _ensureUserIds();
     if (!ids.ok) return _ok(_cooFail("schema", ids.err));
     const who = _cooResolveCaller(body);
@@ -3113,7 +3088,6 @@ function _cooGetTasks(p, caller, login) {
     if (p.archive !== true && _isArchivedStatus(r[4])) return;
     tasks.push(_cooTaskObj(r, login, uMap));
   });
-  // Recent comments let the assistant forward comments written on the site
   const comments = [];
   const cSheet = sh("Comments");
   if (cSheet) {
@@ -3148,7 +3122,6 @@ function _cooAssigneesError(data) {
   return "";
 }
 
-// Names of the fields that no longer match what the assistant has seen
 function _cooConflicts(task, expected) {
   const norm = v => JSON.stringify(Array.isArray(v) ? v.map(String).sort() : String(v === undefined || v === null ? "" : v).trim());
   return Object.keys(expected || {}).filter(k => norm(task[k]) !== norm(expected[k]));
@@ -3159,14 +3132,9 @@ function _cooWrite(action, p, caller, login) {
   if (!lock.tryLock(20000)) return _cooFail("busy", "TaskTracker зайнятий, спробуйте ще раз");
   try {
     if (action === "setConnected") {
-      if (caller.role !== "Адмін" && caller.role !== "Дирекція") return _cooFail("forbidden", "Немає прав");
-      // userIds from the current clients, logins from the older ones
-      const wanted = Array.isArray(p.userIds)
-        ? p.userIds.map(id => { const f = _userByIdStrict(id); return f.user ? f.user.login : ""; })
-        : (p.logins || []);
-      const list = parseCoExecs(wanted).filter(l => { const u = getUser(l); return u && u.active; });
-      PropertiesService.getScriptProperties().setProperty(COO_LOGINS_PROP, JSON.stringify(list));
-      return { ok: true, count: list.length };
+      // Older COO versions still call it: RamPuls no longer mutes anybody
+      _cooClearConnected();
+      return { ok: true, count: 0, ignored: true };
     }
     if (action === "createTask") return _cooCreate(p, login);
 
@@ -3178,9 +3146,23 @@ function _cooWrite(action, p, caller, login) {
     const rqKey = _cooRequestKey(action, p);
     const cache = rqKey ? CacheService.getScriptCache() : null;
     if (cache && cache.get(rqKey)) return { ok: true, duplicate: true, task: current };
+    // Check the sheet when the cache misses. A pending write needs reconciliation.
+    const logged = rqKey ? _cooRequestState(rqKey) : null;
+    if (logged && logged.state !== "pending") return { ok: true, duplicate: true, task: current };
+    if (logged && _cooAlreadyApplied(action, p, current, login)) {
+      _cooRequestMark(logged.row, "done");
+      return { ok: true, duplicate: true, task: current };
+    }
     const conflicts = _cooConflicts(current, p.expected);
     if (conflicts.length) {
       return _cooFail("conflict", "Задачу щойно змінили в RamPuls, перевірте актуальний стан", { fields: conflicts, task: current });
+    }
+
+    // Persist the request ID before changing the task.
+    let logRow = logged ? logged.row : 0;
+    if (rqKey && !logRow) {
+      logRow = _cooRequestBegin(rqKey, p.taskId);
+      if (!logRow) return _cooFail("busy", "Не вдалося записати журнал запитів RamPuls, спробуйте ще раз");
     }
 
     let res;
@@ -3191,9 +3173,13 @@ function _cooWrite(action, p, caller, login) {
     } else {
       res = _cooEdit(p, current, login);
     }
-    if (!res.ok) return _cooFail("rejected", res.err);
+    if (!res.ok) {
+      if (logRow) _cooRequestMark(logRow, "failed");
+      return _cooFail("rejected", res.err);
+    }
     SpreadsheetApp.flush();
     if (cache) cache.put(rqKey, "1", COO_REQUEST_TTL);
+    if (logRow) _cooRequestMark(logRow, "done");
     return { ok: true, task: _cooTaskObj(_getTaskRow(p.taskId), login) };
   } finally {
     lock.releaseLock();
@@ -3203,6 +3189,55 @@ function _cooWrite(action, p, caller, login) {
 function _cooRequestKey(action, p) {
   const id = String(p.requestId || "").trim();
   return /^[A-Za-z0-9_-]{8,80}$/.test(id) ? "coo_rq_" + action + "_" + id : "";
+}
+
+// The request journal outlives the cache. Call under the script lock.
+function _cooRequestState(rqKey) {
+  const sheet = sh(COO_REQUEST_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  const cells = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
+    .createTextFinder(rqKey).matchEntireCell(true).findAll();
+  if (!cells.length) return null;
+  const row = cells[cells.length - 1].getRow();
+  const state = String(sheet.getRange(row, 4).getValue() || "done").trim();
+  return state === "failed" ? null : { row: row, state: state };
+}
+
+function _cooRequestBegin(rqKey, taskId) {
+  try {
+    const sheet = getOrCreate(COO_REQUEST_SHEET, ["requestKey", "time", "taskId", "state"]);
+    const extra = sheet.getLastRow() - 1 - COO_REQUEST_KEEP;
+    if (extra > COO_REQUEST_KEEP / 5) sheet.deleteRows(2, extra);
+    sheet.appendRow([rqKey, new Date(), String(taskId || ""), "pending"]);
+    SpreadsheetApp.flush();
+    return sheet.getLastRow();
+  } catch (e) {
+    console.error("COO request log: " + e);
+    return 0;
+  }
+}
+
+function _cooRequestMark(row, state) {
+  try {
+    sh(COO_REQUEST_SHEET).getRange(row, 4).setValue(state);
+  } catch (e) {
+    // The row stays "pending": a repeat is then checked against the task itself
+    console.warn("COO request log: " + e);
+  }
+}
+
+function _cooAlreadyApplied(action, p, current, login) {
+  if (action === "addComment") {
+    const sheet = sh("Comments");
+    if (!sheet || sheet.getLastRow() < 2) return false;
+    const me = String(login || "").toLowerCase().trim();
+    const text = String(p.text || "").substring(0, 1000);
+    return sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues()
+      .some(r => String(r[1]) === String(p.taskId) && String(r[2]).toLowerCase().trim() === me && String(r[4]) === text);
+  }
+  if (action === "updateStatus") return String(current.status || "") === String(p.status || "");
+  // An edit is not repeated blindly: the "expected" check reports a change instead
+  return false;
 }
 
 function _cooCreate(p, login) {
@@ -3235,19 +3270,11 @@ function _cooEdit(p, current, login) {
   ["title","desc","dept","executors","coExecs","deadline","deadlineTime","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
   const bad = _cooIdsToLogins(data, src) || _cooAssigneesError(data);
   if (bad) return { ok: false, err: bad };
-  // editTask stores the time, writes its history and the sync note (through audit)
   return editTask(p.taskId, data, login);
 }
 
-// ─── ЖУРНАЛ ЗМІН ДЛЯ COO ─────────────────────────
-// An ordered log of what changed, so COO reads only the changes after its cursor.
-// audit() notes task, comment and user changes from every path (web, COO API,
-// Telegram, background functions); doGet/doPost write the notes once the request
-// is done, after every lock of the request is released, so no lock is nested.
-// An entry says only WHICH record changed: getChanges returns its current state,
-// so a repeat or an entry seen twice changes nothing. A change whose request died
-// before the flush, or a manual edit of the sheet, is not in the log: COO finds
-// those with its periodic full read. Off while COO_INTEGRATION_KEY is not set.
+// COO change feed. Flush audit entries after releasing request locks.
+// The feed stores record IDs. Periodic full sync catches manual edits and missed entries.
 const COO_SYNC_SHEET      = "CooSync";
 const COO_SYNC_HEADERS    = ["seq", "time", "kind", "entityId", "op", "actor"];
 const COO_SYNC_SEQ_PROP   = "COO_SYNC_SEQ";
@@ -3258,6 +3285,8 @@ const COO_SYNC_KEEP       = 5000; // log rows left after it
 const COO_SYNC_PAGE       = 200;
 const COO_SYNC_PAGE_MAX   = 500;
 const COO_REQUEST_TTL     = 21600; // 6 h, the CacheService maximum
+const COO_REQUEST_SHEET   = "CooRequests"; // edit/comment/status requests and their state
+const COO_REQUEST_KEEP    = 5000;
 const COO_SYNC_AUDIT = {
   CREATE: ["task", "upsert"], STATUS: ["task", "upsert"], EDIT: ["task", "upsert"],
   DELETE: ["task", "delete"], COMMENT: ["comment", "upsert"],
@@ -3885,8 +3914,7 @@ function _notifyOne(login, subject, body, type) {
     Logger.log("Email failed to " + login + ": " + e.message);
   }
 
-  // Telegram (task messages to COO users come from the COO assistant instead)
-  if (u.tgId && !_cooHandlesTelegram(cl, type)) {
+  if (u.tgId) {
     const token = cfg("TG_TOKEN");
     if (token) {
       _tgSendWithLog(token, u.tgId, "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body));
@@ -3929,7 +3957,7 @@ function _notifyMany(logins, subject, body, type) {
   // Telegram: паралельно через UrlFetchApp.fetchAll якщо більше 1 отримувача
   const token = cfg("TG_TOKEN");
   if (token) {
-    const tgUsers = users.filter(u => u.tgId && !_cooHandlesTelegram(u.login, type));
+    const tgUsers = users.filter(u => u.tgId);
     const tgText  = "<b>" + _tgEsc(subject) + "</b>\n\n" + _tgEsc(body);
     if (tgUsers.length === 1) {
       _tgSendWithLog(token, tgUsers[0].tgId, tgText);
@@ -4012,7 +4040,7 @@ function morningDigest() {
         msg += "\n\n";
       });
 
-      if (tgId && token && !_cooHandlesTelegram(l, "reminders")) _tgSendWithLog(token, tgId, msg);
+      if (tgId && token) _tgSendWithLog(token, tgId, msg);
 
       try {
         const email = _getUserEmail({ login: l });
@@ -7475,7 +7503,6 @@ function initSheets() {
         " — усуньте причину (захист/формула) та повторіть initSheets()");
     }
   });
-  // Users!L "id": the permanent user IDs; existing IDs are kept, empty ones are filled
   if (usersHeaderOk) {
     const ids = migrateUserIds();
     if (!ids.ok) {
@@ -7484,6 +7511,7 @@ function initSheets() {
         " — усуньте причину та повторіть migrateUserIds()");
     }
   }
+  _cooClearConnected();
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);

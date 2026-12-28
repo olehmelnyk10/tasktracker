@@ -31,12 +31,18 @@ describe('UI dates-format: parseDateParts, fmtDeadline, deadlineToInput, isDeadl
     assert.equal(u.api.fmtDate('2026-12-04 14:20'), '04.12.2026 14:20');
   });
 
-  it('isDeadlineOverdue respects todayIsoLocal and ignores Виконано/Скасовано', () => {
+  it('isDeadlineOverdue uses Kyiv time and ignores Виконано/Скасовано', () => {
     const u = createUiSandbox();
-    u.run('todayIsoLocal = function(){ return "2026-12-07"; };');
+    u.run(`Date = class extends Date {
+      constructor(...args) {
+        super(...(args.length ? args : ['2026-12-06T22:30:00Z']));
+      }
+    };`);
     assert.equal(u.api.isDeadlineOverdue('2026-12-06', 'В роботі'), true);
     assert.equal(u.api.isDeadlineOverdue('2026-12-07', 'В роботі'), false);
     assert.equal(u.api.isDeadlineOverdue('2026-12-08', 'В роботі'), false);
+    assert.equal(u.api.isDeadlineOverdue('2026-12-07 00:29', 'В роботі'), true);
+    assert.equal(u.api.isDeadlineOverdue('2026-12-07 00:30', 'В роботі'), false);
     assert.equal(u.api.isDeadlineOverdue('2026-12-01', 'Виконано'), false);
     assert.equal(u.api.isDeadlineOverdue('2026-12-01', 'Скасовано'), false);
     assert.equal(u.api.isDeadlineOverdue('', 'В роботі'), false);

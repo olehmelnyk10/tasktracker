@@ -1898,7 +1898,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
 <!-- База знань — редактор -->
 <div id="mInfo" class="ovl" style="display:none;z-index:410;">
   <div class="mdl su">
-    <div class="mhdr"><div class="mttl" id="mIT">Новий запис</div><button class="mcl" onclick="closeM('mInfo')">x</button></div>
+    <div class="mhdr"><div class="mttl" id="mIT">Новий запис</div><button type="button" class="mcl" onclick="closeInfoModal()">x</button></div>
     <div style="display:flex;flex-direction:column;gap:9px;">
       <div><label class="lbl">Відділ</label><select id="iDp" class="inp"></select></div>
       <div><label class="lbl">Заголовок</label><input id="iHd" type="text" class="inp" placeholder="Назва запису..."></div>
@@ -1928,20 +1928,21 @@ body.light .st-det .st-wt{color:#5b21b6;}
       <div><label class="lbl">Зміст</label><textarea id="iCn" rows="5" class="inp" style="resize:vertical;" placeholder="Детальний опис, посилання, контакти..."></textarea></div>
       <input type="hidden" id="iId">
       <!-- Файли запису -->
-      <div id="infoFilesSection" style="display:none;">
+      <div id="infoFilesSection">
         <div class="lbl" style="margin-bottom:7px;">Прикріплені файли</div>
         <div id="infoFilesList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:9px;"></div>
-        <div class="uz" onclick="document.getElementById('infoFileIn').click()" style="padding:12px;">
+        <div class="uz" onclick="if(!uploadingInfoFiles&&!infoSaveBusy)document.getElementById('infoFileIn').click()" style="padding:12px;">
           <div style="font-size:18px;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 6"></path></svg></div>
-          <div style="font-size:10px;color:var(--tx2);margin-top:2px;">Додати файл до запису (до 5 МБ)</div>
-          <input type="file" id="infoFileIn" style="display:none;" onchange="onInfoFileSel()">
+          <div style="font-size:10px;color:var(--tx2);margin-top:2px;">Додати файли до запису (PDF, Word, таблиці, фото та інші, до 5 МБ)</div>
+          <input type="file" id="infoFileIn" multiple style="display:none;" onchange="onInfoFileSel()">
         </div>
-        <div id="infoFileNm" style="display:none;font-size:10px;color:var(--ac);font-weight:600;margin-top:6px;"></div>
-        <button id="infoFileUpB" class="btn bp bfl" onclick="uploadInfoFileFn()" style="display:none;margin-top:6px;">Завантажити файл</button>
+        <div id="infoFilesSelectedList" style="display:flex;flex-direction:column;gap:6px;margin-top:7px;"></div>
+        <div id="infoFileCreateHint" style="display:none;font-size:10px;color:var(--tx3);margin-top:6px;">Обрані файли будуть завантажені після збереження запису</div>
+        <button type="button" id="infoFileUpB" class="btn bp bfl" onclick="uploadInfoFileFn()" style="display:none;margin-top:6px;">Завантажити файл</button>
       </div>
       <div style="display:flex;gap:7px;">
-        <button class="btn bp" style="flex:1;" onclick="submitInfo()">Зберегти</button>
-        <button id="iDelB" class="btn bdn" onclick="deleteInfoR()" style="display:none;">🗑 Видалити</button>
+        <button type="button" id="iSaveB" class="btn bp" style="flex:1;" onclick="submitInfo()">Зберегти</button>
+        <button type="button" id="iDelB" class="btn bdn" onclick="deleteInfoR()" style="display:none;">🗑 Видалити</button>
       </div>
     </div>
   </div>
@@ -2066,6 +2067,7 @@ var DEMO = {
     { id:'I-9', dept:'Відділ персоналу', heading:'Як працювати з воронкою кандидатів', category:'Робота в HRM', content:'Перетягуйте картки між етапами або змінюйте етап у списку. Причина відмови обовʼязкова.', author:'Демо Користувач', createdAt:'20.11.2026', updatedAt:'20.11.2026', status:'Опубліковано', tags:['HRM','інструкція'], ownerLogin:'demo', visibilityRoles:[], editRoles:[] },
     { id:'I-10', dept:'Відділ персоналу', heading:'Старий регламент підбору (2025)', category:'HR-процеси', content:'Замінено новим регламентом.', author:'Демо Користувач', createdAt:'10.01.2025', updatedAt:'01.11.2026', status:'Архів', tags:['регламент'], ownerLogin:'demo', visibilityRoles:[], editRoles:[] }
   ],
+  infoFiles: [],
   ann: [
     { id:'A-1', category:'Важливо', title:'Оновлення дизайну задачника', body:'Найближчим часом плануємо оновити інтерфейс системи.', author:'Демо Користувач', createdAt:'2026-07-08', pinned:true },
     { id:'A-2', category:'Подія', title:'Корпоративна зустріч', body:'Запрошуємо всіх на квартальну зустріч команди.', author:'Марія Коваль', createdAt:'2026-07-05', pinned:false }
@@ -2080,6 +2082,7 @@ var DEMO = {
     { id:'E-7', fullName:'Савченко Віктор Ігорович', dept:'Юридичний відділ', position:'', phone:'+380772667788', email:'viktor.savchenko@ramedas.ua', managerId:'', city:'Одеса', workSchedule:'Пн–Чт, 10:00–18:00', topics:'Перевірка договорів, юридичні консультації, претензійна робота.', birthDate:'1993-12-01', startDate:'2022-03-15', photoUrl:'' }
   ]
 };
+var _demoInfoFileSeq = 0;
 function _demoAPI(fn, params, onSuccess) {
   var p = params || [];
   setTimeout(function() {
@@ -2288,8 +2291,18 @@ function _demoAPI(fn, params, onSuccess) {
             { id:'dh1', kind:'history', actor:'ivanov', actorName:'Іван Петренко', time:'2026-12-06 09:00', eventType:'CREATE', field:'', oldValue:'', newValue:'', summary:'Створив задачу' }
           ]
         }); break;
-      case 'getTaskFiles': case 'getInfoFiles':
+      case 'getTaskFiles':
         onSuccess({ ok:true, files:[] }); break;
+      case 'getInfoFiles':
+        onSuccess({ ok:true, files:(DEMO.infoFiles||[]).filter(function(f){return f.infoId===p[0];}).map(function(f){return { id:f.id, name:f.name, url:f.url, uploadedBy:f.uploadedBy };}) }); break;
+      case 'uploadInfoFile':
+        var fid='IF-'+(++_demoInfoFileSeq), furl='https://drive.google.com/file/d/'+fid+'/view';
+        if (!DEMO.infoFiles) DEMO.infoFiles=[];
+        DEMO.infoFiles.push({ id:fid, infoId:p[0], name:p[1], url:furl, uploadedBy:String(p[4]||DEMO.me.login).toLowerCase().trim() });
+        onSuccess({ ok:true, id:fid, url:furl, name:p[1] }); break;
+      case 'deleteInfoFile':
+        DEMO.infoFiles=(DEMO.infoFiles||[]).filter(function(f){return f.id!==p[0];});
+        onSuccess({ ok:true }); break;
       case 'getTgBotName':
         onSuccess({ ok:true, name:'demo_bot', webhookUrl:'https://script.google.com/macros/s/demo/exec', pendingCount:0, lastError:'' }); break;
       case 'registerWebhookUI':
@@ -2351,7 +2364,9 @@ function _demoAPI(fn, params, onSuccess) {
         else { rec.id='I-'+(DEMO.info.length+1); rec.author=DEMO.me.name; rec.ownerLogin=DEMO.me.login; rec.createdAt=dstr; rec.status=rec.status||'Опубліковано'; DEMO.info.push(rec); }
         onSuccess({ ok:true, id:rec.id }); break;
       case 'deleteInfoRecord':
-        DEMO.info = DEMO.info.filter(function(x){return x.id!==p[0];}); onSuccess({ ok:true }); break;
+        DEMO.info = DEMO.info.filter(function(x){return x.id!==p[0];});
+        DEMO.infoFiles = (DEMO.infoFiles||[]).filter(function(f){return f.infoId!==p[0];});
+        onSuccess({ ok:true }); break;
       case 'saveAnnouncement':
         var a=p[0]||{}; if(a.id){ var exa=DEMO.ann.find(function(x){return x.id===a.id;}); if(exa) Object.assign(exa,a); } else { a.id='A-'+(DEMO.ann.length+1); a.author=DEMO.me.name; a.createdAt=new Date().toISOString().slice(0,10); DEMO.ann.push(a); } onSuccess({ ok:true }); break;
       case 'deleteAnnouncement':
@@ -2683,7 +2698,8 @@ var archiveLoaded=false, archiveLoading=false, archiveError=false, archiveSeq=0,
 var archLimit=50, _lastArchFilterKey='', _localTaskMutSeq=0, _localTaskMuts=Object.create(null);
 var _statusBusy={}, _taskSaveSeq=0, _taskSavePending=0, _revBusy=false;
 var sessionSeq=0;  // зростає при виході: відповіді старих запитів ігноруються
-var selInfoFile=null, selectedTaskFiles=[], uploadingTaskFiles=false, activeTaskBatch=null;
+var selectedInfoFiles=[], uploadingInfoFiles=false, infoSaveBusy=false, activeInfoBatch=null, infoHasSavedFiles=false, _kbFilesCache=Object.create(null);
+var selectedTaskFiles=[], uploadingTaskFiles=false, activeTaskBatch=null;
 var execF='', wlTab='mine', autoT=null;
 var employeesList=[], employeesLoaded=false, empViewHistory=[], empLoadSeq=0, curEmpViewId='';
 var editEmpId=null, _empSaveBusy=false, _empDelBusy=false;
@@ -2893,7 +2909,8 @@ function logout() {
   _statusBusy={}; _taskSavePending=0; _taskSaveSeq++; _revBusy=false;
   barOff();
   if (activeTaskBatch) { activeTaskBatch.stopped=true; activeTaskBatch=null; }
-  selExecs=[]; selCoExecs=[]; filesId=''; selInfoFile=null; selectedTaskFiles=[]; uploadingTaskFiles=false;
+  if (activeInfoBatch) { activeInfoBatch.stopped=true; activeInfoBatch=null; }
+  selExecs=[]; selCoExecs=[]; filesId=''; infoFilesId=''; selectedInfoFiles=[]; uploadingInfoFiles=false; infoSaveBusy=false; infoHasSavedFiles=false; _kbFilesCache=Object.create(null); selectedTaskFiles=[]; uploadingTaskFiles=false;
   employeesList=[]; employeesLoaded=false; empViewHistory=[]; empLoadSeq++;
   var empV=document.getElementById('mEmpView'); if (empV) empV.style.display='none';
   var empBody=document.getElementById('empViewBody'); if (empBody) empBody.innerHTML='';
@@ -5762,7 +5779,7 @@ function toggleAllStatRows() {
 //  БАЗА ЗНАНЬ
 // ══════════════════════════════════════════
 function loadInfoFromServer() {
-  google.script.run.withSuccessHandler(function(r){if(r.ok){kbSetData(r);renderInfo();}}).withFailureHandler(function(){}).getInfoRecords('',me.login);
+  google.script.run.withSuccessHandler(function(r){if(r.ok){_kbFilesCache=Object.create(null);kbSetData(r);renderInfo();}}).withFailureHandler(function(){}).getInfoRecords('',me.login);
 }
 // Knowledge base. HR sections (server HRM_KB_SECTIONS) carry status, tags, owner and role-based access;
 // regular department records keep the old look. Server decides visibility and canEdit.
@@ -5920,7 +5937,7 @@ function renderInfo() {
       var who=hr
         ? (r.ownerLogin?'Власник: '+h(kbPersonName(r.ownerLogin)):h(r.author||''))+(r.updatedAt?' · оновл. '+h(r.updatedAt):'')
         : h(r.author||'')+(function(){ var u=rawUsers&&rawUsers.find(function(x){return x.login===(r.author||'').toLowerCase().trim()}); return u ? ' · 🏢 '+h(u.dept) : ''; })();
-      return '<details style="border-bottom:1px solid var(--bd);">' +
+      return '<details style="border-bottom:1px solid var(--bd);" ontoggle="kbOnDetailsToggle(this,\''+e(r.id)+'\')">' +
         '<summary style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px;cursor:pointer;list-style:none;">' +
           '<div style="display:flex;align-items:center;gap:7px;flex:1;min-width:0;">' +
             '<span>'+cat+'</span>' +
@@ -5932,7 +5949,9 @@ function renderInfo() {
             '<span style="font-size:8px;color:var(--tx3);">'+who+openB+editB+'</span>' +
           '</div>' +
         '</summary>' +
-        '<div style="padding:7px 13px 13px;font-size:11px;color:var(--tx2);white-space:pre-line;line-height:1.5;background:var(--sf2);margin:0 7px 7px;border-radius:8px;">'+h(r.content)+'</div>' +
+        '<div style="padding:7px 13px 13px;font-size:11px;color:var(--tx2);white-space:pre-line;line-height:1.5;background:var(--sf2);margin:0 7px 7px;border-radius:8px;">'+kbLinkify(r.content||'')+
+          '<div class="kb-inline-files" style="display:none;margin-top:8px;padding-top:7px;border-top:1px solid var(--bd);"></div>'+
+        '</div>' +
       '</details>';
     }).join('');
     html+='<div class="card" style="padding:0;overflow:hidden;">' +
@@ -5992,8 +6011,18 @@ function kbFormCats(rec) {
     o.disabled=!kbCanCreateIn(v)&&v!==own;
   });
 }
+function closeInfoModal() {
+  if (uploadingInfoFiles || infoSaveBusy) return;
+  closeM('mInfo');
+}
+function _resetInfoSaveBtn() {
+  var sb=document.getElementById('iSaveB');
+  if (sb) { sb.disabled=false; sb.textContent='Зберегти'; }
+  var db=document.getElementById('iDelB');
+  if (db) db.disabled=false;
+}
 function openInfoForm(section) {
-  editIId=null;
+  editIId=null; infoFilesId=''; selectedInfoFiles=[]; uploadingInfoFiles=false; infoSaveBusy=false; infoHasSavedFiles=false;
   document.getElementById('mIT').textContent='Новий запис';
   document.getElementById('iDp').value=me.dept||''; document.getElementById('iHd').value='';
   kbFormCats();
@@ -6005,14 +6034,18 @@ function openInfoForm(section) {
   document.getElementById('iSt').value='Опубліковано'; document.getElementById('iTg').value='';
   kbRoleBoxes('iVis',[]); kbRoleBoxes('iEdr',[]);
   document.getElementById('iId').value=''; document.getElementById('iDelB').style.display='none';
-  document.getElementById('infoFilesSection').style.display='none';
-  document.getElementById('infoFilesList').innerHTML='';
+  var fl=document.getElementById('infoFilesList');
+  if (fl) { fl.innerHTML=''; fl.style.display='none'; }
+  var fi=document.getElementById('infoFileIn'); if (fi) fi.value='';
+  document.getElementById('infoFilesSection').style.display='';
+  _resetInfoSaveBtn();
+  renderSelectedInfoFiles();
   infoFormSync();
   openM('mInfo');
 }
 function openInfoEdit(id) {
   var r=infoRecs.find(function(x){return x.id===id;}); if(!r)return;
-  editIId=id;
+  editIId=id; infoFilesId=id; selectedInfoFiles=[]; uploadingInfoFiles=false; infoSaveBusy=false; infoHasSavedFiles=false;
   document.getElementById('mIT').textContent='Редагувати';
   document.getElementById('iDp').value=r.dept; document.getElementById('iHd').value=r.heading;
   kbFormCats(r); kbEnsureCatOption(r.category);
@@ -6020,21 +6053,71 @@ function openInfoEdit(id) {
   document.getElementById('iSt').value=kbStatus(r); document.getElementById('iTg').value=kbTags(r).join(', ');
   kbRoleBoxes('iVis',r.visibilityRoles||[]); kbRoleBoxes('iEdr',r.editRoles||[]);
   document.getElementById('iId').value=id; document.getElementById('iDelB').style.display=kbCanEdit(r)?'':'none';
+  var fl=document.getElementById('infoFilesList');
+  if (fl) fl.style.display='flex';
+  var fi=document.getElementById('infoFileIn'); if (fi) fi.value='';
   document.getElementById('infoFilesSection').style.display='';
-  infoFilesId=id; loadInfoFilesList(id);
+  _resetInfoSaveBtn();
+  renderSelectedInfoFiles();
+  loadInfoFilesList(id);
   infoFormSync();
   openM('mInfo');
 }
 function submitInfo() {
+  if (infoSaveBusy || uploadingInfoFiles) return;
   var rec={id:document.getElementById('iId').value||null,dept:document.getElementById('iDp').value,heading:document.getElementById('iHd').value.trim(),category:document.getElementById('iCt').value,content:document.getElementById('iCn').value.trim()};
-  if (!rec.heading||!rec.content){toast('Заповніть заголовок та зміст','err');return;}
+  if (!rec.heading){toast('Вкажіть заголовок','err');return;}
+  if (!rec.content && !selectedInfoFiles.length && !infoHasSavedFiles){toast('Заповніть зміст або додайте файл','err');return;}
   rec.status=document.getElementById('iSt').value||'Опубліковано';
   rec.tags=document.getElementById('iTg').value.split(/[,;]+/).map(function(x){return x.trim();}).filter(Boolean);
   if (KB_HR_SECTIONS.indexOf(rec.category)!==-1 && kbAccessEditable()) {
     rec.visibilityRoles=kbCheckedRoles('iVis'); rec.editRoles=kbCheckedRoles('iEdr');
   }
-  closeM('mInfo'); barOn();
-  google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){toast('Збережено','ok');loadInfoFromServer();}else toast(r.err||'Помилка','err');}).withFailureHandler(function(){barOff();toast('Помилка','err');}).saveInfoRecord(rec,me.login);
+  var queued=selectedInfoFiles.slice(), saveBtn=document.getElementById('iSaveB'), delBtn=document.getElementById('iDelB'), sseq=sessionSeq;
+  infoSaveBusy=true;
+  if (saveBtn) { saveBtn.disabled=true; saveBtn.textContent='Збереження...'; }
+  if (delBtn) delBtn.disabled=true;
+  renderSelectedInfoFiles();
+  barOn();
+  _callAPI('saveInfoRecord',[rec,me.login],
+    function(r){
+      if (sseq!==sessionSeq) return;
+      if (!r || !r.ok) {
+        barOff(); infoSaveBusy=false; _resetInfoSaveBtn(); renderSelectedInfoFiles();
+        toast((r&&r.err)||'Помилка','err'); return;
+      }
+      var savedId=r.id||rec.id;
+      if (!queued.length || !savedId) {
+        barOff(); infoSaveBusy=false; _resetInfoSaveBtn();
+        closeM('mInfo'); toast('Збережено','ok'); loadInfoFromServer(); return;
+      }
+      editIId=savedId; infoFilesId=savedId;
+      document.getElementById('iId').value=savedId;
+      runInfoFileUploads(savedId, queued,
+        function(done, total){ if (saveBtn && sseq===sessionSeq) saveBtn.textContent='Завантаження файлів ('+done+'/'+total+')...'; },
+        function(uploaded, failedNames){
+          if (sseq!==sessionSeq) return;
+          barOff(); infoSaveBusy=false; _resetInfoSaveBtn();
+          delete _kbFilesCache[savedId];
+          loadInfoFromServer();
+          if (failedNames.length) {
+            document.getElementById('mIT').textContent='Редагувати';
+            var fl=document.getElementById('infoFilesList'); if (fl) fl.style.display='flex';
+            loadInfoFilesList(savedId); renderSelectedInfoFiles();
+            toast('Запис збережено, але не вдалося завантажити: '+failedNames.join(', '),'err',5000);
+          } else {
+            closeM('mInfo');
+            toast('Збережено (файлів: '+uploaded+')','ok');
+          }
+        }
+      );
+    },
+    function(){
+      if (sseq!==sessionSeq) return;
+      barOff(); infoSaveBusy=false; _resetInfoSaveBtn(); renderSelectedInfoFiles();
+      toast('Помилка','err');
+    }
+  );
 }
 
 // ── article view (used from the KB list, vacancy cards, onboarding tasks and #info= links) ──
@@ -6094,7 +6177,7 @@ function kbFetch(cb) {
   google.script.run
     .withSuccessHandler(function(r){
       if (sseq!==sessionSeq) { kbFetchBusy=false; kbFetchWaiters=[]; return; }
-      if (r&&r.ok) { kbSetData(r); var t=document.getElementById('tab-info'); if(t&&t.style.display!=='none') renderInfo(); }
+      if (r&&r.ok) { _kbFilesCache=Object.create(null); kbSetData(r); var t=document.getElementById('tab-info'); if(t&&t.style.display!=='none') renderInfo(); }
       done();
     })
     .withFailureHandler(function(){ if (sseq!==sessionSeq) { kbFetchBusy=false; kbFetchWaiters=[]; return; } done(); })
@@ -6114,24 +6197,55 @@ function hrmOpenKb(id, onFail) {
 }
 
 function deleteInfoR() {
+  if (uploadingInfoFiles || infoSaveBusy) return;
   var id=document.getElementById('iId').value; if(!id||!confirm('Видалити запис?'))return;
   closeM('mInfo'); barOn();
-  google.script.run.withSuccessHandler(function(){barOff();toast('Видалено','ok');loadInfoFromServer();}).withFailureHandler(function(){barOff();toast('Помилка','err');}).deleteInfoRecord(id,me.login);
+  google.script.run.withSuccessHandler(function(){barOff();delete _kbFilesCache[id];toast('Видалено','ok');loadInfoFromServer();}).withFailureHandler(function(){barOff();toast('Помилка','err');}).deleteInfoRecord(id,me.login);
 }
 
 // Файли бази знань
+function _renderKbInlineFiles(box, files) {
+  if (!box) return;
+  if (!files || !files.length) { box.style.display='none'; box.innerHTML=''; return; }
+  box.style.display='';
+  box.innerHTML='<div style="font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tx3);margin-bottom:4px;">Файли</div>'+
+    files.map(function(f){ return '<div><a href="'+h(f.url)+'" target="_blank" rel="noopener noreferrer" style="color:var(--ac);">📄 '+h(f.name)+'</a></div>'; }).join('');
+}
+function kbOnDetailsToggle(el, infoId) {
+  if (!el || !el.open || !infoId || !me) return;
+  var box=el.querySelector('.kb-inline-files');
+  if (!box) return;
+  if (_kbFilesCache[infoId]) { _renderKbInlineFiles(box, _kbFilesCache[infoId]); return; }
+  box.style.display='';
+  box.textContent='Завантаження файлів...';
+  var sseq=sessionSeq;
+  _callAPI('getInfoFiles',[infoId, me.login],
+    function(r){
+      if (sseq!==sessionSeq || !box.isConnected) return;
+      var files=(r&&r.ok&&r.files)||[];
+      _kbFilesCache[infoId]=files;
+      _renderKbInlineFiles(box, files);
+    },
+    function(){ if (sseq===sessionSeq && box.isConnected) box.style.display='none'; }
+  );
+}
 function loadInfoFilesList(infoId) {
   var list=document.getElementById('infoFilesList');
+  if (!list) return;
+  list.style.display='flex';
   google.script.run
     .withSuccessHandler(function(r) {
       list.innerHTML='';
-      if (!r.ok||!r.files||!r.files.length) { list.innerHTML='<div style="font-size:10px;color:var(--tx3);padding:4px 0;">Файлів немає</div>'; return; }
+      var files=(r&&r.ok&&r.files)||[];
+      infoHasSavedFiles=files.length>0;
+      _kbFilesCache[infoId]=files;
+      if (!files.length) { list.innerHTML='<div style="font-size:10px;color:var(--tx3);padding:4px 0;">Файлів немає</div>'; return; }
       var frag=document.createDocumentFragment();
-      r.files.forEach(function(f) {
+      files.forEach(function(f) {
         var div=document.createElement('div'); div.className='fi-item';
         div.innerHTML='<span class="fi-ico">📄</span>' +
-          '<div class="fi-info"><a href="'+h(f.url)+'" target="_blank" class="fi-name">'+h(f.name)+'</a><div class="fi-meta">'+(function(){ var u=rawUsers&&rawUsers.find(function(x){return x.login===f.uploadedBy;}); return u ? h(u.name)+' · 🏢 '+h(u.dept||f.uploadedBy) : h(f.uploadedBy); })()+'</div></div>' +
-          '<button class="fi-del" onclick="deleteInfoFileFn(\''+e(f.id)+'\')">🗑</button>';
+          '<div class="fi-info"><a href="'+h(f.url)+'" target="_blank" rel="noopener noreferrer" class="fi-name">'+h(f.name)+'</a><div class="fi-meta">'+(function(){ var u=rawUsers&&rawUsers.find(function(x){return x.login===f.uploadedBy;}); return u ? h(u.name)+' · 🏢 '+h(u.dept||f.uploadedBy) : h(f.uploadedBy); })()+'</div></div>' +
+          '<button type="button" class="fi-del" onclick="deleteInfoFileFn(\''+e(f.id)+'\')">🗑</button>';
         frag.appendChild(div);
       });
       list.appendChild(frag);
@@ -6140,29 +6254,109 @@ function loadInfoFilesList(infoId) {
     .getInfoFiles(infoId, me.login);
 }
 function onInfoFileSel() {
-  var inp=document.getElementById('infoFileIn'); if(!inp.files||!inp.files[0])return;
-  var file=inp.files[0];
-  if (file.size>5*1024*1024){toast('Файл > 5 МБ','err');inp.value='';return;}
-  selInfoFile=file;
-  var nm=document.getElementById('infoFileNm'); nm.textContent=''+file.name; nm.style.display='';
-  document.getElementById('infoFileUpB').style.display='';
+  var inp=document.getElementById('infoFileIn'); if (!inp) return;
+  if (uploadingInfoFiles || infoSaveBusy) { inp.value=''; return; }
+  var files=Array.prototype.slice.call(inp.files||[]), tooLarge=0;
+  inp.value='';
+  files.forEach(function(file) {
+    if (file.size>5*1024*1024) tooLarge++;
+    else selectedInfoFiles.push(file);
+  });
+  if (tooLarge) toast('Файли понад 5 МБ не додані.','err',4000);
+  renderSelectedInfoFiles();
+}
+function renderSelectedInfoFiles() {
+  var list=document.getElementById('infoFilesSelectedList');
+  var upBtn=document.getElementById('infoFileUpB');
+  var hint=document.getElementById('infoFileCreateHint');
+  var inp=document.getElementById('infoFileIn');
+  var busy=uploadingInfoFiles || infoSaveBusy;
+  if (list) {
+    list.innerHTML='';
+    selectedInfoFiles.forEach(function(file) {
+      var row=document.createElement('div'); row.className='fi-item';
+      var info=document.createElement('div'); info.className='fi-info';
+      var name=document.createElement('div'); name.className='fi-name'; name.textContent=file.name;
+      var size=document.createElement('div'); size.className='fi-meta'; size.textContent=(file.size/1024).toFixed(1)+' КБ';
+      var remove=document.createElement('button'); remove.type='button'; remove.className='fi-del';
+      remove.textContent='×'; remove.title='Прибрати файл';
+      remove.disabled=busy;
+      remove.onclick=function(){ removeSelectedInfoFile(file); };
+      info.appendChild(name); info.appendChild(size);
+      row.appendChild(info); row.appendChild(remove); list.appendChild(row);
+    });
+  }
+  if (upBtn) {
+    upBtn.style.display=(infoFilesId && selectedInfoFiles.length)?'':'none';
+    upBtn.disabled=busy;
+    if (!uploadingInfoFiles) upBtn.textContent=selectedInfoFiles.length>1?'Завантажити файли ('+selectedInfoFiles.length+')':'Завантажити файл';
+  }
+  if (hint) hint.style.display=(!infoFilesId && selectedInfoFiles.length)?'':'none';
+  if (inp) inp.disabled=busy;
+}
+function removeSelectedInfoFile(file) {
+  if (uploadingInfoFiles || infoSaveBusy) return;
+  selectedInfoFiles=selectedInfoFiles.filter(function(selected){return selected!==file;});
+  renderSelectedInfoFiles();
+}
+function runInfoFileUploads(infoId, files, onProgress, onDone) {
+  var batch={infoId:infoId, caller:me.login, files:files.slice(), idx:0, uploaded:0, failedNames:[], seq:sessionSeq, stopped:false};
+  activeInfoBatch=batch;
+  uploadingInfoFiles=true;
+  renderSelectedInfoFiles();
+  function next() {
+    if (batch.stopped || batch.seq!==sessionSeq || activeInfoBatch!==batch) return;
+    if (batch.idx>=batch.files.length) {
+      uploadingInfoFiles=false; activeInfoBatch=null;
+      renderSelectedInfoFiles();
+      onDone(batch.uploaded, batch.failedNames);
+      return;
+    }
+    var file=batch.files[batch.idx++], rd=new FileReader();
+    if (onProgress) onProgress(batch.idx, batch.files.length);
+    function finish(ok) {
+      if (batch.stopped || batch.seq!==sessionSeq || activeInfoBatch!==batch) return;
+      if (ok) {
+        batch.uploaded++;
+        selectedInfoFiles=selectedInfoFiles.filter(function(selected){return selected!==file;});
+        renderSelectedInfoFiles();
+      } else {
+        batch.failedNames.push(file.name);
+      }
+      next();
+    }
+    rd.onload=function(ev){
+      if (batch.stopped || batch.seq!==sessionSeq || activeInfoBatch!==batch) return;
+      var result=ev.target.result;
+      if (typeof result!=='string' || result.indexOf(',')<0) { finish(false); return; }
+      _callAPI('uploadInfoFile',[batch.infoId, file.name, result.split(',')[1], file.type||'application/octet-stream', batch.caller],
+        function(r){finish(!!(r&&r.ok));},
+        function(){finish(false);}
+      );
+    };
+    rd.onerror=function(){finish(false);};
+    rd.readAsDataURL(file);
+  }
+  next();
 }
 function uploadInfoFileFn() {
-  if (!selInfoFile||!infoFilesId)return;
-  var btn=document.getElementById('infoFileUpB'); btn.disabled=true; btn.textContent='Завантаження...'; barOn();
-  var rd=new FileReader();
-  rd.onload=function(ev){
-    var b64=ev.target.result.split(',')[1];
-    google.script.run
-      .withSuccessHandler(function(r){barOff();btn.disabled=false;btn.textContent='Завантажити файл';if(r.ok){toast('Файл додано','ok');document.getElementById('infoFileIn').value='';document.getElementById('infoFileNm').style.display='none';document.getElementById('infoFileUpB').style.display='none';selInfoFile=null;loadInfoFilesList(infoFilesId);}else toast(r.err||'Помилка','err');})
-      .withFailureHandler(function(){barOff();btn.disabled=false;btn.textContent='Завантажити файл';toast('Помилка','err');})
-      .uploadInfoFile(infoFilesId,selInfoFile.name,b64,selInfoFile.type,me.login);
-  };
-  rd.readAsDataURL(selInfoFile);
+  if (!selectedInfoFiles.length || !infoFilesId || uploadingInfoFiles || infoSaveBusy) return;
+  var btn=document.getElementById('infoFileUpB'), total=selectedInfoFiles.length, targetId=infoFilesId;
+  barOn();
+  runInfoFileUploads(targetId, selectedInfoFiles.slice(),
+    function(done, all){ if (btn) btn.textContent='Завантаження ('+done+'/'+all+')...'; },
+    function(uploaded, failedNames){
+      barOff();
+      delete _kbFilesCache[targetId];
+      if (infoFilesId===targetId && uploaded) loadInfoFilesList(targetId);
+      if (failedNames.length) toast('Не вдалося завантажити: '+failedNames.join(', '),'err',5000);
+      else toast(total>1?'Завантажено: '+uploaded:'Файл додано','ok');
+    }
+  );
 }
 function deleteInfoFileFn(fid) {
   if(!confirm('Видалити файл?'))return; barOn();
-  google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){toast('Видалено','ok');loadInfoFilesList(infoFilesId);}}).withFailureHandler(function(){barOff();toast('Помилка','err');}).deleteInfoFile(fid,me.login);
+  google.script.run.withSuccessHandler(function(r){barOff();if(r.ok){toast('Видалено','ok');delete _kbFilesCache[infoFilesId];loadInfoFilesList(infoFilesId);}}).withFailureHandler(function(){barOff();toast('Помилка','err');}).deleteInfoFile(fid,me.login);
 }
 
 // Переглянути план дня людини (клік в Команді)

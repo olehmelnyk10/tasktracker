@@ -358,4 +358,46 @@ describe('UI KB: section access', () => {
     assert.ok(opts.includes('Виробництво'), 'Виробництво must be in HRM department options');
     assert.ok(opts.includes('Окремий відділ'), 'active user department must be merged');
   });
+
+  it('demo mock supports uploadInfoFile, getInfoFiles, deleteInfoFile and cleans up on record delete', async () => {
+    const u = createUiSandbox();
+    u.run(`DEMO.me = { login:'admin', role:'Адмін' }; DEMO.infoFiles = [];`);
+    u.api.setTimeout = (fn) => { fn(); return 0; };
+    const demo = (fn, args) => new Promise((res) => u.api._demoAPI(fn, args, (r) => res(plain(r))));
+    const saved = await demo('saveInfoRecord', [{ heading: 'Регламент', content: 'Текст', dept: 'Відділ кадрів', category: 'Документи' }, 'admin']);
+    assert.equal(saved.ok, true);
+    const up1 = await demo('uploadInfoFile', [saved.id, 'rules.pdf', 'JVBERi0=', 'application/pdf', 'admin']);
+    const up2 = await demo('uploadInfoFile', [saved.id, 'form.docx', 'UEsDBAo=', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'admin']);
+    assert.equal(up1.ok, true);
+    assert.equal(up2.ok, true);
+    assert.notEqual(up1.id, up2.id);
+    assert.equal((await demo('getInfoFiles', [saved.id, 'admin'])).files.length, 2);
+    assert.equal((await demo('deleteInfoFile', [up1.id, 'admin'])).ok, true);
+    assert.deepEqual((await demo('getInfoFiles', [saved.id, 'admin'])).files.map((f) => f.name), ['form.docx']);
+    assert.equal((await demo('deleteInfoRecord', [saved.id, 'admin'])).ok, true);
+    assert.equal((await demo('getInfoFiles', [saved.id, 'admin'])).files.length, 0);
+  });
+
+  it('onInfoFileSel queues valid multi-files, skips >5MB, and removeSelectedInfoFile drops one', () => {
+    const u = createUiSandbox();
+    const toasts = [];
+    u.sandbox.__toasts = toasts;
+    u.run(`toast = function(m, t){ __toasts.push({ m, t }); };`);
+    const inp = u.setElement('infoFileIn');
+    u.setElement('infoFilesSelectedList');
+    const upB = u.setElement('infoFileUpB');
+    const hint = u.setElement('infoFileCreateHint');
+    const f1 = { name: 'a.pdf', size: 1024, type: 'application/pdf' };
+    const f2 = { name: 'big.zip', size: 6 * 1024 * 1024, type: 'application/zip' };
+    const f3 = { name: 'b.docx', size: 2048, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    inp.files = [f1, f2, f3];
+    u.api.onInfoFileSel();
+    assert.equal(u.run('selectedInfoFiles.length'), 2);
+    assert.equal(toasts.length, 1);
+    assert.equal(hint.style.display, '');
+    assert.equal(upB.style.display, 'none');
+    u.api.removeSelectedInfoFile(f1);
+    assert.equal(u.run('selectedInfoFiles.length'), 1);
+    assert.equal(u.run('selectedInfoFiles[0].name'), 'b.docx');
+  });
 });

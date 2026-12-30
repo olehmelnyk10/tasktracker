@@ -116,4 +116,49 @@ test.describe('Task files and Knowledge Base', () => {
     await info.deleteRecord();
     await expect(info.section.locator('#infEmpty')).toBeVisible();
   });
+
+  test('attaches multiple PDF and Word files on new Knowledge Base record creation and shows them inline', async ({ page }) => {
+    const app = await attachHarness(page, SEED);
+    const auth = new AuthPage(page);
+    const info = new InfoPage(page);
+    await app.open();
+
+    await auth.login('mgr@x', 'p');
+    await auth.expectLoggedIn();
+    await auth.navigateTo('База знань');
+
+    await info.openNewRecord();
+    await expect(info.modal.locator('#infoFilesSection')).toBeVisible();
+    await info.fillRecordForm({
+      dept: 'Відділ кадрів',
+      heading: 'Шаблони для найму',
+      category: 'Документи',
+    });
+    await info.selectFiles([
+      {
+        name: 'instruction.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF-1.4 kb instruction'),
+      },
+      {
+        name: 'template.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        buffer: Buffer.from('PK\x03\x04 kb docx'),
+      },
+    ]);
+    await expect(info.modal.locator('#infoFilesSelectedList')).toContainText('instruction.pdf');
+    await expect(info.modal.locator('#infoFilesSelectedList')).toContainText('template.docx');
+    await info.submitRecord();
+
+    const item = await info.expandRecord('Шаблони для найму');
+    await expect(item.locator('.kb-inline-files')).toContainText('instruction.pdf');
+    await expect(item.locator('.kb-inline-files')).toContainText('template.docx');
+
+    await page.reload();
+    await auth.expectLoggedIn();
+    await auth.navigateTo('База знань');
+    const reloaded = await info.expandRecord('Шаблони для найму');
+    await expect(reloaded.locator('.kb-inline-files')).toContainText('instruction.pdf');
+    await expect(reloaded.locator('.kb-inline-files')).toContainText('template.docx');
+  });
 });

@@ -43,6 +43,17 @@ class InfoPage {
     await upBtn.click();
   }
 
+  async selectFiles(files) {
+    await this.modal.locator('#infoFileIn').setInputFiles(files);
+  }
+
+  async expandRecord(heading) {
+    const item = this.recordItem(heading);
+    const isOpen = await item.evaluate((el) => el.open);
+    if (!isOpen) await item.locator('summary').click();
+    return item;
+  }
+
   async deleteFile(fileName) {
     this.page.once('dialog', (d) => d.accept());
     const nameEl = this.page.locator('.fi-name').getByText(fileName, { exact: true });

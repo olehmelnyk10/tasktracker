@@ -350,4 +350,12 @@ describe('UI KB: section access', () => {
     assert.equal(got.canManageSections, true);
     assert.deepEqual(got.sections.find((s) => s.name === 'Адаптація').viewRoles, ['HR']);
   });
+
+  it('hrmDeptOptions includes Виробництво and merges user departments', () => {
+    const u = createUiSandbox();
+    u.run(`hrm.data = { users: [{ login:'u1', name:'Юзер', dept:'Окремий відділ', active:true }] };`);
+    const opts = plain(u.api.hrmDeptOptions());
+    assert.ok(opts.includes('Виробництво'), 'Виробництво must be in HRM department options');
+    assert.ok(opts.includes('Окремий відділ'), 'active user department must be merged');
+  });
 });

@@ -378,7 +378,7 @@ describe('UI KB: section access', () => {
     assert.equal((await demo('getInfoFiles', [saved.id, 'admin'])).files.length, 0);
   });
 
-  it('onInfoFileSel queues valid multi-files, skips >5MB, and removeSelectedInfoFile drops one', () => {
+  it('onInfoFileSel queues valid multi-files up to 20MB, skips >20MB, and removeSelectedInfoFile drops one', () => {
     const u = createUiSandbox();
     const toasts = [];
     u.sandbox.__toasts = toasts;
@@ -387,13 +387,14 @@ describe('UI KB: section access', () => {
     u.setElement('infoFilesSelectedList');
     const upB = u.setElement('infoFileUpB');
     const hint = u.setElement('infoFileCreateHint');
-    const f1 = { name: 'a.pdf', size: 1024, type: 'application/pdf' };
-    const f2 = { name: 'big.zip', size: 6 * 1024 * 1024, type: 'application/zip' };
+    const f1 = { name: 'a.pdf', size: 19 * 1024 * 1024, type: 'application/pdf' };
+    const f2 = { name: 'big.zip', size: 21 * 1024 * 1024, type: 'application/zip' };
     const f3 = { name: 'b.docx', size: 2048, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
     inp.files = [f1, f2, f3];
     u.api.onInfoFileSel();
     assert.equal(u.run('selectedInfoFiles.length'), 2);
     assert.equal(toasts.length, 1);
+    assert.match(toasts[0].m, /20 МБ/);
     assert.equal(hint.style.display, '');
     assert.equal(upB.style.display, 'none');
     u.api.removeSelectedInfoFile(f1);

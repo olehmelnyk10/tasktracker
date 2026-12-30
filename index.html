@@ -1469,7 +1469,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
     </div>
     <div id="fiList" style="display:flex;flex-direction:column;gap:7px;margin-bottom:14px;min-height:36px;"></div>
     <div style="border-top:1px solid var(--bd);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
-      <div class="lbl">Завантажити файл (до 5 МБ)</div>
+      <div class="lbl">Завантажити файл (до 20 МБ)</div>
       <div class="uz" onclick="document.getElementById('fiIn').click()">
         <div style="font-size:22px;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 6"></path></svg></div>
         <div style="font-size:11px;color:var(--tx2);margin-top:3px;">Натисніть щоб обрати файли</div>
@@ -1933,7 +1933,7 @@ body.light .st-det .st-wt{color:#5b21b6;}
         <div id="infoFilesList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:9px;"></div>
         <div class="uz" onclick="if(!uploadingInfoFiles&&!infoSaveBusy)document.getElementById('infoFileIn').click()" style="padding:12px;">
           <div style="font-size:18px;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 6"></path></svg></div>
-          <div style="font-size:10px;color:var(--tx2);margin-top:2px;">Додати файли до запису (PDF, Word, таблиці, фото та інші, до 5 МБ)</div>
+          <div style="font-size:10px;color:var(--tx2);margin-top:2px;">Додати файли до запису (PDF, Word, таблиці, фото та інші, до 20 МБ)</div>
           <input type="file" id="infoFileIn" multiple style="display:none;" onchange="onInfoFileSel()">
         </div>
         <div id="infoFilesSelectedList" style="display:flex;flex-direction:column;gap:6px;margin-top:7px;"></div>
@@ -2452,7 +2452,7 @@ function _callAPI(fn, params, onSuccess, onFailure) {
   // Apps Script often needs 10-30 s under the script lock: a short timeout reports a failure
   // for a write that actually lands, so the wait is generous.
   var controller = new AbortController();
-  var timeout = setTimeout(function(){ controller.abort(); }, usePost ? 90000 : 60000);
+  var timeout = setTimeout(function(){ controller.abort(); }, usePost ? 240000 : 60000);
 
   var fetchOpts;
   if (usePost) {
@@ -2698,6 +2698,7 @@ var archiveLoaded=false, archiveLoading=false, archiveError=false, archiveSeq=0,
 var archLimit=50, _lastArchFilterKey='', _localTaskMutSeq=0, _localTaskMuts=Object.create(null);
 var _statusBusy={}, _taskSaveSeq=0, _taskSavePending=0, _revBusy=false;
 var sessionSeq=0;  // зростає при виході: відповіді старих запитів ігноруються
+var MAX_DRIVE_FILE_MB = 20, MAX_DRIVE_FILE_BYTES = MAX_DRIVE_FILE_MB * 1024 * 1024;
 var selectedInfoFiles=[], uploadingInfoFiles=false, infoSaveBusy=false, activeInfoBatch=null, infoHasSavedFiles=false, _kbFilesCache=Object.create(null);
 var selectedTaskFiles=[], uploadingTaskFiles=false, activeTaskBatch=null;
 var execF='', wlTab='mine', autoT=null;
@@ -5282,16 +5283,19 @@ function loadTaskFiles(tid) {
     .withFailureHandler(function(){ list.innerHTML='<div style="color:var(--rd);font-size:11px;padding:7px;">Помилка</div>'; })
     .getTaskFiles(tid);
 }
+function _appendSelectedDriveFiles(inp, target) {
+  var files=Array.prototype.slice.call((inp && inp.files) || []), tooLarge=0;
+  if (inp) inp.value='';
+  files.forEach(function(file) {
+    if (file.size>MAX_DRIVE_FILE_BYTES) tooLarge++;
+    else target.push(file);
+  });
+  if (tooLarge) toast('Файли понад '+MAX_DRIVE_FILE_MB+' МБ не додані.','err',4000);
+}
 function onFileSel() {
   var inp=document.getElementById('fiIn');
   if (uploadingTaskFiles) { inp.value=''; return; }
-  var files=Array.prototype.slice.call(inp.files||[]), tooLarge=0;
-  inp.value='';
-  files.forEach(function(file) {
-    if (file.size>5*1024*1024) tooLarge++;
-    else selectedTaskFiles.push(file);
-  });
-  if (tooLarge) toast('Файли понад 5 МБ не додані.','err',4000);
+  _appendSelectedDriveFiles(inp, selectedTaskFiles);
   renderSelectedTaskFiles();
 }
 function renderSelectedTaskFiles() {
@@ -6102,6 +6106,7 @@ function submitInfo() {
           loadInfoFromServer();
           if (failedNames.length) {
             document.getElementById('mIT').textContent='Редагувати';
+            var db=document.getElementById('iDelB'); if (db) db.style.display='';
             var fl=document.getElementById('infoFilesList'); if (fl) fl.style.display='flex';
             loadInfoFilesList(savedId); renderSelectedInfoFiles();
             toast('Запис збережено, але не вдалося завантажити: '+failedNames.join(', '),'err',5000);
@@ -6256,13 +6261,7 @@ function loadInfoFilesList(infoId) {
 function onInfoFileSel() {
   var inp=document.getElementById('infoFileIn'); if (!inp) return;
   if (uploadingInfoFiles || infoSaveBusy) { inp.value=''; return; }
-  var files=Array.prototype.slice.call(inp.files||[]), tooLarge=0;
-  inp.value='';
-  files.forEach(function(file) {
-    if (file.size>5*1024*1024) tooLarge++;
-    else selectedInfoFiles.push(file);
-  });
-  if (tooLarge) toast('Файли понад 5 МБ не додані.','err',4000);
+  _appendSelectedDriveFiles(inp, selectedInfoFiles);
   renderSelectedInfoFiles();
 }
 function renderSelectedInfoFiles() {

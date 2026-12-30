@@ -232,4 +232,57 @@ test.describe('HRM full role matrix & UI polish', () => {
     await expect(hrm.onbCard).not.toContainText('Службовий висновок HR');
     await hrm.closeModal(hrm.onbCard);
   });
+
+  test('syncs facility, address, schedule, contact, conditions from Request to Vacancy for recruiter and HR', async ({ page }) => {
+    const app = await attachHarness(page, hrmSeed());
+    const sb = app.sandbox;
+    const auth = new AuthPage(page);
+    const hrm = new HrmPage(page);
+
+    const req = sb.api.saveHrRequest({
+      type: 'mass',
+      dept: 'Виробництво',
+      facilityName: 'Школа №34',
+      city: 'Київ',
+      address: 'вул. Межова 22',
+      schedule: 'Пн-Пт 7:00-16:00',
+      contact: 'Біньковська Олена',
+      reason: 'Розширення штату',
+      conditions: 'ЗП 1600 за зміну',
+      position: 'Кухар',
+      slots: 2,
+    }, 'mgr@x');
+    expect(req.ok).toBe(true);
+    const ap = sb.api.reviewHrRequest(req.id, 'approve', { recruiterLogin: 'rec@x' }, 'hr@x');
+    expect(ap.ok).toBe(true);
+
+    await app.open();
+    await auth.login('rec@x', 'p');
+    await auth.expectLoggedIn();
+
+    await hrm.openVacancies();
+    await expect(hrm.vacList).toContainText('вул. Межова 22');
+    await hrm.vacancyRow('Кухар').click();
+    await hrm.vacModal.waitFor({ state: 'visible' });
+    await expect(hrm.vacModal).toContainText('Школа №34');
+    await expect(hrm.vacModal).toContainText('вул. Межова 22');
+    await expect(hrm.vacModal).toContainText('Пн-Пт 7:00-16:00');
+    await expect(hrm.vacModal).toContainText('Біньковська Олена');
+    await expect(hrm.vacModal).toContainText('ЗП 1600 за зміну');
+    await hrm.closeModal(hrm.vacModal);
+
+    // HR edits address & conditions inside Vacancy -> synced back to Request
+    await relogin(auth, 'hr@x');
+    await hrm.openVacancies();
+    await hrm.vacancyRow('Кухар').click();
+    await hrm.vacModal.waitFor({ state: 'visible' });
+    await hrm.vacModal.locator('#hrVc_address').fill('вул. Межова 99');
+    await hrm.vacModal.locator('#hrVc_conditions').fill('ЗП 1800 за зміну');
+    await hrm.vacModal.locator('#hrVcSave').click();
+    await hrm.vacModal.waitFor({ state: 'hidden' });
+
+    const rAfter = sb.api.getHrmRequest(req.id, 'hr@x').request;
+    expect(rAfter.address).toBe('вул. Межова 99');
+    expect(rAfter.conditions).toBe('ЗП 1800 за зміну');
+  });
 });

@@ -90,6 +90,8 @@ function _route(fn, p) {
     case "saveEmployee":       return _ok(saveEmployee(p.data, p.caller));
     case "deleteEmployee":     return _ok(deleteEmployee(p.id, p.reassignMode||"clear", p.reassignToId||"", p.newManager||null, p.caller));
     case "uploadEmployeePhoto":return _ok(uploadEmployeePhoto(p.fileName, p.base64, p.mimeType, p.caller));
+    case "getHrmRequestDepts":       return _ok(getHrmRequestDepts(p.caller));
+    case "saveHrmRequestDepts":      return _ok(saveHrmRequestDepts(p.depts, p.caller));
     case "getHrmBootstrap":         return _ok(getHrmBootstrap(p.facVer, p.caller));
     case "getHrmRequest":           return _ok(getHrmRequest(p.id, p.caller));
     case "getHrmVacancy":           return _ok(getHrmVacancy(p.id, p.caller));
@@ -477,6 +479,76 @@ function checkRole(login, allowed, fresh) {
   return u;
 }
 
+const HRM_REQUEST_DEPTS_KEY = "HRM_REQUEST_DEPTS";
+const HRM_REQUEST_DEPTS_DEFAULT = ["Адміністративно-господарський"];
+
+// Returns departments whose staff may submit HRM hiring requests even with role "Співробітник".
+function _hrmRequestDepts() {
+  const raw = cfg(HRM_REQUEST_DEPTS_KEY);
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return HRM_REQUEST_DEPTS_DEFAULT.slice();
+  }
+  const parsed = _hrmJson(raw, null);
+  const src = Array.isArray(parsed) ? parsed : String(raw).split(/[,;]+/);
+  const out = [];
+  src.forEach(x => {
+    const s = String(x || "").trim();
+    if (s && out.indexOf(s) === -1) out.push(s);
+  });
+  return out;
+}
+
+function hasHrmRequestDeptAccess(u, depts) {
+  return Boolean(u && u.active && u.dept && (depts || _hrmRequestDepts()).indexOf(String(u.dept).trim()) !== -1);
+}
+
+function canCreateHrmRequest(u, depts) {
+  if (!u || !u.active) return false;
+  if (isHrmAdminOrHr(u) || hasRecruiterAccess(u) || ROLE_MGR.indexOf(u.role) !== -1) return true;
+  return hasHrmRequestDeptAccess(u, depts);
+}
+
+function getHrmRequestDepts(callerLogin) {
+  try {
+    const u = getUser(callerLogin);
+    if (!u || !u.active) return { ok: false, err: u ? "Акаунт деактивовано" : "Не авторизовано" };
+    if (u.role !== "Адмін") return { ok: false, err: "Недостатньо прав: " + u.role };
+    return { ok: true, depts: _hrmRequestDepts() };
+  } catch(e) { return { ok: false, err: e.message }; }
+}
+
+function saveHrmRequestDepts(depts, callerLogin) {
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  try {
+    const u = getUser(callerLogin);
+    if (!u || !u.active) throw new Error(u ? "Акаунт деактивовано" : "Не авторизовано");
+    if (u.role !== "Адмін") throw new Error("Недостатньо прав: " + u.role);
+    const list = Array.isArray(depts) ? depts : _kbList(depts);
+    const next = [];
+    list.forEach(x => {
+      const s = _hrmCell(String(x || "").trim(), 120);
+      if (s && next.indexOf(s) === -1 && next.length < 100) next.push(s);
+    });
+    try { lock.waitLock(10000); locked = true; } catch(_) { throw new Error("Система зайнята, спробуйте ще раз"); }
+    const before = _hrmRequestDepts();
+    const sheet = getOrCreate("Settings", ["key", "value"]);
+    const rows = sheet.getDataRange().getValues();
+    let row = -1;
+    for (let i = 1; i < rows.length; i++) if (String(rows[i][0]).trim() === HRM_REQUEST_DEPTS_KEY) { row = i + 1; break; }
+    if (row > 0) sheet.getRange(row, 2).setValue(JSON.stringify(next));
+    else sheet.appendRow([HRM_REQUEST_DEPTS_KEY, JSON.stringify(next)]);
+    _invalidateCfgCache();
+    _hrmAudit(u.login, "HrmSettings", HRM_REQUEST_DEPTS_KEY, "access", "depts",
+      JSON.stringify(before), JSON.stringify(next), "");
+    return { ok: true, depts: next };
+  } catch(e) {
+    return { ok: false, err: e.message };
+  } finally {
+    if (locked) { try { lock.releaseLock(); } catch(_) {} }
+  }
+}
+
 // Перевірка чи є у ролі права менеджера
 function isMgrRole(role) {
   return ROLE_MGR.includes(role);
@@ -505,6 +577,7 @@ function loginUser(login, password) {
           tg:    !!_normTgId(rows[i][5]),
           hrAccess: _isHrFlag(rows[i][9]),
           recruiterAccess: _isHrFlag(rows[i][10]),
+          hrmRequestAccess: hasHrmRequestDeptAccess({ active: true, dept: String(rows[i][2]||"").trim() }),
           notifPrefs: getNotifPrefs(cl)
         }
       };
@@ -608,7 +681,7 @@ function getAppData(callerLogin) {
     }
 
     Logger.log("getAppData: " + tasks.length + " active tasks, " + (Date.now()-t0) + "ms");
-    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), meRecruiterAccess: hasRecruiterAccess(caller), meHasOnboarding: _hrmHasOnboarding(myLogin), meHasSelection: _hrmHasSelection(myLogin), notifPrefs: getNotifPrefs(myLogin), archiveDeferred: true };
+    return { ok: true, tasks, users: userList, meTg: Boolean(caller.tgId), meHrAccess: hasHrAccess(caller), meRecruiterAccess: hasRecruiterAccess(caller), meHrmRequestAccess: hasHrmRequestDeptAccess(caller), meHasOnboarding: _hrmHasOnboarding(myLogin), meHasSelection: _hrmHasSelection(myLogin), notifPrefs: getNotifPrefs(myLogin), archiveDeferred: true };
   } catch(e) {
     Logger.log("getAppData error: " + e.message);
     return { ok: false, err: e.message };
@@ -4926,6 +4999,7 @@ function _hrmCtx(callerLogin, sheets) {
     isRec: hasRecruiterAccess(u),
     isDir: u.role === "Дирекція",
     isMgr: ROLE_MGR.indexOf(u.role) !== -1,
+    canReq: canCreateHrmRequest(u),
     outbox: [],
     t(name) { if (!cache[name]) cache[name] = _hrmTable(name, sheets); return cache[name]; },
     users() { if (!usersCache) usersCache = _hrmUsers(); return usersCache; },
@@ -5122,6 +5196,8 @@ function _hrmOnbView(o, level) {
   return out;
 }
 
+const HRM_VAC_REQ_FIELDS = ["address", "schedule", "contact", "reason", "duties", "requirements", "conditions", "selectionInfo", "comment"];
+
 function _hrmVacView(v, level, candAccess, ctx, sc) {
   const out = _hrmPublic(v);
   out.stages = _hrmVacStages(v);
@@ -5129,9 +5205,10 @@ function _hrmVacView(v, level, candAccess, ctx, sc) {
   out.candidatesAccess = level === "full" ? "all" : (candAccess || "none");
   const r = sc && sc.reqById && v.requestId ? sc.reqById[v.requestId] : null;
   if (r) {
-    ["reason", "duties", "requirements", "conditions"].forEach(k => {
-      if (out[k] === undefined && r[k]) out[k] = String(r[k]);
+    HRM_VAC_REQ_FIELDS.forEach(k => {
+      if ((out[k] === undefined || out[k] === "") && r[k]) out[k] = String(r[k]);
     });
+    if (!out.facilityName && r.facilityName) out.facilityName = String(r.facilityName);
   }
   const canSalary = level === "full" || !ctx || ctx.isDir || ctx.isMgr ||
     _hrmLogin(v.customerLogin) === ctx.me || (r && _hrmLogin(r.authorLogin) === ctx.me);
@@ -5251,7 +5328,7 @@ function getHrmBootstrap(facilitiesVer, callerLogin) {
     return {
       ok: true,
       me: { login: ctx.me, name: ctx.u.name, dept: ctx.u.dept, role: ctx.u.role,
-        isHr: ctx.isHr, isRecruiter: ctx.isRec, isManager: ctx.isMgr },
+        isHr: ctx.isHr, isRecruiter: ctx.isRec, isManager: ctx.isMgr, canCreateRequest: ctx.canReq },
       constants: _hrmConstants(),
       requests: T("HR_Requests").filter(r => sc.req[r.id]).map(_hrmPublic),
       vacancies: T("HR_Vacancies").filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
@@ -5354,8 +5431,8 @@ function searchHrm(query, callerLogin) {
       ok: true,
       requests: ctx.t("HR_Requests").rows.filter(r => sc.req[r.id] &&
         _hrmMatches(q, [r.number, r.position, r.dept, r.facilityName, r.city])).map(_hrmPublic),
-      vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] &&
-        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
+      vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc))
+        .filter(v => _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city, v.address])),
       candidates: ctx.t("HR_Candidates").rows.filter(c => {
         const lv = sc.cand[c.id];
         if (!lv) return false;
@@ -5427,8 +5504,8 @@ function saveHrRequest(data, callerLogin) {
     if (d.id && !r) return { ok: false, err: HRM_NOT_FOUND };
 
     if (!r) {
-      // Spec: a hiring request is created by a manager (directorate/admin included), HR or a recruiter.
-      if (!ctx.isMgr && !ctx.isHr && !ctx.isRec) return { ok: false, err: "Створювати заявки на підбір можуть лише керівники та HR" };
+      // Spec: a hiring request is created by a manager (directorate/admin included), HR, recruiter or allowed department.
+      if (!ctx.canReq) return { ok: false, err: "Створювати заявки на підбір можуть лише керівники та HR (або дозволені відділи)" };
       const type = String(d.type || "").trim();
       if (!HRM_REQUEST_TYPES[type]) return { ok: false, err: "Оберіть тип заявки: експертна або масова" };
       const obj = Object.assign({
@@ -5590,7 +5667,7 @@ function updateHrVacancy(id, data, callerLogin) {
         ? { title: String(x.title || "").substring(0, 200), recordId: String(x.recordId || "").substring(0, 50), url: x.url ? _hrmUrl(x.url, "матеріал") : "" }
         : { title: "", recordId: String(x || "").substring(0, 50), url: "" });
     }
-    ["title", "priority", "salaryRange", "workFormat", "city"].forEach(k => {
+    ["title", "priority", "salaryRange", "workFormat", "city", "facilityName"].forEach(k => {
       if (d[k] !== undefined && ctx.isHr) patch[k] = String(d[k] || "").trim();
     });
     if (d.desiredStartDate !== undefined && ctx.isHr) patch.desiredStartDate = _hrmDate(d.desiredStartDate, "Бажана дата виходу");
@@ -5618,10 +5695,12 @@ function updateHrVacancy(id, data, callerLogin) {
       const rRow = R.rows.find(x => x.id === v.requestId);
       if (rRow) {
         const rPatch = {};
-        ["reason", "duties", "requirements", "conditions"].forEach(k => {
+        HRM_VAC_REQ_FIELDS.forEach(k => {
           if (d[k] !== undefined && String(d[k] || "").trim() !== String(rRow[k] || "")) rPatch[k] = String(d[k] || "").trim();
         });
         if (patch.city !== undefined && patch.city !== String(rRow.city || "")) rPatch.city = patch.city;
+        if (patch.facilityName !== undefined && patch.facilityName !== String(rRow.facilityName || "")) rPatch.facilityName = patch.facilityName;
+        if (patch.desiredStartDate !== undefined && patch.desiredStartDate !== String(rRow.desiredStartDate || "")) rPatch.desiredStartDate = patch.desiredStartDate;
         if (patch.recruiterLogin !== undefined && patch.recruiterLogin !== _hrmLogin(rRow.recruiterLogin)) rPatch.recruiterLogin = patch.recruiterLogin;
         if (Object.keys(rPatch).length) {
           rPatch.updatedAt = now;

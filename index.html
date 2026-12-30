@@ -1313,6 +1313,15 @@ body.light .st-det .st-wt{color:#5b21b6;}
           </div>
           <div id="tgStatus" style="font-size:10px;color:var(--tx2);margin-top:8px;display:none;"></div>
         </div>
+        <!-- HRM доступ відділів до заявок -->
+        <div class="card" style="margin-bottom:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <div style="font-size:11px;font-weight:700;color:var(--tx);">HRM: доступ відділів до подання заявок</div>
+            <button type="button" id="admHrmReqSave" class="btn bp bsm" onclick="saveAdminHrmRequestDepts()">Зберегти</button>
+          </div>
+          <div style="font-size:10px;color:var(--tx2);margin-bottom:10px;line-height:1.5;">Співробітники обраних відділів бачать вкладку «Заявки» та лише свої подані заявки (без доступу до вакансій і кандидатів). Керівники, HR та рекрутери мають доступ незалежно від відділу.</div>
+          <div id="admHrmReqDepts" class="kb-roles"></div>
+        </div>
         <div class="card" style="overflow-x:auto;">
           <table class="tbl">
             <thead><tr>
@@ -2080,7 +2089,8 @@ var DEMO = {
     { id:'E-5', fullName:'Шевченко Олег Миколайович', dept:'Відділ постачання', position:'Менеджер з постачання', phone:'+380674445566', email:'oleg.shevchenko@ramedas.ua', managerId:'E-4', city:'Львів', workSchedule:'Пн–Пт, 09:30–18:30', topics:'Договори з постачальниками, закупівлі обладнання, складські ліміти.', birthDate:'1986-05-17', startDate:'2020-01-20', photoUrl:'' },
     { id:'E-6', fullName:'Ткаченко Андрій Сергійович', dept:'Відділ фінансового забезпечення та бухгалтерського обліку', position:'Головний бухгалтер', phone:'+380995556677', email:'andrii.tkachenko@ramedas.ua', managerId:'', city:'Дніпро', workSchedule:'Пн–Пт, 08:30–17:30', topics:'Закриття періоду, нарахування премій, бухгалтерські довідки.', birthDate:'1979-09-09', startDate:'2012-11-05', photoUrl:'' },
     { id:'E-7', fullName:'Савченко Віктор Ігорович', dept:'Юридичний відділ', position:'', phone:'+380772667788', email:'viktor.savchenko@ramedas.ua', managerId:'', city:'Одеса', workSchedule:'Пн–Чт, 10:00–18:00', topics:'Перевірка договорів, юридичні консультації, претензійна робота.', birthDate:'1993-12-01', startDate:'2022-03-15', photoUrl:'' }
-  ]
+  ],
+  hrmRequestDepts: ['Адміністративно-господарський']
 };
 var _demoInfoFileSeq = 0;
 function _demoAPI(fn, params, onSuccess) {
@@ -2088,10 +2098,18 @@ function _demoAPI(fn, params, onSuccess) {
   setTimeout(function() {
     switch (fn) {
       case 'loginUser':
-        onSuccess({ ok:true, user: DEMO.me }); break;
+        var lUser = Object.assign({}, DEMO.me, {
+          hrmRequestAccess: (DEMO.hrmRequestDepts || []).indexOf(String((DEMO.me && DEMO.me.dept) || '').trim()) !== -1
+        });
+        onSuccess({ ok:true, user: lUser }); break;
       case 'getAppData':
         var activeDemo = DEMO.tasks.filter(function(t){ return t.status!=='Виконано' && t.status!=='Скасовано'; });
-        onSuccess({ ok:true, tasks: activeDemo, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), meRecruiterAccess: Boolean(DEMO.me && DEMO.me.recruiterAccess === true), meHasOnboarding: _hrmDemoHasOnb(DEMO.me && DEMO.me.login), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true, hrm:true }, archiveDeferred: true }); break;
+        onSuccess({ ok:true, tasks: activeDemo, users: DEMO.users, meTg: !!DEMO.me.tg, meHrAccess: Boolean(DEMO.me && (DEMO.me.role === 'Адмін' || DEMO.me.hrAccess === true)), meRecruiterAccess: Boolean(DEMO.me && DEMO.me.recruiterAccess === true), meHrmRequestAccess: (DEMO.hrmRequestDepts || []).indexOf(String((DEMO.me && DEMO.me.dept) || '').trim()) !== -1, meHasOnboarding: _hrmDemoHasOnb(DEMO.me && DEMO.me.login), notifPrefs: DEMO.me.notifPrefs || { newTask:true, comments:true, status:true, deadline:true, executors:true, reminders:true, hrm:true }, archiveDeferred: true }); break;
+      case 'getHrmRequestDepts':
+        onSuccess({ ok:true, depts:(DEMO.hrmRequestDepts || []).slice() }); break;
+      case 'saveHrmRequestDepts':
+        DEMO.hrmRequestDepts = Array.isArray(p[0]) ? p[0].map(function(x){return String(x||'').trim();}).filter(Boolean) : [];
+        onSuccess({ ok:true, depts:DEMO.hrmRequestDepts.slice() }); break;
       case 'getArchiveTasks':
         var archDemo = DEMO.tasks.filter(function(t){ return t.status==='Виконано' || t.status==='Скасовано'; });
         onSuccess({ ok:true, tasks: archDemo }); break;
@@ -2538,6 +2556,8 @@ function _argsToParams(fn, args) {
     'saveAnnouncement':   { data:a[0], caller:a[1] },
     'deleteAnnouncement': { id:a[0], caller:a[1] },
     // HRM (keys must match _route in Code_v5_api.gs)
+    'getHrmRequestDepts':      { caller:a[0] },
+    'saveHrmRequestDepts':     { depts:a[0], caller:a[1] },
     'getHrmBootstrap':         { facVer:a[0] || '', caller:a[1] },
     'getHrmRequest':           { id:a[0], caller:a[1] },
     'getHrmVacancy':           { id:a[0], caller:a[1] },
@@ -3209,6 +3229,7 @@ function startAutoRefresh() {
         tasksLoadState='loaded';
         if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
         if (typeof r.meRecruiterAccess === 'boolean' && me.recruiterAccess !== r.meRecruiterAccess) { me.recruiterAccess = r.meRecruiterAccess; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
+        if (typeof r.meHrmRequestAccess === 'boolean' && me.hrmRequestAccess !== r.meHrmRequestAccess) { me.hrmRequestAccess = r.meHrmRequestAccess; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHasOnboarding === 'boolean' && me.hasOnboarding !== r.meHasOnboarding) { me.hasOnboarding = r.meHasOnboarding; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHasSelection === 'boolean' && me.hasSelection !== r.meHasSelection) { me.hasSelection = r.meHasSelection; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
@@ -3369,6 +3390,7 @@ function refresh() {
       tasksLoadState='loaded';
       if (typeof r.meTg === 'boolean') _syncTgUI(r.meTg);
       if (typeof r.meRecruiterAccess === 'boolean' && me.recruiterAccess !== r.meRecruiterAccess) { me.recruiterAccess = r.meRecruiterAccess; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
+      if (typeof r.meHrmRequestAccess === 'boolean' && me.hrmRequestAccess !== r.meHrmRequestAccess) { me.hrmRequestAccess = r.meHrmRequestAccess; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
       if (typeof r.meHasOnboarding === 'boolean' && me.hasOnboarding !== r.meHasOnboarding) { me.hasOnboarding = r.meHasOnboarding; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHasSelection === 'boolean' && me.hasSelection !== r.meHasSelection) { me.hasSelection = r.meHasSelection; try { _updateSession(me); } catch(_) {} if (typeof hrmSyncNav === 'function') hrmSyncNav(); }
         if (typeof r.meHrAccess === 'boolean' && me.hrAccess !== r.meHrAccess) {
@@ -6402,7 +6424,57 @@ function openUserDayPlan(login, name) {
 // ══════════════════════════════════════════
 //  АДМІН
 // ══════════════════════════════════════════
+function renderAdminHrmRequestDepts(selected) {
+  var box=document.getElementById('admHrmReqDepts'); if (!box) return;
+  var sel=Array.isArray(selected) ? selected : [];
+  var userDepts=[];
+  if (typeof _validUsers==='function') _validUsers().forEach(function(r){ var d=String(r[2]||'').trim(); if(d) userDepts.push(d); });
+  var seen={}, all=[];
+  DEPTS.concat(userDepts).concat(sel).forEach(function(d){
+    var s=String(d||'').trim(); if(s && !seen[s]){ seen[s]=1; all.push(s); }
+  });
+  box.innerHTML=all.map(function(d){
+    return '<label><input type="checkbox" value="'+h(d)+'"'+(sel.indexOf(d)!==-1?' checked':'')+' style="accent-color:var(--ac);"> '+h(d)+'</label>';
+  }).join('');
+}
+function loadAdminHrmRequestDepts() {
+  if (!me || me.role!=='Адмін') return;
+  renderAdminHrmRequestDepts([]);
+  _callAPI('getHrmRequestDepts',[me.login],
+    function(r){ if(r&&r.ok) renderAdminHrmRequestDepts(r.depts||[]); },
+    function(){ toast('Не вдалося завантажити налаштування HRM','err'); }
+  );
+}
+function saveAdminHrmRequestDepts() {
+  if (!me || me.role!=='Адмін') return;
+  var box=document.getElementById('admHrmReqDepts'), btn=document.getElementById('admHrmReqSave');
+  var depts=box ? Array.prototype.slice.call(box.querySelectorAll('input[type=checkbox]')).filter(function(c){return c.checked;}).map(function(c){return c.value;}) : [];
+  if (btn) { btn.disabled=true; btn.textContent='Збереження...'; }
+  barOn();
+  _callAPI('saveHrmRequestDepts',[depts,me.login],
+    function(r){
+      barOff();
+      if (btn) { btn.disabled=false; btn.textContent='Зберегти'; }
+      if (!r || !r.ok) { toast((r&&r.err)||'Помилка','err'); return; }
+      var saved=r.depts||[];
+      renderAdminHrmRequestDepts(saved);
+      if (me) {
+        me.hrmRequestAccess = Boolean(me.dept && saved.indexOf(String(me.dept).trim()) !== -1);
+        try { _updateSession(me); } catch(_) {}
+      }
+      if (typeof hrm !== 'undefined') hrm.data=null;
+      if (typeof hrmSyncNav==='function') hrmSyncNav();
+      toast('Доступ відділів до заявок збережено','ok');
+    },
+    function(){
+      barOff();
+      if (btn) { btn.disabled=false; btn.textContent='Зберегти'; }
+      toast('Помилка зʼєднання','err');
+    }
+  );
+}
 function renderUsers() {
+  loadAdminHrmRequestDepts();
   _callAPI('getRawUsers', [],
     function(resp) {
       var rows = (resp && resp.rows) ? resp.rows : [];
@@ -8349,19 +8421,25 @@ function hrmCaps() {
   var bm = hrm.data && hrm.data.me;
   var role = me ? me.role : '';
   var isAdm = role === 'Адмін';
+  var isHr = bm ? !!bm.isHr : !!(me && (isAdm || me.hrAccess === true));
+  var isRec = bm ? !!bm.isRecruiter : !!(me && me.recruiterAccess === true);
+  var isMgr = bm ? !!bm.isManager : RMGR.indexOf(role) !== -1;
+  var canReq = (bm && bm.canCreateRequest !== undefined)
+    ? !!bm.canCreateRequest
+    : (isHr || isRec || isMgr || !!(me && me.hrmRequestAccess === true));
   return {
     isAdm: isAdm,
-    isHr: bm ? !!bm.isHr : !!(me && (isAdm || me.hrAccess === true)),
-    isRec: bm ? !!bm.isRecruiter : !!(me && me.recruiterAccess === true),
-    isMgr: bm ? !!bm.isManager : RMGR.indexOf(role) !== -1
+    isHr: isHr,
+    isRec: isRec,
+    isMgr: isMgr,
+    canCreateRequest: canReq
   };
 }
 
-// Spec: hiring requests are created by managers (directorate/admin included), HR and recruiters.
+// Spec: hiring requests are created by managers (directorate/admin included), HR, recruiters and allowed depts.
 function hrmCanCreateRequest() {
   if (!me) return false;
-  var c = hrmCaps();
-  return c.isHr || c.isRec || c.isMgr;
+  return hrmCaps().canCreateRequest;
 }
 
 // Which HRM sections the current user sees. Staff without HR roles sees a section only when
@@ -8930,7 +9008,7 @@ function hrmResetReqFilters() {
 
 // ── create / edit request ──
 function hrmOpenTypeChooser() {
-  if (!hrmCanCreateRequest()) { toast('Створювати заявки на підбір можуть лише керівники та HR', 'err'); return; }
+  if (!hrmCanCreateRequest()) { toast('Створювати заявки на підбір можуть лише керівники, HR або дозволені відділи', 'err'); return; }
   if (!hrm.data) { hrmLoad(false, function() { hrmOpenTypeChooser(); }); return; }
   openM('mHrType');
 }
@@ -9401,7 +9479,7 @@ function hrmRenderVacancies() {
     if (fc && v.city !== fc) return false;
     if (fr && String(v.recruiterLogin || '').toLowerCase() !== fr) return false;
     if (fp && v.priority !== fp) return false;
-    return hrmMatch(q, [v.title, v.dept, v.facilityName, v.city, v.requestNumber]);
+    return hrmMatch(q, [v.title, v.dept, v.facilityName, v.city, v.address, v.schedule, v.contact, v.requestNumber]);
   });
   var tabsEl = document.getElementById('hrVacTabs');
   if (tabsEl) tabsEl.innerHTML = HRM_VAC_TABS.map(function(tb) {
@@ -9418,7 +9496,7 @@ function hrmRenderVacancies() {
   if (!rows.length) { tb.innerHTML = ''; if (card) card.style.display = 'none'; if (empty) empty.style.display = ''; return; }
   if (card) card.style.display = ''; if (empty) empty.style.display = 'none';
   tb.innerHTML = rows.map(function(v) {
-    var loc = [v.workFormat, v.facilityName || v.city].filter(Boolean).join(' · ');
+    var loc = [v.workFormat, v.facilityName || v.city, v.address].filter(Boolean).join(' · ');
     return '<tr class="hrm-row" data-hr-vac="' + hs(v.id) + '" onclick="hrmOpenVacancy(\'' + hs(v.id) + '\')">' +
       '<td><div style="color:var(--tx);font-weight:600;">' + hs(v.title || '(без назви)') + '</div><div style="font-size:10px;color:var(--tx3);">' + hs(v.dept || '') +
         (v.status !== 'Відкрита' ? ' · ' + hs(v.status) : '') + (v.priority && v.priority !== 'Середній' ? ' · ' + hs(v.priority) : '') + '</div></td>' +
@@ -9494,10 +9572,11 @@ function hrmRenderVacancyView() {
   var recs = hrmRecruiters().map(function(u) { return { v:u.login, l:u.name }; });
   var dis = function(on) { return on ? '' : ' disabled'; };
   var req = hrmRequestById(v.requestId);
-  var vReason = (req && req.reason) || v.reason || '';
-  var vDuties = (req && req.duties) || v.duties || '';
-  var vReqs = (req && req.requirements) || v.requirements || '';
-  var vConds = (req && req.conditions) || v.conditions || '';
+  var reqVal = function(k) { return (v[k] !== undefined && v[k] !== '') ? v[k] : ((req && req[k]) || ''); };
+  var vReason = reqVal('reason'), vDuties = reqVal('duties'), vReqs = reqVal('requirements'), vConds = reqVal('conditions');
+  var vAddress = reqVal('address'), vSchedule = reqVal('schedule'), vContact = reqVal('contact');
+  var vSelInfo = reqVal('selectionInfo'), vComment = reqVal('comment');
+  var vRo = function(val) { return '<div class="emp-val" style="padding:8px 0;">' + hs(val || '—') + '</div>'; };
   var datesMeta = [v.openedAt ? 'Відкрито: ' + hrmFmtDate(v.openedAt) : '', v.closedAt ? 'Закрито: ' + hrmFmtDate(v.closedAt) : ''].filter(Boolean).join(' · ');
   var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' + hrmChip(v.status) +
     '<span class="ps">' + hs([v.dept, v.facilityName, v.city, datesMeta].filter(Boolean).join(' · ')) + '</span></div>' +
@@ -9506,7 +9585,10 @@ function hrmRenderVacancyView() {
     hrmField('Статус', '<select id="hrVc_status" class="inp"' + dis(full && statusOpts.length > 1) + '>' + hrmOptions(statusOpts, v.status) + '</select>') +
     hrmField('Рекрутер', '<select id="hrVc_recruiterLogin" class="inp"' + dis(hr) + '>' + hrmOptions(recs, v.recruiterLogin, '—') + '</select>') +
     hrmField('Назва', hrmInp('hrVc_title', v.title, 'text', '', dis(hr)), true) +
+    hrmField('Заклад', hr ? hrmInp('hrVc_facilityName', v.facilityName, 'text', 'Назва закладу', '') : vRo(v.facilityName)) +
     hrmField('Місто / офіс', hrmInp('hrVc_city', v.city, 'text', 'Напр. Київ', dis(hr))) +
+    hrmField('Адреса', hr ? hrmInp('hrVc_address', vAddress, 'text', 'Вулиця, будинок') : vRo(vAddress)) +
+    hrmField('Графік', hr ? hrmInp('hrVc_schedule', vSchedule, 'text', 'Пн-Пт 7:00-16:00') : vRo(vSchedule)) +
     hrmField('Формат роботи', '<select id="hrVc_workFormat" class="inp"' + dis(hr) + '>' + hrmOptions(hrmUniq(HRM_WORK_FORMATS.concat(v.workFormat ? [v.workFormat] : [])), v.workFormat, '—') + '</select>') +
     hrmField('Пріоритет', '<select id="hrVc_priority" class="inp"' + dis(hr) + '>' + hrmOptions(HRM_PRIORITIES, v.priority, '—') + '</select>') +
     hrmField('Кількість потрібних працівників', hrmInp('hrVc_slotsTotal', v.slotsTotal, 'number', '', ' min="' + Math.max(1, Number(v.slotsFilled) || 0) + '"' + dis(hr)) +
@@ -9515,12 +9597,15 @@ function hrmRenderVacancyView() {
     hrmField('Причина відкриття', '<select id="hrVc_reason" class="inp"' + dis(hr) + '>' + hrmOptions(hrmUniq(HRM_REASONS.concat(vReason ? [vReason] : [])), vReason, '—') + '</select>') +
     hrmField('Зарплатний діапазон', v.salaryMasked ? '<div style="padding:8px 0;">' + hrmLock('Видно керівнику, рекрутеру вакансії та HR') + '</div>' : hrmInp('hrVc_salaryRange', v.salaryRange, 'text', '', dis(hr))) +
     hrmField('Бажана дата виходу', hrmDateInp('hrVc_desiredStartDate', v.desiredStartDate, !hr)) +
-    hrmField('Замовник', '<div class="emp-val" style="padding:8px 0;">' + hs(hrmUserName(v.customerLogin) || '—') + '</div>') +
+    hrmField('Замовник', vRo(hrmUserName(v.customerLogin))) +
+    hrmField('Контакт', hr ? hrmInp('hrVc_contact', vContact, 'text', 'ПІБ та телефон') : vRo(vContact)) +
+    ((v.type === 'expert' || vSelInfo) ? hrmField('Учасники відбору', hr ? hrmInp('hrVc_selectionInfo', vSelInfo, 'text', 'Хто проводить співбесіди') : vRo(vSelInfo)) : '') +
     '</div>' +
     '<div class="hrm-form" style="margin-top:10px;">' +
     hrmField('Обовʼязки', hr ? hrmTa('hrVc_duties', vDuties, 'Основні задачі посади', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vDuties || '—') + '</div>', true) +
     hrmField('Вимоги до кандидата', hr ? hrmTa('hrVc_requirements', vReqs, 'Досвід, освіта, навички', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vReqs || '—') + '</div>', true) +
-    (vConds ? hrmField('Умови', '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vConds) + '</div>', true) : '') +
+    ((hr || vConds) ? hrmField('Умови', hr ? hrmTa('hrVc_conditions', vConds, 'Оплата, харчування, побажання', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vConds) + '</div>', true) : '') +
+    ((v.type === 'expert' || vComment) ? hrmField('Коментар', hr ? hrmTa('hrVc_comment', vComment, 'Додаткова інформація, посилання на опис', 2) : '<div class="emp-val" style="white-space:pre-wrap;">' + hs(vComment) + '</div>', true) : '') +
     '</div>' +
     '<div style="margin-top:12px;"><label class="lbl">Інтервʼюери</label>' +
     (full ? hrmUserChecklist('hrVcInt', v.interviewers || [])
@@ -9672,11 +9757,12 @@ function hrmCollectVacancy(v) {
   var st = hrmVal('hrVc_status'); if (st && st !== v.status) d.status = st;
   if (c.isHr) {
     var rec = hrmVal('hrVc_recruiterLogin') || ''; if (rec && rec !== String(v.recruiterLogin || '').toLowerCase()) d.recruiterLogin = rec;
-    ['title','priority','salaryRange','workFormat','city'].forEach(function(k) { var x = hrmVal('hrVc_' + k); if (x !== undefined && x !== String(v[k] || '')) d[k] = x; });
+    ['title','priority','salaryRange','workFormat','city','facilityName'].forEach(function(k) { var x = hrmVal('hrVc_' + k); if (x !== undefined && x !== String(v[k] || '')) d[k] = x; });
     var req = hrmRequestById(v.requestId);
-    ['reason','duties','requirements'].forEach(function(k) {
+    ['address','schedule','contact','reason','duties','requirements','conditions','selectionInfo','comment'].forEach(function(k) {
       var x = hrmVal('hrVc_' + k);
-      if (x !== undefined && x !== String((req && req[k]) || '')) d[k] = x;
+      var cur = String((v[k] !== undefined && v[k] !== '') ? v[k] : ((req && req[k]) || ''));
+      if (x !== undefined && x !== cur) d[k] = x;
     });
     var ds = hrmDateVal('hrVc_desiredStartDate', 'Бажана дата виходу');
     if (ds === null) return null;
@@ -11460,8 +11546,12 @@ function _hrmDemoHasOnb(login) {
 function _hrmDemoClone(o) { return JSON.parse(JSON.stringify(o)); }
 function _hrmDemoMe() {
   var u = DEMO.users.find(function(x) { return x.login === DEMO.me.login; }) || DEMO.me;
+  var isHr = DEMO.me.role === 'Адмін' || !!u.hrAccess;
+  var isRec = !!u.recruiterAccess;
+  var isMgr = RMGR.indexOf(DEMO.me.role) !== -1;
+  var inDept = (DEMO.hrmRequestDepts || []).indexOf(String(u.dept || '').trim()) !== -1;
   return { login:DEMO.me.login, name:DEMO.me.name, dept:DEMO.me.dept, role:DEMO.me.role,
-    isHr: DEMO.me.role === 'Адмін' || !!u.hrAccess, isRecruiter: !!u.recruiterAccess, isManager: RMGR.indexOf(DEMO.me.role) !== -1 };
+    isHr: isHr, isRecruiter: isRec, isManager: isMgr, canCreateRequest: isHr || isRec || isMgr || inDept };
 }
 // Returns a response object for HRM functions, or null when fn is not an HRM call.
 function _hrmDemo(fn, p) {
@@ -11478,15 +11568,21 @@ function _hrmDemo(fn, p) {
     db.history.push({ timestamp:now, actor:DEMO.me.login, entityType:type, entityId:id, action:action, field:field || '', oldValue:oldV || '', newValue:newV || '', detail:detail || '' });
   };
   var full = function(o) { return Object.assign({}, o, { accessLevel:'full' }); };
+  var vacView = function(v) {
+    var out = Object.assign({}, v, { accessLevel:'full' }), r = find(db.requests, v.requestId);
+    if (r) ['address','schedule','contact','reason','duties','requirements','conditions','selectionInfo','comment'].forEach(function(k) {
+      if ((out[k] === undefined || out[k] === '') && r[k]) out[k] = String(r[k]);
+    });
+    return out;
+  };
   switch (fn) {
     case 'getHrmBootstrap':
-      return _hrmDemoClone({ ok:true, me:_hrmDemoMe(), constants:db.constants, requests:db.requests, vacancies:db.vacancies.map(function(v) {
-          return Object.assign({}, v, { accessLevel:'full' }); }),
+      return _hrmDemoClone({ ok:true, me:_hrmDemoMe(), constants:db.constants, requests:db.requests, vacancies:db.vacancies.map(vacView),
         applications:db.applications.map(full), candidates:db.candidates, onboarding:db.onboarding.map(full), onboardingTasks:db.onboardingTasks,
         checklistTemplates:db.checklistTemplates, facilities:db.facilities,
         users:DEMO.users.map(function(u) { return { login:u.login, name:u.name, dept:u.dept, role:u.role, hrAccess:!!u.hrAccess, recruiterAccess:!!u.recruiterAccess }; }) });
     case 'getHrmRequest': var gr = find(db.requests, p[0]); return gr ? { ok:true, request:_hrmDemoClone(gr) } : { ok:false, err:'Не знайдено або немає доступу' };
-    case 'getHrmVacancy': var gv = find(db.vacancies, p[0]); return gv ? { ok:true, vacancy:_hrmDemoClone(gv), request:_hrmDemoClone(find(db.requests, gv.requestId)),
+    case 'getHrmVacancy': var gv = find(db.vacancies, p[0]); return gv ? { ok:true, vacancy:_hrmDemoClone(vacView(gv)), request:_hrmDemoClone(find(db.requests, gv.requestId)),
         applications:_hrmDemoClone(db.applications.filter(function(a) { return a.vacancyId === gv.id; }).map(full)),
         candidates:_hrmDemoClone(db.candidates.filter(function(c) { return db.applications.some(function(a) { return a.vacancyId === gv.id && a.candidateId === c.id; }); })),
         history:_hrmDemoClone(db.history.filter(function(x) { return (x.entityType === 'vacancy' && x.entityId === gv.id) || (gv.requestId && x.entityType === 'request' && x.entityId === gv.requestId); })) } : { ok:false, err:'Не знайдено або немає доступу' };
@@ -11544,7 +11640,7 @@ function _hrmDemo(fn, p) {
     case 'searchHrm':
       var q = p[0] || '';
       return { ok:true, requests:db.requests.filter(function(r) { return hrmMatch(q, [r.number, r.position, r.dept, r.facilityName]); }),
-        vacancies:db.vacancies.filter(function(v) { return hrmMatch(q, [v.title, v.dept, v.facilityName, v.requestNumber]); }),
+        vacancies:db.vacancies.map(vacView).filter(function(v) { return hrmMatch(q, [v.title, v.dept, v.facilityName, v.city, v.address, v.requestNumber]); }),
         candidates:db.candidates.filter(function(c) { return hrmMatch(q, [c.fullName, c.phone, c.email]); }),
         onboarding:db.onboarding.filter(function(o) { return hrmMatch(q, [o.fullName, o.position, o.dept]); }) };
     case 'saveHrRequest':
@@ -11613,7 +11709,7 @@ function _hrmDemo(fn, p) {
       }
       var vreq = find(db.requests, vv.requestId);
       if (vreq) {
-        ['reason','duties','requirements','conditions','city'].forEach(function(k) { if (vd[k] !== undefined) vreq[k] = vd[k]; });
+        ['address','schedule','contact','reason','duties','requirements','conditions','selectionInfo','comment','city','facilityName'].forEach(function(k) { if (vd[k] !== undefined) vreq[k] = vd[k]; });
       }
       Object.assign(vv, _hrmDemoClone(vd), { updatedAt:now });
       audit('vacancy', vv.id, vd.status ? 'status' : 'update', vd.status ? 'status' : '', '', vd.status || '');

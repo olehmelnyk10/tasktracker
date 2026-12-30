@@ -40,6 +40,7 @@ function doGet(e) {
     if (!fn) return _ok({ ok: true, app: "TaskTracker", version: "5.0" });
     return _route(fn, params);
   } catch(err) { return _err("doGet: " + err.message); }
+  finally { _cooSyncFlush(); }
 }
 
 // ─── РОУТЕР ──────────────────────────────────────────────────
@@ -288,6 +289,24 @@ function _fmtDateTimeUA(val) {
   return m[3] + "." + m[2] + "." + m[1] + (m[4] ? " " + m[4] : "");
 }
 
+const DEFAULT_DEADLINE_TIME = "18:00";
+
+function _fmtDeadlineUA(dlIso, time) {
+  return _fmtDateUA(dlIso) + (dlIso && time ? " " + time : "");
+}
+
+function _rowDeadlineUA(r) {
+  const dlIso = _cellIso(r[9], true);
+  return _fmtDeadlineUA(dlIso, dlIso ? _cooCleanTime(r[COO_COL_TIME - 1]) : "");
+}
+
+// A deadline with a time is over after that minute; one without a time after its day
+function _isDeadlinePast(dlIso, time, nowIso) {
+  if (!dlIso) return false;
+  const now = nowIso || Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm");
+  return time ? (dlIso + " " + time) < now : dlIso < now.substring(0, 10);
+}
+
 function _isSkipUserRow(r) {
   if (!r || !r[0]) return true;
   const lg = String(r[0]).toLowerCase().trim();
@@ -347,6 +366,7 @@ function audit(actor, action, target, detail) {
         _litHistoryText(detail||"", 400)
       ]);
   } catch(_) {}
+  _cooSyncNote(action, target, actor);
 }
 
 function _resolveUserNames(logins) {
@@ -437,12 +457,20 @@ function _invalidateUsersCache() { _usersCache = null; }
 function _getUsersMap(fresh) {
   if (_usersCache && !fresh) return _usersCache;
   const map = new Map();
+  const schema = { header: "", loginRows: {}, idRows: {}, missing: 0, loaded: false };
+  map.schema = schema;
   try {
     const rows = sh("Users").getDataRange().getValues();
+    schema.header = rows.length ? String(rows[0][USERS_COL_ID - 1] === undefined ? "" : rows[0][USERS_COL_ID - 1]).trim() : "";
     for (let i = 1; i < rows.length; i++) {
       if (_isSkipUserRow(rows[i])) continue;
       const ul = String(rows[i][0]).toLowerCase().trim();
-      if (!ul || map.has(ul)) continue;
+      if (!ul) continue;
+      const rowId = _cleanUserId(rows[i][USERS_COL_ID - 1]);
+      (schema.loginRows[ul] = schema.loginRows[ul] || []).push(i + 1);
+      if (rowId) (schema.idRows[rowId] = schema.idRows[rowId] || []).push(i + 1);
+      else schema.missing++;
+      if (map.has(ul)) continue;
       map.set(ul, {
         login:    ul,
         name:     String(rows[i][1]||"").trim(),
@@ -453,9 +481,11 @@ function _getUsersMap(fresh) {
         active:   _isUserActive(rows[i][8]),
         hrAccess: _isHrFlag(rows[i][9]),
         recruiterAccess: _isHrFlag(rows[i][10]),
+        id:       rowId,
         row:      i + 1
       });
     }
+    schema.loaded = true;
   } catch(_) {
     return map;
   }
@@ -467,6 +497,190 @@ function getUser(login, fresh) {
   if (!login) return null;
   const cl = String(login).toLowerCase().trim();
   return _getUsersMap(fresh).get(cl) || null;
+}
+
+// RamPuls stores task assignees by login. Integrations use the permanent ID in Users!L.
+const USERS_COL_ID          = 12;
+const USERS_ID_HEADER       = "id";
+const USER_IDS_FAIL_CACHE   = "user_ids_fail_v1";
+
+function _newUserId() { return Utilities.getUuid().toLowerCase(); }
+
+function _cleanUserId(val) {
+  return String(val === null || val === undefined ? "" : val).trim().replace(/^'+/, "").toLowerCase();
+}
+
+function _userIdsProblem(map) {
+  const s = map && map.schema;
+  if (!s || !s.loaded) return { err: "Аркуш Users не прочитано", fixable: false };
+  const conflicts = [];
+  if (s.header && s.header !== USERS_ID_HEADER) {
+    conflicts.push("колонка L аркуша Users має заголовок «" + s.header + "» замість «" + USERS_ID_HEADER + "»");
+  }
+  Object.keys(s.idRows).forEach(id => {
+    if (s.idRows[id].length > 1) conflicts.push("ID " + id + " повторюється в рядках " + s.idRows[id].join(", "));
+  });
+  Object.keys(s.loginRows).forEach(l => {
+    if (s.loginRows[l].length > 1) conflicts.push("логін " + l + " повторюється в рядках " + s.loginRows[l].join(", "));
+  });
+  if (conflicts.length) return { err: conflicts.join("; "), fixable: false };
+  if (!s.header) return { err: "колонка L аркуша Users ще не має заголовка «" + USERS_ID_HEADER + "»", fixable: true };
+  if (s.missing) return { err: "користувачів без ID: " + s.missing, fixable: true };
+  return null;
+}
+
+// Null marks a duplicate ID.
+let _usersByIdCache = null;
+function _getUsersById() {
+  const map = _getUsersMap();
+  if (_usersByIdCache && _usersByIdCache.src === map) return _usersByIdCache.index;
+  const index = new Map();
+  map.forEach(u => {
+    if (u.id) index.set(u.id, index.has(u.id) ? null : u);
+  });
+  _usersByIdCache = { src: map, index: index };
+  return index;
+}
+
+function _userByIdStrict(id) {
+  const key = _cleanUserId(id);
+  if (!key) return { code: "invalid", err: "Не вказано ID користувача RamPuls" };
+  const index = _getUsersById();
+  if (!index.has(key)) return { code: "unknown", err: "Користувача RamPuls з ID " + key + " не знайдено" };
+  const u = index.get(key);
+  if (!u) return { code: "ambiguous", err: "ID " + key + " мають кілька користувачів RamPuls. Запустіть migrateUserIds() і усуньте дублікати" };
+  return { user: u };
+}
+
+function _userIdOf(login) {
+  const u = getUser(login);
+  return u ? u.id : "";
+}
+
+// Run after deploying. Fills missing IDs and reports duplicates without changing existing IDs.
+function migrateUserIds() {
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(30000); } catch(_) {
+    const busy = { ok: false, err: "Система зайнята, спробуйте ще раз", total: 0, assigned: 0, kept: 0, skipped: 0, errors: [] };
+    Logger.log("migrateUserIds: " + JSON.stringify(busy));
+    return busy;
+  }
+  try {
+    const res = _migrateUserIdsLocked();
+    Logger.log("migrateUserIds: " + JSON.stringify(res));
+    return res;
+  } finally {
+    try { lock.releaseLock(); } catch(_) {}
+  }
+}
+
+function _migrateUserIdsLocked() {
+  const summary = { ok: true, err: "", total: 0, assigned: 0, kept: 0, skipped: 0, errors: [] };
+  const sheet = sh("Users");
+  if (!sheet) return Object.assign(summary, { ok: false, err: "Аркуш Users не знайдено" });
+  const last = sheet.getLastRow();
+  let rows = [];
+  try {
+    const maxCols = sheet.getMaxColumns();
+    if (maxCols < USERS_COL_ID) sheet.insertColumnsAfter(maxCols, USERS_COL_ID - maxCols);
+    rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, USERS_COL_ID).getValues();
+    const header = String(sheet.getRange(1, USERS_COL_ID).getValues()[0][0] || "").trim();
+    if (!header) {
+      // An empty header over filled cells: the column may belong to someone else's data
+      const used = [];
+      rows.forEach((r, i) => { if (_cleanUserId(r[USERS_COL_ID - 1])) used.push(i + 2); });
+      if (used.length) {
+        throw new Error("Колонка L аркуша Users без заголовка, але має дані в рядках " +
+          used.slice(0, 10).join(", ") + (used.length > 10 ? "..." : "") +
+          ". Перевірте, чиї це дані: ID не записано");
+      }
+    }
+    _ensureHeaderCell(sheet, USERS_COL_ID, USERS_ID_HEADER);
+  } catch(e) {
+    return Object.assign(summary, { ok: false, err: e.message });
+  }
+  if (!rows.length) return summary;
+  const idRows = {}, loginRows = {};
+  rows.forEach((r, i) => {
+    if (_isSkipUserRow(r)) return;
+    const id = _cleanUserId(r[USERS_COL_ID - 1]);
+    if (id) (idRows[id] = idRows[id] || []).push(i + 2);
+    const l = String(r[0]).toLowerCase().trim();
+    (loginRows[l] = loginRows[l] || []).push(i + 2);
+  });
+  Object.keys(idRows).forEach(id => {
+    if (idRows[id].length > 1) summary.errors.push("ID " + id + " повторюється в рядках " + idRows[id].join(", "));
+  });
+  Object.keys(loginRows).forEach(l => {
+    if (loginRows[l].length > 1) summary.errors.push("Логін " + l + " повторюється в рядках " + loginRows[l].join(", "));
+  });
+
+  const used = new Set(Object.keys(idRows));
+  const fresh = []; // [sheetRow, id]
+  rows.forEach((r, i) => {
+    if (_isSkipUserRow(r)) {
+      if (r.some(v => String(v === null || v === undefined ? "" : v).trim())) summary.skipped++;
+      return;
+    }
+    summary.total++;
+    if (_cleanUserId(r[USERS_COL_ID - 1])) { summary.kept++; return; }
+    let id = _newUserId();
+    while (used.has(id)) id = _newUserId();
+    used.add(id);
+    fresh.push([i + 2, id]);
+  });
+
+  let k = 0;
+  while (k < fresh.length) {
+    let end = k;
+    while (end + 1 < fresh.length && fresh[end + 1][0] === fresh[end][0] + 1) end++;
+    const block = fresh.slice(k, end + 1);
+    try {
+      sheet.getRange(block[0][0], USERS_COL_ID, block.length, 1)
+        .setNumberFormat("@")
+        .setValues(block.map(x => [x[1]]));
+      summary.assigned += block.length;
+    } catch(e) {
+      summary.errors.push("Рядки " + block[0][0] + "-" + block[block.length - 1][0] + ": " + e.message);
+    }
+    k = end + 1;
+  }
+  if (fresh.length) {
+    SpreadsheetApp.flush();
+    _invalidateUsersCache();
+  }
+  try { CacheService.getScriptCache().remove(USER_IDS_FAIL_CACHE); } catch(_) {}
+  summary.ok = summary.errors.length === 0;
+  if (!summary.ok) summary.err = "Є конфлікти, див. errors";
+  return summary;
+}
+
+// Reuse the users read. Throttle automatic repair to once every five minutes.
+function _ensureUserIds() {
+  let problem = _userIdsProblem(_getUsersMap());
+  if (!problem) return { ok: true };
+  const advice = ". Виправте аркуш Users і запустіть migrateUserIds() у редакторі Apps Script";
+  if (!problem.fixable) return { ok: false, err: "Схема ID користувачів RamPuls: " + problem.err + advice };
+  let cache = null;
+  try { cache = CacheService.getScriptCache(); } catch(_) {}
+  const failed = cache ? cache.get(USER_IDS_FAIL_CACHE) : null;
+  if (failed) return { ok: false, err: "Схема ID користувачів RamPuls: " + failed + advice };
+  const res = migrateUserIds();
+  _invalidateUsersCache();
+  problem = _userIdsProblem(_getUsersMap());
+  if (!problem) return { ok: true, migrated: res };
+  const reason = res.err && !res.ok ? res.err + "; " + problem.err : problem.err;
+  if (cache) { try { cache.put(USER_IDS_FAIL_CACHE, String(reason).slice(0, 500), 300); } catch(_) {} }
+  return { ok: false, err: "Схема ID користувачів RamPuls: " + reason + advice, migrated: res };
+}
+
+function _userIdColumnReady(sheet) {
+  try {
+    return sheet.getMaxColumns() >= USERS_COL_ID &&
+      String(sheet.getRange(1, USERS_COL_ID).getValues()[0][0] || "").trim() === USERS_ID_HEADER;
+  } catch(_) {
+    return false;
+  }
 }
 
 function checkRole(login, allowed, fresh) {
@@ -546,6 +760,7 @@ function _buildTaskObj(r, myLogin, uMap) {
     author:      author,
     authorName:  nameOf(author),
     deadline:    _cellIso(r[9], true),
+    deadlineTime: _cellIso(r[9], true) ? _cooCleanTime(r[COO_COL_TIME - 1]) : "",
     startedAt:   _cellIso(r[10], false),
     closedAt:    _cellIso(r[11], false),
     meetLink:    String(r[12] || ""),
@@ -710,7 +925,7 @@ function getRawUsers() {
 }
 
 // ─── ЗАДАЧІ ──────────────────────────────────────
-function createTask(data, authorLogin) {
+function createTask(data, authorLogin, coo) {
   try {
     const caller = checkRole(authorLogin, ROLE_MGR);
     if (!data.title || !String(data.title).trim()) return { ok: false, err: "Введіть назву" };
@@ -740,16 +955,28 @@ function createTask(data, authorLogin) {
     const taskId      = uid();
     const deadlineIso = _cellIso(data.deadline || "", true);
     const deadlineRaw = _cellIso(data.deadline || "", false);
+    const isMeeting   = String(data.type||"").toLowerCase() === "нарада";
+    // An explicit time wins over a time inside the date; a meeting keeps its 10:00 default
+    const givenTime   = _cooCleanTime(coo && coo.deadlineTime !== undefined ? coo.deadlineTime : data.deadlineTime)
+      || _cooCleanTime(deadlineRaw.split(" ")[1]);
+    const deadlineTime = deadlineIso ? (givenTime || (isMeeting ? "10:00" : DEFAULT_DEADLINE_TIME)) : "";
     let meetLink      = "";
 
-    if (String(data.type||"").toLowerCase() === "нарада" && deadlineIso) {
+    if (isMeeting && deadlineIso) {
       try {
         const cal    = CalendarApp.getDefaultCalendar();
-        const hm     = (deadlineRaw.split(" ")[1] || "10:00");
+        const hm     = deadlineTime;
         const start  = Utilities.parseDate(deadlineIso + " " + hm, TZ, "yyyy-MM-dd HH:mm");
         const end    = new Date(start.getTime() + 3600000);
-        const guests = [...new Set([...execs, ...coExecs])].filter(Boolean).map(l => l.includes("@") ? l : l+"@gmail.com").join(",");
-        const ev     = cal.createEvent("["+taskId+"] "+data.title, start, end, { description: data.desc||"", guests, sendInvites: true });
+        const guests = [...new Set([...execs, ...coExecs]
+          .map(login => _getUserEmail(getUser(login)))
+          .filter(email => email && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)))];
+        const options = { description: data.desc || "" };
+        if (guests.length) {
+          options.guests = guests.join(",");
+          options.sendInvites = true;
+        }
+        const ev     = cal.createEvent("["+taskId+"] "+data.title, start, end, options);
         meetLink     = "https://meet.google.com/lookup/" + ev.getId().replace("@google.com","");
       } catch(e) {
         Logger.log("Meet creation failed: " + e.message);
@@ -758,6 +985,10 @@ function createTask(data, authorLogin) {
     }
 
     const tasksSheet = sh("Tasks");
+    if (coo || deadlineTime) _cooEnsureTaskColumns(tasksSheet);
+    // Leading apostrophe keeps "15:00" and the request ID as plain text
+    const timeCell = deadlineTime ? "'" + deadlineTime : "";
+    const cooCells = coo ? [timeCell, "'" + coo.requestId] : (deadlineTime ? [timeCell] : []);
     tasksSheet.appendRow([
       taskId,
       String(data.title).trim(),
@@ -774,7 +1005,8 @@ function createTask(data, authorLogin) {
       meetLink,
       String(data.priority||"Середній"),
       "", // revComment
-      ""  // waitReason
+      "", // waitReason
+      ...cooCells
     ]);
     if (deadlineIso) {
       const lr = tasksSheet.getLastRow();
@@ -790,7 +1022,7 @@ function createTask(data, authorLogin) {
       "🎯 Нова задача: " + data.title,
       "Постановник: " + callerName +
       "\nПріоритет: " + (data.priority||"Середній") +
-      "\nДедлайн: " + _fmtDateUA(deadlineIso) +
+      "\nДедлайн: " + _fmtDeadlineUA(deadlineIso, deadlineTime) +
       "\nВідділ: " + (data.dept||"—"),
       "newTask"
     );
@@ -814,6 +1046,7 @@ function createTask(data, authorLogin) {
       author:      authorNorm,
       authorName:  callerName,
       deadline:    deadlineIso,
+      deadlineTime: deadlineTime,
       startedAt:   "",
       closedAt:    "",
       meetLink:    meetLink,
@@ -1003,6 +1236,13 @@ function editTask(taskId, data, callerLogin) {
       }
       const oldDlIso   = _cellIso(rows[i][9], true);
       const newDlIso   = data.deadline !== undefined ? _cellIso(data.deadline, true) : oldDlIso;
+      // The time goes away with the deadline; a new date without a time gets the default.
+      // An old task without a time keeps the end-of-day meaning while its date stays.
+      const oldTime    = oldDlIso ? _cooCleanTime(rows[i][COO_COL_TIME - 1]) : "";
+      let newTime      = data.deadlineTime !== undefined ? _cooCleanTime(data.deadlineTime) : oldTime;
+      if (!newDlIso) newTime = "";
+      else if (!newTime && newDlIso !== oldDlIso) newTime = DEFAULT_DEADLINE_TIME;
+      const dlChanged  = newDlIso !== oldDlIso || newTime !== oldTime;
       const oldDesc    = String(rows[i][2] || "").trim();
       const newDesc    = data.desc !== undefined ? String(data.desc || "").trim() : oldDesc;
       const oldType    = String(rows[i][3] || "").trim();
@@ -1028,6 +1268,10 @@ function editTask(taskId, data, callerLogin) {
       if (data.deadline !== undefined) {
         sheet.getRange(i+1, 10).setNumberFormat("@").setValue(newDlIso);
       }
+      if (newTime !== oldTime || (!newTime && rows[i][COO_COL_TIME - 1])) {
+        _cooEnsureTaskColumns(sheet);
+        sheet.getRange(i+1, COO_COL_TIME).setNumberFormat("@").setValue(newTime);
+      }
       sheet.getRange(i+1, 14).setValue(colPrio);
 
       const updatedRow = rows[i].slice();
@@ -1039,6 +1283,7 @@ function editTask(taskId, data, callerLogin) {
       updatedRow[6]  = execs;
       updatedRow[7]  = coExecVal;
       updatedRow[9]  = data.deadline !== undefined ? newDlIso : rows[i][9];
+      updatedRow[COO_COL_TIME - 1] = newTime;
       updatedRow[13] = colPrio;
       updatedRow[15] = colWait;
 
@@ -1056,8 +1301,13 @@ function editTask(taskId, data, callerLogin) {
         logTaskHistory(taskId, callerLogin, "EDIT", "dept", oldDept, newDept, "Відділ: " + (oldDept || "—") + " → " + newDept);
       if (newPrio !== oldPrio)
         logTaskHistory(taskId, callerLogin, "EDIT", "priority", oldPrio, newPrio, "Пріоритет: " + (oldPrio || "—") + " → " + newPrio);
-      if (data.deadline !== undefined && newDlIso !== oldDlIso)
-        logTaskHistory(taskId, callerLogin, "EDIT", "deadline", oldDlIso, newDlIso, "Дедлайн: " + _fmtDateUA(oldDlIso) + " → " + _fmtDateUA(newDlIso));
+      const oldDlText = _fmtDeadlineUA(oldDlIso, oldTime);
+      const newDlText = _fmtDeadlineUA(newDlIso, newTime);
+      if (newDlIso !== oldDlIso)
+        logTaskHistory(taskId, callerLogin, "EDIT", "deadline", oldDlIso, newDlIso, "Дедлайн: " + oldDlText + " → " + newDlText);
+      else if (newTime !== oldTime)
+        logTaskHistory(taskId, callerLogin, "EDIT", "deadlineTime", oldTime, newTime,
+          "Час дедлайну: " + (oldTime || "—") + " → " + (newTime || "—"));
 
       // Сповіщення про зміни при редагуванні задачі
       const me = String(callerLogin || "").toLowerCase().trim();
@@ -1072,10 +1322,10 @@ function editTask(taskId, data, callerLogin) {
         );
       }
 
-      if (data.deadline !== undefined && newDlIso !== oldDlIso && participants.length) {
+      if (dlChanged && participants.length) {
         _notifyMany(participants,
           "📅 Змінено дедлайн: " + newTitle,
-          "Було: " + _fmtDateUA(oldDlIso) + "\nСтало: " + _fmtDateUA(newDlIso) + "\nХто змінив: " + caller.name,
+          "Було: " + oldDlText + "\nСтало: " + newDlText + "\nХто змінив: " + caller.name,
           "deadline"
         );
       }
@@ -1102,7 +1352,7 @@ function editTask(taskId, data, callerLogin) {
       if (newlyAssigned.length) {
         _notifyMany(newlyAssigned,
           "🎯 Вас призначено до задачі: " + newTitle,
-          "Хто призначив: " + caller.name + "\nДедлайн: " + _fmtDateUA(newDlIso) + "\nПріоритет: " + newPrio,
+          "Хто призначив: " + caller.name + "\nДедлайн: " + _fmtDeadlineUA(newDlIso, newTime) + "\nПріоритет: " + newPrio,
           "executors"
         );
       }
@@ -1475,6 +1725,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
     const userRows   = sh("Users").getDataRange().getValues();
     const now        = new Date();
     const todayKyiv  = Utilities.formatDate(now, TZ, "yyyy-MM-dd");
+    const nowKyiv    = Utilities.formatDate(now, TZ, "yyyy-MM-dd HH:mm");
 
     const uMap = {}, userDept = {}, employees = [];
     for (let i = 1; i < userRows.length; i++) {
@@ -1525,6 +1776,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
       const dept       = String(r[5]||"").trim();
       const status     = String(r[4]||"");
       const dlIso      = _cellIso(r[9], true);
+      const dlTime     = dlIso ? _cooCleanTime(r[COO_COL_TIME - 1]) : "";
       const startedIso = _cellIso(r[10], false);
       const closedIso  = _cellIso(r[11], false);
       const closedDay  = closedIso ? closedIso.substring(0, 10) : "";
@@ -1543,7 +1795,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
         if (toDate && refDay > toDate) continue;
       } else if (fromIso && refDay && refDay < fromIso) continue;
 
-      const isOv = !!(dlIso && dlIso < todayKyiv && !["Виконано","Скасовано","Очікує"].includes(status));
+      const isOv = _isDeadlinePast(dlIso, dlTime, nowKyiv) && !["Виконано","Скасовано","Очікує"].includes(status);
 
       total++;
       if (status === "Виконано")         done++;
@@ -1551,7 +1803,8 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
       if (status === "На доопрацювання") revision++;
       if (status === "Очікує")           waiting++;
       if (isOv)                          overdue++;
-      if (status === "Виконано" && dlIso && closedDay && closedDay <= dlIso) onTime++;
+      if (status === "Виконано" && dlIso && closedDay &&
+          (dlTime ? closedIso <= dlIso + " " + dlTime : closedDay <= dlIso)) onTime++;
 
       const allTaskExecs = [...new Set([...execs, ...coExecs])];
       if (selectedEmployee) {
@@ -1586,7 +1839,7 @@ function getAnalytics(callerLogin, deptFilter, period, employeeFilter, dateFromF
         coExecNames: coExecNames,
         coExecs:     coExecs,
         authorName:  uMap[author] || author,
-        deadline:    dlIso      ? _fmtDateUA(dlIso)         : "—",
+        deadline:    dlIso      ? _fmtDeadlineUA(dlIso, dlTime) : "—",
         startedAt:   startedIso ? _fmtDateUA(startedIso)    : "",
         closedAt:    closedIso  ? _fmtDateTimeUA(closedIso) : "—",
         meetLink:    String(r[12]||""),
@@ -2101,9 +2354,18 @@ function addUser(data, callerLogin) {
     if (!nl) return { ok: false, err: "Вкажіть логін" };
     if (getUser(nl)) return { ok: false, err: "Логін вже існує: " + nl };
     const email = String(data.email||"").trim();
-    sh("Users").appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
+    const sheet = sh("Users");
+    if (!_userIdColumnReady(sheet)) {
+      const res = migrateUserIds();
+      if (!_userIdColumnReady(sheet)) {
+        return { ok: false, err: "Колонка L аркуша Users не готова для ID: " + (res.err || "невідома причина") +
+          ". Користувача не додано" };
+      }
+    }
+    sheet.appendRow([nl, data.name, data.dept, data.role, data.password, "", "", email, "",
       (data && data.hrAccess) ? "TRUE" : "",
-      (data && data.recruiterAccess) ? "TRUE" : ""]);
+      (data && data.recruiterAccess) ? "TRUE" : "",
+      _newUserId()]);
     _invalidateUsersCache();
     audit(callerLogin, "USER_ADD", nl, data.role);
     _auditAccessChange(callerLogin, nl, { role: "", hr: false, rec: false },
@@ -2653,6 +2915,8 @@ function doPost(e) {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch(_) {}
 
+    if (body.fn === "coo") return _handleCoo(body);
+
     // Telegram update
     if (body.message || body.callback_query || body.update_id) {
       return _handleTelegram(body);
@@ -2666,7 +2930,514 @@ function doPost(e) {
   } catch(err) {
     Logger.log("doPost error: " + err.message);
     return ContentService.createTextOutput("ok");
+  } finally {
+    _cooSyncFlush();
   }
+}
+
+// COO Assistant Bot API. Set COO_INTEGRATION_KEY in Script Properties to enable it.
+const COO_KEY_PROP     = "COO_INTEGRATION_KEY";
+// Legacy opt-out from RamPuls notifications.
+const COO_LOGINS_PROP  = "COO_CONNECTED_LOGINS";
+const COO_COL_TIME     = 17; // Tasks: "deadlineTime" (HH:mm)
+const COO_COL_REQUEST  = 18; // Tasks: "requestId" (idempotent creation)
+const COO_COMMENT_DAYS = 3;
+
+function _cooFail(code, err, extra) {
+  return Object.assign({ ok: false, code: code, err: String(err) }, extra || {});
+}
+
+function _cooKeyValid(given) {
+  const expected = String(PropertiesService.getScriptProperties().getProperty(COO_KEY_PROP) || "");
+  if (expected.length < 24 || typeof given !== "string" || !given) return false;
+  const digest = v => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, v, Utilities.Charset.UTF_8);
+  const a = digest(expected), b = digest(given);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function _cooClearConnected() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty(COO_LOGINS_PROP) !== null) props.deleteProperty(COO_LOGINS_PROP);
+  } catch(e) { Logger.log("COO_CONNECTED_LOGINS cleanup: " + e.message); }
+}
+
+function _cooEnsureTaskColumns(sheet) {
+  const missing = COO_COL_REQUEST - sheet.getMaxColumns();
+  if (missing > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), missing);
+  _ensureHeaderCell(sheet, COO_COL_TIME, "deadlineTime");
+  _ensureHeaderCell(sheet, COO_COL_REQUEST, "requestId");
+}
+
+function _cooCleanTime(val) {
+  const m = String(val || "").trim().replace(/^'+/, "").match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  return m ? m[0] : "";
+}
+
+function _cooRequestId(r) { return String(r[COO_COL_REQUEST - 1] || "").replace(/^'+/, ""); }
+
+function _cooTaskObj(r, myLogin, uMap) {
+  const t = _buildTaskObj(r, myLogin, uMap);
+  t.deadlineTime = t.deadline ? _cooCleanTime(r[COO_COL_TIME - 1]) : "";
+  t.requestId    = _cooRequestId(r);
+  // Permanent IDs next to the logins, in the same order; "" for a login without a user
+  t.authorId      = _userIdOf(t.author);
+  t.executorIds   = t.executors.map(_userIdOf);
+  t.coExecutorIds = t.coExecs.map(_userIdOf);
+  return t;
+}
+
+function _cooUserObj(u) {
+  return { id: u.id, login: u.login, name: u.name, dept: u.dept, role: u.role, active: u.active };
+}
+
+// The caller by permanent ID (callerId) or, for older clients, by login (caller).
+// The ID wins: the login it had when the client saved it may have changed since.
+function _cooResolveCaller(body) {
+  if (body.callerId !== undefined && body.callerId !== null && body.callerId !== "") {
+    const found = _userByIdStrict(body.callerId);
+    if (found.err) return { err: found.err };
+    if (!found.user.active) return { err: "Користувача RamPuls деактивовано: " + (found.user.name || found.user.login) };
+    return { user: found.user, login: found.user.login };
+  }
+  const login = String(body.caller || "").toLowerCase().trim();
+  const u = getUser(login);
+  if (!u || !u.active) return { err: "Користувача RamPuls не знайдено або деактивовано: " + login };
+  return { user: u, login: login };
+}
+
+// executorIds / coExecutorIds -> current logins. The IDs replace the login lists
+// when given. Returns an error text, or "" after rewriting data in place.
+function _cooIdsToLogins(data, src) {
+  const pairs = [["executorIds", "executors"], ["coExecutorIds", "coExecs"]];
+  for (const pair of pairs) {
+    const ids = src[pair[0]];
+    if (ids === undefined) continue;
+    if (!Array.isArray(ids)) return "Поле " + pair[0] + " має бути списком";
+    const logins = [];
+    for (const id of ids) {
+      const found = _userByIdStrict(id);
+      if (found.err) return found.err;
+      if (!logins.includes(found.user.login)) logins.push(found.user.login);
+    }
+    data[pair[1]] = logins;
+  }
+  return "";
+}
+
+function _cooActivityWithIds(res) {
+  if (!res || !res.ok) return res;
+  (res.history || []).forEach(h => { h.actorId = _userIdOf(h.actor); });
+  (res.comments || []).forEach(c => { c.actorId = _userIdOf(c.actor); c.authorId = c.actorId; });
+  return res;
+}
+
+function _cooTaskRows() {
+  return sh("Tasks").getDataRange().getValues()
+    .filter((r, i) => i > 0 && r[0] && String(r[0]) !== "id" && String(r[1]) !== "title");
+}
+
+function _handleCoo(body) {
+  try {
+    if (!_cooKeyValid(body.key)) return _ok(_cooFail("auth", "Невірний ключ інтеграції"));
+    // Poll cursors from Script Properties without reading sheets.
+    if (body.action === "getVersion") return _ok(Object.assign({ ok: true }, _cooSyncState()));
+    const p = body.p || {};
+    const ids = _ensureUserIds();
+    if (!ids.ok) return _ok(_cooFail("schema", ids.err));
+    const who = _cooResolveCaller(body);
+    if (who.err) return _ok(_cooFail("caller", who.err));
+    const caller = who.user, login = who.login;
+
+    switch (body.action) {
+      case "getUsers":    return _ok({ ok: true, idsReady: ids.ok, users: [..._getUsersMap().values()].map(_cooUserObj) });
+      case "getTasks":    return _ok(_cooGetTasks(p, caller, login));
+      case "getTask":     return _ok(_cooGetTask(p.taskId, caller, login));
+      case "getChanges":  return _ok(_cooGetChanges(p, caller, login));
+      case "getActivity": return _ok(_cooActivityWithIds(getTaskActivity(p.taskId, login)));
+      case "createTask":
+      case "editTask":
+      case "updateStatus":
+      case "addComment":
+      case "setConnected":
+        return _ok(_cooWrite(body.action, p, caller, login));
+      default:            return _ok(_cooFail("action", "Дія не дозволена"));
+    }
+  } catch(err) {
+    Logger.log("COO route: " + err.message);
+    return _ok(_cooFail("error", err.message));
+  }
+}
+
+function _cooGetTasks(p, caller, login) {
+  // Read before the rows: a change made during the read is fetched again later
+  const sync = _cooSyncState();
+  const uMap = {};
+  const users = [];
+  _getUsersMap().forEach(u => {
+    uMap[u.login] = { name: u.name };
+    users.push(_cooUserObj(u));
+  });
+  const visible = new Set();
+  const tasks = [];
+  _cooTaskRows().forEach(r => {
+    if (!_isTaskVisibleForCaller(r, caller, login)) return;
+    visible.add(String(r[0]));
+    if (p.archive !== true && _isArchivedStatus(r[4])) return;
+    tasks.push(_cooTaskObj(r, login, uMap));
+  });
+  const comments = [];
+  const cSheet = sh("Comments");
+  if (cSheet) {
+    const since = Date.now() - COO_COMMENT_DAYS * 86400000;
+    const rows = cSheet.getDataRange().getValues();
+    for (let i = rows.length - 1; i > 0 && comments.length < 200; i--) {
+      const r = rows[i];
+      if (_activityTimeMs(r[5]) < since) break;
+      if (!visible.has(String(r[1]))) continue;
+      const author = String(r[2]).toLowerCase().trim();
+      comments.push({ id: String(r[0]), taskId: String(r[1]), author: author, authorId: _userIdOf(author),
+        authorName: String(r[3] || r[2]), text: String(r[4] || ""), createdAt: _cellIso(r[5], false) });
+    }
+  }
+  return { ok: true, tasks: tasks, users: users, comments: comments.reverse(),
+    version: sync.version, epoch: sync.epoch };
+}
+
+function _cooGetTask(taskId, caller, login) {
+  const r = _getTaskRow(taskId);
+  if (!r) return _cooFail("not_found", "Задачу не знайдено");
+  if (!_isTaskVisibleForCaller(r, caller, login)) return _cooFail("forbidden", "Немає доступу до цієї задачі");
+  return { ok: true, task: _cooTaskObj(r, login) };
+}
+
+function _cooAssigneesError(data) {
+  for (const l of [...parseCoExecs(data.executors), ...parseCoExecs(data.coExecs)]) {
+    const u = getUser(l);
+    if (!u) return "Користувача RamPuls не знайдено: " + l;
+    if (!u.active) return "Не можна призначити деактивованого працівника: " + (u.name || l);
+  }
+  return "";
+}
+
+function _cooConflicts(task, expected) {
+  const norm = v => JSON.stringify(Array.isArray(v) ? v.map(String).sort() : String(v === undefined || v === null ? "" : v).trim());
+  return Object.keys(expected || {}).filter(k => norm(task[k]) !== norm(expected[k]));
+}
+
+function _cooWrite(action, p, caller, login) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return _cooFail("busy", "TaskTracker зайнятий, спробуйте ще раз");
+  try {
+    if (action === "setConnected") {
+      // Older COO versions still call it: RamPuls no longer mutes anybody
+      _cooClearConnected();
+      return { ok: true, count: 0, ignored: true };
+    }
+    if (action === "createTask") return _cooCreate(p, login);
+
+    const row = _getTaskRow(p.taskId);
+    if (!row) return _cooFail("not_found", "Задачу не знайдено");
+    if (!_isTaskVisibleForCaller(row, caller, login)) return _cooFail("forbidden", "Немає доступу до цієї задачі");
+    const current = _cooTaskObj(row, login);
+    // A repeat after a lost answer: the first attempt was applied, nothing is done twice
+    const rqKey = _cooRequestKey(action, p);
+    const cache = rqKey ? CacheService.getScriptCache() : null;
+    if (cache && cache.get(rqKey)) return { ok: true, duplicate: true, task: current };
+    // Check the sheet when the cache misses. A pending write needs reconciliation.
+    const logged = rqKey ? _cooRequestState(rqKey) : null;
+    if (logged && logged.state !== "pending") return { ok: true, duplicate: true, task: current };
+    if (logged && _cooAlreadyApplied(action, p, current, login)) {
+      _cooRequestMark(logged.row, "done");
+      return { ok: true, duplicate: true, task: current };
+    }
+    const conflicts = _cooConflicts(current, p.expected);
+    if (conflicts.length) {
+      return _cooFail("conflict", "Задачу щойно змінили в RamPuls, перевірте актуальний стан", { fields: conflicts, task: current });
+    }
+
+    // Persist the request ID before changing the task.
+    let logRow = logged ? logged.row : 0;
+    if (rqKey && !logRow) {
+      logRow = _cooRequestBegin(rqKey, p.taskId);
+      if (!logRow) return _cooFail("busy", "Не вдалося записати журнал запитів RamPuls, спробуйте ще раз");
+    }
+
+    let res;
+    if (action === "addComment") {
+      res = addComment(p.taskId, p.text, login);
+    } else if (action === "updateStatus") {
+      res = updateTaskStatus(p.taskId, p.status, login, p.revComment || "", p.waitReason || "");
+    } else {
+      res = _cooEdit(p, current, login);
+    }
+    if (!res.ok) {
+      if (logRow) _cooRequestMark(logRow, "failed");
+      return _cooFail("rejected", res.err);
+    }
+    SpreadsheetApp.flush();
+    if (cache) cache.put(rqKey, "1", COO_REQUEST_TTL);
+    if (logRow) _cooRequestMark(logRow, "done");
+    return { ok: true, task: _cooTaskObj(_getTaskRow(p.taskId), login) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function _cooRequestKey(action, p) {
+  const id = String(p.requestId || "").trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(id) ? "coo_rq_" + action + "_" + id : "";
+}
+
+// The request journal outlives the cache. Call under the script lock.
+function _cooRequestState(rqKey) {
+  const sheet = sh(COO_REQUEST_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  const cells = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
+    .createTextFinder(rqKey).matchEntireCell(true).findAll();
+  if (!cells.length) return null;
+  const row = cells[cells.length - 1].getRow();
+  const state = String(sheet.getRange(row, 4).getValue() || "done").trim();
+  return state === "failed" ? null : { row: row, state: state };
+}
+
+function _cooRequestBegin(rqKey, taskId) {
+  try {
+    const sheet = getOrCreate(COO_REQUEST_SHEET, ["requestKey", "time", "taskId", "state"]);
+    const extra = sheet.getLastRow() - 1 - COO_REQUEST_KEEP;
+    if (extra > COO_REQUEST_KEEP / 5) sheet.deleteRows(2, extra);
+    sheet.appendRow([rqKey, new Date(), String(taskId || ""), "pending"]);
+    SpreadsheetApp.flush();
+    return sheet.getLastRow();
+  } catch (e) {
+    console.error("COO request log: " + e);
+    return 0;
+  }
+}
+
+function _cooRequestMark(row, state) {
+  try {
+    sh(COO_REQUEST_SHEET).getRange(row, 4).setValue(state);
+  } catch (e) {
+    // The row stays "pending": a repeat is then checked against the task itself
+    console.warn("COO request log: " + e);
+  }
+}
+
+function _cooAlreadyApplied(action, p, current, login) {
+  if (action === "addComment") {
+    const sheet = sh("Comments");
+    if (!sheet || sheet.getLastRow() < 2) return false;
+    const me = String(login || "").toLowerCase().trim();
+    const text = String(p.text || "").substring(0, 1000);
+    return sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues()
+      .some(r => String(r[1]) === String(p.taskId) && String(r[2]).toLowerCase().trim() === me && String(r[4]) === text);
+  }
+  if (action === "updateStatus") return String(current.status || "") === String(p.status || "");
+  // An edit is not repeated blindly: the "expected" check reports a change instead
+  return false;
+}
+
+function _cooCreate(p, login) {
+  const requestId = String(p.requestId || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) return _cooFail("invalid", "Потрібен requestId");
+  const same = _cooTaskRows().find(r => _cooRequestId(r) === requestId);
+  if (same) return { ok: true, duplicate: true, task: _cooTaskObj(same, login) };
+
+  const src = p.data || {};
+  const data = {};
+  ["title","desc","type","dept","executors","coExecs","deadline","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
+  // A meeting type would create a second calendar event: the assistant keeps its own calendar
+  if (String(data.type || "").toLowerCase() === "нарада") data.type = "Операційна";
+  const bad = _cooIdsToLogins(data, src) || _cooAssigneesError(data);
+  if (bad) return _cooFail("invalid", bad);
+  if (!data.dept) {
+    const first = getUser(parseCoExecs(data.executors)[0]);
+    data.dept = first ? first.dept : "";
+  }
+  const res = createTask(data, login, { requestId: requestId, deadlineTime: _cooCleanTime(src.deadlineTime) });
+  if (!res.ok) return _cooFail("rejected", res.err);
+  SpreadsheetApp.flush();
+  return { ok: true, task: _cooTaskObj(_getTaskRow(res.taskId), login) };
+}
+
+function _cooEdit(p, current, login) {
+  const src = p.data || {};
+  const data = {};
+  // No "status" here: editTask would skip the author-only rule for closing a task
+  ["title","desc","dept","executors","coExecs","deadline","deadlineTime","priority"].forEach(k => { if (src[k] !== undefined) data[k] = src[k]; });
+  const bad = _cooIdsToLogins(data, src) || _cooAssigneesError(data);
+  if (bad) return { ok: false, err: bad };
+  return editTask(p.taskId, data, login);
+}
+
+// COO change feed. Flush audit entries after releasing request locks.
+// The feed stores record IDs. Periodic full sync catches manual edits and missed entries.
+const COO_SYNC_SHEET      = "CooSync";
+const COO_SYNC_HEADERS    = ["seq", "time", "kind", "entityId", "op", "actor"];
+const COO_SYNC_SEQ_PROP   = "COO_SYNC_SEQ";
+const COO_SYNC_MIN_PROP   = "COO_SYNC_MIN";
+const COO_SYNC_EPOCH_PROP = "COO_SYNC_EPOCH";
+const COO_SYNC_TRIM_AT    = 6000; // log rows that start a trim
+const COO_SYNC_KEEP       = 5000; // log rows left after it
+const COO_SYNC_PAGE       = 200;
+const COO_SYNC_PAGE_MAX   = 500;
+const COO_REQUEST_TTL     = 21600; // 6 h, the CacheService maximum
+const COO_REQUEST_SHEET   = "CooRequests"; // edit/comment/status requests and their state
+const COO_REQUEST_KEEP    = 5000;
+const COO_SYNC_AUDIT = {
+  CREATE: ["task", "upsert"], STATUS: ["task", "upsert"], EDIT: ["task", "upsert"],
+  DELETE: ["task", "delete"], COMMENT: ["comment", "upsert"],
+  USER_ADD: ["user", "upsert"], USER_UPDATE: ["user", "upsert"], USER_DELETE: ["user", "delete"],
+  USER_DEACTIVATE: ["user", "upsert"], USER_REACTIVATE: ["user", "upsert"]
+};
+let _cooSyncPending = [];
+
+function _cooSyncNote(action, target, actor) {
+  const what = COO_SYNC_AUDIT[action];
+  if (!what || !target) return;
+  _cooSyncPending.push([what[0], String(target), what[1], String(actor || "").toLowerCase().trim()]);
+}
+
+// Never throws: the user's change is already saved; a lost note is found by the full read
+function _cooSyncFlush() {
+  if (!_cooSyncPending.length) return;
+  const seen = {};
+  const notes = _cooSyncPending.filter(n => {
+    const k = n[0] + "|" + n[1] + "|" + n[2];
+    return seen[k] ? false : (seen[k] = true);
+  });
+  _cooSyncPending = [];
+  let lock = null;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (!props.getProperty(COO_KEY_PROP)) return;
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) { lock = null; Logger.log("COO sync: log is busy, notes dropped"); return; }
+    // The changes themselves are stored before their log rows can be seen
+    SpreadsheetApp.flush();
+    let sheet = sh(COO_SYNC_SHEET);
+    if (!sheet) {
+      sheet = getOrCreate(COO_SYNC_SHEET, COO_SYNC_HEADERS);
+      // A new log: older cursors mean nothing, clients start from a full read
+      props.setProperty(COO_SYNC_EPOCH_PROP, Utilities.getUuid());
+      props.setProperty(COO_SYNC_MIN_PROP, String(Number(props.getProperty(COO_SYNC_SEQ_PROP) || 0) + 1));
+    }
+    const last = sheet.getLastRow();
+    const lastSeq = last > 1 ? Number(sheet.getRange(last, 1).getValue()) || 0 : 0;
+    let seq = Math.max(Number(props.getProperty(COO_SYNC_SEQ_PROP) || 0), lastSeq);
+    const now = new Date(); // a real instant, compared with comment times below
+    const rows = notes.map(n => [++seq, now, n[0], _litHistoryText(n[1], 200), n[2], _litHistoryText(n[3], 200)]);
+    sheet.getRange(last + 1, 1, rows.length, COO_SYNC_HEADERS.length).setValues(rows);
+    SpreadsheetApp.flush();
+    props.setProperty(COO_SYNC_SEQ_PROP, String(seq));
+    if (!props.getProperty(COO_SYNC_EPOCH_PROP)) props.setProperty(COO_SYNC_EPOCH_PROP, Utilities.getUuid());
+    const total = last + rows.length;
+    if (total - 1 > COO_SYNC_TRIM_AT) {
+      const drop = total - 1 - COO_SYNC_KEEP;
+      // MIN first: a reader between the two steps is sent to a full read, never past a gap
+      props.setProperty(COO_SYNC_MIN_PROP, String(Number(sheet.getRange(drop + 2, 1).getValue()) || seq));
+      sheet.deleteRows(2, drop);
+    }
+  } catch(err) {
+    Logger.log("COO sync log: " + err.message);
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch(_) {} }
+  }
+}
+
+function _cooSyncState() {
+  const props = PropertiesService.getScriptProperties();
+  let epoch = props.getProperty(COO_SYNC_EPOCH_PROP) || "";
+  if (!epoch) {
+    epoch = Utilities.getUuid();
+    props.setProperty(COO_SYNC_EPOCH_PROP, epoch);
+  }
+  return {
+    version: Number(props.getProperty(COO_SYNC_SEQ_PROP) || 0),
+    minSeq:  Number(props.getProperty(COO_SYNC_MIN_PROP) || 1),
+    epoch:   epoch
+  };
+}
+
+// Changes after the cursor p.since of the log p.epoch, at most p.limit entries.
+// Returns the current state of each changed task the caller sees; reset:true
+// when the cursor cannot be continued (another log, trimmed or unknown entries).
+function _cooGetChanges(p, caller, login) {
+  const st = _cooSyncState();
+  const since = Number(p.since);
+  const head = { ok: true, version: st.version, epoch: st.epoch };
+  const reset = Object.assign({ reset: true }, head);
+  if (String(p.epoch || "") !== st.epoch || !isFinite(since) || since < 0 || since > st.version) return reset;
+  if (since < st.minSeq - 1) return reset;
+  const empty = Object.assign({ next: since, more: false, tasks: [], deleted: [], hidden: [], comments: [], usersChanged: false }, head);
+  if (since === st.version) return empty;
+
+  const sheet = sh(COO_SYNC_SHEET);
+  if (!sheet) return reset;
+  const entries = sheet.getDataRange().getValues().slice(1)
+    .filter(r => Number(r[0]) > since)
+    .sort((a, b) => Number(a[0]) - Number(b[0]));
+  if (!entries.length) return empty;
+  if (Number(entries[0][0]) !== since + 1) return reset; // the entries after the cursor are gone
+  const limit = Math.min(Math.max(Number(p.limit) || COO_SYNC_PAGE, 1), COO_SYNC_PAGE_MAX);
+  const page = entries.slice(0, limit);
+
+  const taskIds = {}, commentTasks = {};
+  let usersChanged = false, oldest = Infinity;
+  page.forEach(r => {
+    const kind = String(r[2]), id = String(r[3]).replace(/^'+/, "");
+    if (kind === "user") usersChanged = true;
+    else if (kind === "task") taskIds[id] = true;
+    else if (kind === "comment") {
+      taskIds[id] = true;
+      commentTasks[id] = true;
+      oldest = Math.min(oldest, _activityTimeMs(r[1]) || 0);
+    }
+  });
+
+  const res = Object.assign({}, empty, {
+    next: Number(page[page.length - 1][0]), more: entries.length > limit, usersChanged: usersChanged
+  });
+  const users = [];
+  const uMap = {};
+  _getUsersMap().forEach(u => { uMap[u.login] = { name: u.name }; users.push(_cooUserObj(u)); });
+  if (usersChanged) res.users = users;
+
+  const wanted = Object.keys(taskIds);
+  const visible = {};
+  if (wanted.length) {
+    const found = {};
+    _cooTaskRows().forEach(r => {
+      const id = String(r[0]);
+      if (!taskIds[id]) return;
+      found[id] = true;
+      if (!_isTaskVisibleForCaller(r, caller, login)) { res.hidden.push(id); return; }
+      visible[id] = true;
+      res.tasks.push(_cooTaskObj(r, login, uMap));
+    });
+    res.deleted = wanted.filter(id => !found[id]);
+  }
+
+  const cSheet = Object.keys(commentTasks).length ? sh("Comments") : null;
+  if (cSheet) {
+    // Comment entries carry the task ID; the comments are the rows written since the oldest entry
+    const from = (isFinite(oldest) && oldest > 0 ? oldest : Date.now()) - 600000;
+    const rows = cSheet.getDataRange().getValues();
+    for (let i = rows.length - 1; i > 0; i--) {
+      const r = rows[i];
+      if (_activityTimeMs(r[5]) < from) break;
+      const taskId = String(r[1]);
+      if (!commentTasks[taskId] || !visible[taskId]) continue;
+      const author = String(r[2]).toLowerCase().trim();
+      res.comments.push({ id: String(r[0]), taskId: taskId, author: author, authorId: _userIdOf(author),
+        authorName: String(r[3] || r[2]), text: String(r[4] || ""), createdAt: _cellIso(r[5], false) });
+    }
+    res.comments.reverse();
+  }
+  return res;
 }
 
 function _isDuplicateTgUpdate(updateId) {
@@ -2924,7 +3695,7 @@ function _tgMyTasks(token, chatId, u) {
       id:         String(rows[i][0]),
       title:      String(rows[i][1]),
       status:     String(rows[i][4]),
-      dl:         _fmtDateUA(rows[i][9]),
+      dl:         _rowDeadlineUA(rows[i]),
       waitReason: String(rows[i][15]||"")
     });
   }
@@ -2956,7 +3727,7 @@ function _tgTaskDetail(token, chatId, u, taskId) {
     const SI     = {"Нова":"🆕","В роботі":"▶","Очікує":"⏸️","На перевірці":"📁","На доопрацювання":"🔴","Виконано":"✅","Скасовано":"🚫"};
     let text     = (SI[status]||"•") + " <b>" + _tgEsc(r[1]) + "</b>\n" +
                    "<code>" + _tgEsc(r[0]) + "</code>\n" +
-                   "📅 " + _tgEsc(_fmtDateUA(r[9])) + " · " + _tgEsc(r[13]);
+                   "📅 " + _tgEsc(_rowDeadlineUA(r)) + " · " + _tgEsc(r[13]);
     if (r[14]) text += "\n💬 " + _tgEsc(r[14]);
     if (status === "Очікує" && r[15]) text += "\n⏸️ " + _tgEsc(r[15]);
     const btns = [];
@@ -3143,7 +3914,6 @@ function _notifyOne(login, subject, body, type) {
     Logger.log("Email failed to " + login + ": " + e.message);
   }
 
-  // Telegram
   if (u.tgId) {
     const token = cfg("TG_TOKEN");
     if (token) {
@@ -3248,7 +4018,7 @@ function morningDigest() {
           id:         tasks[i][0],
           title:      String(tasks[i][1]),
           status:     String(tasks[i][4]),
-          dl:         _fmtDateUA(tasks[i][9]),
+          dl:         _rowDeadlineUA(tasks[i]),
           waitReason: String(tasks[i][15]||"")
         });
       });
@@ -3304,7 +4074,7 @@ function deadlineReminders() {
       const execs   = parseExecs(String(tasks[i][6]||""));
       const coExecs = parseCoExecs(tasks[i][7]);
       const author  = String(tasks[i][8]||"").toLowerCase().trim();
-      const dlStr   = _fmtDateUA(dlIso);
+      const dlStr   = _fmtDeadlineUA(dlIso, _cooCleanTime(tasks[i][COO_COL_TIME - 1]));
       const all     = [...new Set([...execs, ...coExecs, author].filter(Boolean))];
       const waitNote = (tasks[i][4] === "Очікує" && tasks[i][15]) ? ("\nПричина очікування: " + tasks[i][15]) : "";
       _notifyMany(all,
@@ -6718,7 +7488,7 @@ function _hrmRenameUserRefs(ol, nl) {
 // ─── ІНІЦІАЛІЗАЦІЯ ───────────────────────────────
 function initSheets() {
   // Users — додано поле email (col 8), status (col 9), hrAccess (col 10) та recruiterAccess (col 11)
-  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess","recruiterAccess"]);
+  const usersSheet = getOrCreate("Users", ["login","name","dept","role","password","tgId","note","email","status","hrAccess","recruiterAccess",USERS_ID_HEADER]);
   // Наявний аркуш: дописуємо лише заголовки J/K, дані не чіпаємо.
   // Помилку/конфлікт не ковтаємо — повідомляємо, щоб оператор міг виправити й повторити.
   let usersHeaderOk = true;
@@ -6733,6 +7503,15 @@ function initSheets() {
         " — усуньте причину (захист/формула) та повторіть initSheets()");
     }
   });
+  if (usersHeaderOk) {
+    const ids = migrateUserIds();
+    if (!ids.ok) {
+      usersHeaderOk = false;
+      Logger.log("❌ ID користувачів (Users!L «id»): " + ids.err + " " + JSON.stringify(ids.errors) +
+        " — усуньте причину та повторіть migrateUserIds()");
+    }
+  }
+  _cooClearConnected();
   getOrCreate("Tasks",        ["id","title","desc","type","status","dept","executors","coExec","author","deadline","startedAt","closedAt","meetLink","priority","revComment","waitReason"]);
   getOrCreate("Comments",     ["id","taskId","author","authorName","text","createdAt"]);
   getOrCreate("WorkloadLog",  ["login","date","startTime","endTime","status","note","updatedAt"]);
@@ -6749,7 +7528,7 @@ function initSheets() {
   getOrCreate("Announcements",["id","title","body","category","author","createdAt","pinned"]);
   Logger.log(usersHeaderOk
     ? "✅ Всі листи ініціалізовано (v5)"
-    : "⚠️ Листи ініціалізовано (v5), але заголовок Users!J «hrAccess» або Users!K «recruiterAccess» відсутній — див. повідомлення вище та повторіть initSheets()");
+    : "⚠️ Листи ініціалізовано (v5), але заголовки Users!J «hrAccess», Users!K «recruiterAccess» або ID у Users!L потребують уваги — див. повідомлення вище та повторіть initSheets()");
 }
 
 function setupTriggers() {

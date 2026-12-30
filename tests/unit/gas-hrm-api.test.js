@@ -790,3 +790,58 @@ describe('HRM request access by department (Settings[HRM_REQUEST_DEPTS])', () =>
     assert.equal(t.api.getAppData('adm1').meHrmRequestAccess, false);
   });
 });
+
+describe('HRM vacancy sync from linked request', () => {
+  it('exposes address, schedule, contact, conditions, selectionInfo, comment on Vacancy and syncs HR edits back to Request', () => {
+    const t = sandbox();
+    const mReq = t.api.saveHrRequest({
+      type: 'mass',
+      dept: 'Виробництво',
+      facilityName: 'Школа №34',
+      city: 'Київ',
+      address: 'вул. Межова 22',
+      schedule: 'Пн-Пт 7:00-16:00',
+      contact: 'Біньковська Олена',
+      reason: 'Розширення штату',
+      conditions: 'ЗП 1600 за зміну',
+      position: 'Кухар',
+      slots: 2,
+    }, 'mgr');
+    assert.equal(mReq.ok, true);
+    const ap = t.api.reviewHrRequest(mReq.id, 'approve', { recruiterLogin: 'rec' }, 'hr');
+    assert.equal(ap.ok, true);
+
+    const vacRec = t.api.getHrmVacancy(ap.vacancyId, 'rec').vacancy;
+    assert.equal(vacRec.facilityName, 'Школа №34');
+    assert.equal(vacRec.address, 'вул. Межова 22');
+    assert.equal(vacRec.schedule, 'Пн-Пт 7:00-16:00');
+    assert.equal(vacRec.contact, 'Біньковська Олена');
+    assert.equal(vacRec.conditions, 'ЗП 1600 за зміну');
+    assert.equal(vacRec.reason, 'Розширення штату');
+    assert.equal(t.api.searchHrm('Межова', 'rec').vacancies.length, 1);
+
+    // HR updates vacancy fields -> synced back to the request
+    const upd = t.api.updateHrVacancy(ap.vacancyId, {
+      facilityName: 'Школа №35',
+      address: 'вул. Межова 24',
+      schedule: 'Пн-Пт 8:00-17:00',
+      contact: 'Біньковська О. 0501112233',
+      conditions: 'ЗП 1800 за зміну',
+    }, 'hr');
+    assert.equal(upd.ok, true);
+
+    const rAfter = t.api.getHrmRequest(mReq.id, 'rec').request;
+    assert.equal(rAfter.facilityName, 'Школа №35');
+    assert.equal(rAfter.address, 'вул. Межова 24');
+    assert.equal(rAfter.schedule, 'Пн-Пт 8:00-17:00');
+    assert.equal(rAfter.contact, 'Біньковська О. 0501112233');
+    assert.equal(rAfter.conditions, 'ЗП 1800 за зміну');
+
+    const vAfter = t.api.getHrmVacancy(ap.vacancyId, 'rec').vacancy;
+    assert.equal(vAfter.facilityName, 'Школа №35');
+    assert.equal(vAfter.address, 'вул. Межова 24');
+    assert.equal(vAfter.schedule, 'Пн-Пт 8:00-17:00');
+    assert.equal(vAfter.contact, 'Біньковська О. 0501112233');
+    assert.equal(vAfter.conditions, 'ЗП 1800 за зміну');
+  });
+});

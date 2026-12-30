@@ -5196,6 +5196,8 @@ function _hrmOnbView(o, level) {
   return out;
 }
 
+const HRM_VAC_REQ_FIELDS = ["address", "schedule", "contact", "reason", "duties", "requirements", "conditions", "selectionInfo", "comment"];
+
 function _hrmVacView(v, level, candAccess, ctx, sc) {
   const out = _hrmPublic(v);
   out.stages = _hrmVacStages(v);
@@ -5203,9 +5205,10 @@ function _hrmVacView(v, level, candAccess, ctx, sc) {
   out.candidatesAccess = level === "full" ? "all" : (candAccess || "none");
   const r = sc && sc.reqById && v.requestId ? sc.reqById[v.requestId] : null;
   if (r) {
-    ["reason", "duties", "requirements", "conditions"].forEach(k => {
-      if (out[k] === undefined && r[k]) out[k] = String(r[k]);
+    HRM_VAC_REQ_FIELDS.forEach(k => {
+      if ((out[k] === undefined || out[k] === "") && r[k]) out[k] = String(r[k]);
     });
+    if (!out.facilityName && r.facilityName) out.facilityName = String(r.facilityName);
   }
   const canSalary = level === "full" || !ctx || ctx.isDir || ctx.isMgr ||
     _hrmLogin(v.customerLogin) === ctx.me || (r && _hrmLogin(r.authorLogin) === ctx.me);
@@ -5428,8 +5431,8 @@ function searchHrm(query, callerLogin) {
       ok: true,
       requests: ctx.t("HR_Requests").rows.filter(r => sc.req[r.id] &&
         _hrmMatches(q, [r.number, r.position, r.dept, r.facilityName, r.city])).map(_hrmPublic),
-      vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id] &&
-        _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city])).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc)),
+      vacancies: ctx.t("HR_Vacancies").rows.filter(v => sc.vac[v.id]).map(v => _hrmVacView(v, sc.vac[v.id], sc.vacCand[v.id], ctx, sc))
+        .filter(v => _hrmMatches(q, [v.requestNumber, v.title, v.dept, v.facilityName, v.city, v.address])),
       candidates: ctx.t("HR_Candidates").rows.filter(c => {
         const lv = sc.cand[c.id];
         if (!lv) return false;
@@ -5664,7 +5667,7 @@ function updateHrVacancy(id, data, callerLogin) {
         ? { title: String(x.title || "").substring(0, 200), recordId: String(x.recordId || "").substring(0, 50), url: x.url ? _hrmUrl(x.url, "матеріал") : "" }
         : { title: "", recordId: String(x || "").substring(0, 50), url: "" });
     }
-    ["title", "priority", "salaryRange", "workFormat", "city"].forEach(k => {
+    ["title", "priority", "salaryRange", "workFormat", "city", "facilityName"].forEach(k => {
       if (d[k] !== undefined && ctx.isHr) patch[k] = String(d[k] || "").trim();
     });
     if (d.desiredStartDate !== undefined && ctx.isHr) patch.desiredStartDate = _hrmDate(d.desiredStartDate, "Бажана дата виходу");
@@ -5692,10 +5695,12 @@ function updateHrVacancy(id, data, callerLogin) {
       const rRow = R.rows.find(x => x.id === v.requestId);
       if (rRow) {
         const rPatch = {};
-        ["reason", "duties", "requirements", "conditions"].forEach(k => {
+        HRM_VAC_REQ_FIELDS.forEach(k => {
           if (d[k] !== undefined && String(d[k] || "").trim() !== String(rRow[k] || "")) rPatch[k] = String(d[k] || "").trim();
         });
         if (patch.city !== undefined && patch.city !== String(rRow.city || "")) rPatch.city = patch.city;
+        if (patch.facilityName !== undefined && patch.facilityName !== String(rRow.facilityName || "")) rPatch.facilityName = patch.facilityName;
+        if (patch.desiredStartDate !== undefined && patch.desiredStartDate !== String(rRow.desiredStartDate || "")) rPatch.desiredStartDate = patch.desiredStartDate;
         if (patch.recruiterLogin !== undefined && patch.recruiterLogin !== _hrmLogin(rRow.recruiterLogin)) rPatch.recruiterLogin = patch.recruiterLogin;
         if (Object.keys(rPatch).length) {
           rPatch.updatedAt = now;

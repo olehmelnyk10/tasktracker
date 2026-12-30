@@ -401,4 +401,21 @@ describe('UI KB: section access', () => {
     assert.equal(u.run('selectedInfoFiles.length'), 1);
     assert.equal(u.run('selectedInfoFiles[0].name'), 'b.docx');
   });
+
+  it('hrmRequestDepts: _argsToParams, _demoAPI, and restricted HRM nav for allowed dept staff', async () => {
+    const u = createUiSandbox();
+    assert.deepEqual(plain(u.api._argsToParams('getHrmRequestDepts', ['admin'])), { caller: 'admin' });
+    assert.deepEqual(plain(u.api._argsToParams('saveHrmRequestDepts', [['Sales'], 'admin'])), { depts: ['Sales'], caller: 'admin' });
+
+    u.run(`me = { login:'adm_staff', name:'Олена', role:'Співробітник', dept:'Адміністративно-господарський', hrmRequestAccess:true }; hrm.data = null;`);
+    assert.equal(u.api.hrmCanCreateRequest(), true);
+    assert.equal(u.api.hrmTabVisible('hrreq'), true);
+    ['hrdash', 'hrvac', 'hrfunnel', 'hrcand', 'hronb'].forEach((t) => assert.equal(u.api.hrmTabVisible(t), false, t));
+
+    u.api.setTimeout = (fn) => { fn(); return 0; };
+    const demo = (fn, args) => new Promise((res) => u.api._demoAPI(fn, args, (r) => res(plain(r))));
+    assert.deepEqual((await demo('getHrmRequestDepts', ['demo'])).depts, ['Адміністративно-господарський']);
+    assert.deepEqual((await demo('saveHrmRequestDepts', [['Sales'], 'demo'])).depts, ['Sales']);
+    assert.equal((await demo('getAppData', ['demo'])).meHrmRequestAccess, false);
+  });
 });

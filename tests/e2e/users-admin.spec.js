@@ -108,4 +108,55 @@ test.describe('Admin user management', () => {
     await workload.openColleagueDayPlan('Олена Оновлена');
     await expect(workload.dayPlanModal).toContainText('Ранковий синк');
   });
+
+  test('admin grants Sales dept HRM request access; plain Sales employee sees only Заявки and own requests', async ({ page }) => {
+    const seedWithExistingReq = Object.assign({}, SEED, {
+      users: SEED.users.concat([
+        { login: 'sales2@x', name: 'Марія Продажі', dept: 'Sales', role: 'Співробітник', password: 'p' },
+      ]),
+    });
+    const app = await attachHarness(page, seedWithExistingReq);
+    const auth = new AuthPage(page);
+    await app.open();
+
+    // Seed one request from old@x (manager) to confirm bob@x does not see it
+    app.sandbox.api.saveHrRequest({ type: 'mass', facilityName: 'Школа 1', dept: 'Виробництво', position: 'Мийник', slots: 1 }, 'old@x');
+
+    await auth.login('admin@x', 'p');
+    await auth.expectLoggedIn();
+    await auth.navigateTo('Адмін');
+
+    const box = page.locator('#admHrmReqDepts');
+    await box.getByLabel('Адміністративно-господарський').waitFor({ state: 'visible' });
+    await expect(box.getByLabel('Адміністративно-господарський')).toBeChecked();
+    await box.getByLabel('Sales').check();
+    await page.locator('#admHrmReqSave').click();
+    await expect(page.locator('#admHrmReqSave')).toBeEnabled();
+
+    await auth.logout();
+    await auth.login('bob@x', 'p');
+    await auth.expectLoggedIn();
+
+    // Plain Sales employee sees only "Заявки" in HRM sidebar
+    await expect(page.locator('#pc-hrreq')).toBeVisible();
+    await expect(page.locator('#pc-hrdash')).toBeHidden();
+    await expect(page.locator('#pc-hrvac')).toBeHidden();
+    await expect(page.locator('#pc-hrcand')).toBeHidden();
+    await expect(page.locator('#pc-hronb')).toBeHidden();
+
+    await page.locator('#pc-hrreq').click();
+    await page.locator('#tab-hrreq').waitFor({ state: 'visible' });
+    await expect(page.locator('#hrReqList')).not.toContainText('Мийник');
+
+    await page.locator('#hrReqAddBtn').click();
+    await page.locator('#mHrType .hrm-type').filter({ hasText: 'Масовий підбір' }).click();
+    await page.locator('#hrRf_facilityName').fill('Школа №153');
+    await page.locator('#hrRf_position').fill('Кухар');
+    await page.locator('#hrRf_dept').selectOption('Виробництво');
+    await page.locator('#hrRfSubmit').click();
+    await page.locator('#mHrReqForm').waitFor({ state: 'hidden' });
+
+    await expect(page.locator('#hrReqList')).toContainText('Кухар');
+    await expect(page.locator('#hrReqList')).not.toContainText('Мийник');
+  });
 });

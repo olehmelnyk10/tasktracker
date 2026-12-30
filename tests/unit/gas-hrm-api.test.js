@@ -540,7 +540,7 @@ describe('HRM RBAC, search and dashboard', () => {
 
   it('routes are registered in doGet', () => {
     const t = sandbox();
-    const fns = ['getHrmBootstrap', 'getHrmRequest', 'getHrmVacancy', 'getHrmCandidate', 'getHrmOnboarding', 'searchHrm',
+    const fns = ['getHrmRequestDepts', 'saveHrmRequestDepts', 'getHrmBootstrap', 'getHrmRequest', 'getHrmVacancy', 'getHrmCandidate', 'getHrmOnboarding', 'searchHrm',
       'saveHrRequest', 'reviewHrRequest', 'updateHrVacancy', 'checkCandidateDuplicate', 'saveHrCandidate',
       'attachCandidateToVacancy', 'moveCandidateStage', 'saveInterviewFeedback', 'closeCandidateSelection',
       'uploadHrResume', 'confirmCandidateStart', 'cancelPreboarding', 'saveOnboardingTask', 'toggleOnboardingTask',
@@ -731,5 +731,62 @@ describe('HRM funnel templates (ТЗ п.42: HR configures the funnel)', () => {
     const back = t.api.getHrmBootstrap('', 'hr').constants.funnels.expert;
     assert.equal(back.custom, undefined);
     assert.deepEqual(j(back.stages), base);
+  });
+});
+
+describe('HRM request access by department (Settings[HRM_REQUEST_DEPTS])', () => {
+  it('defaults to Адміністративно-господарський; staff there create and see only their own requests', () => {
+    const t = sandbox();
+    t.api.addUser({ login: 'adm1', name: 'Олена АГВ', dept: 'Адміністративно-господарський', role: 'Співробітник', password: 'x', email: 'a1@x' }, 'admin');
+    t.api.addUser({ login: 'adm2', name: 'Ігор АГВ', dept: 'Адміністративно-господарський', role: 'Співробітник', password: 'x', email: 'a2@x' }, 'admin');
+
+    assert.equal(t.api.getAppData('adm1').meHrmRequestAccess, true);
+    assert.equal(t.api.getAppData('ann').meHrmRequestAccess, false);
+    assert.equal(t.api.loginUser('adm1', 'x').user.hrmRequestAccess, true);
+    assert.equal(t.api.getHrmBootstrap('', 'adm1').me.canCreateRequest, true);
+
+    const r1 = t.api.saveHrRequest({ type: 'mass', facilityName: 'Школа 153', dept: 'Виробництво', position: 'Кухар', slots: 1 }, 'adm1');
+    const r2 = t.api.saveHrRequest({ type: 'mass', facilityName: 'Школа 10', dept: 'Виробництво', position: 'Кухар', slots: 1 }, 'adm2');
+    const rMgr = t.api.saveHrRequest({ type: 'expert', dept: 'IT', position: 'Сисадмін', slots: 1 }, 'mgr');
+    assert.equal(r1.ok, true, JSON.stringify(r1));
+    assert.equal(r2.ok, true, JSON.stringify(r2));
+    assert.equal(rMgr.ok, true);
+
+    // Each plain employee sees only their own request, even when dept inside the request is Виробництво.
+    const list1 = j(t.api.getHrmBootstrap('', 'adm1').requests).map(r => r.id);
+    const list2 = j(t.api.getHrmBootstrap('', 'adm2').requests).map(r => r.id);
+    assert.deepEqual(list1, [r1.id]);
+    assert.deepEqual(list2, [r2.id]);
+    assert.equal(t.api.getHrmBootstrap('', 'adm1').vacancies.length, 0);
+    assert.equal(t.api.getHrmBootstrap('', 'adm1').candidates.length, 0);
+    assert.equal(t.api.getHrmRequest(r2.id, 'adm1').ok, false);
+    assert.equal(t.api.saveHrRequest({ id: r1.id, slots: 2 }, 'adm1').ok, true, 'author can edit own request');
+  });
+
+  it('only admin reads/updates HRM_REQUEST_DEPTS and changes apply immediately (including empty list)', () => {
+    const t = sandbox();
+    t.api.addUser({ login: 'adm1', name: 'Олена АГВ', dept: 'Адміністративно-господарський', role: 'Співробітник', password: 'x', email: 'a1@x' }, 'admin');
+    for (const who of ['hr', 'rec', 'mgr', 'ann']) {
+      assert.equal(t.api.getHrmRequestDepts(who).ok, false, who + ' cannot read');
+      assert.equal(t.api.saveHrmRequestDepts(['Sales'], who).ok, false, who + ' cannot write');
+    }
+    assert.deepEqual(j(t.api.getHrmRequestDepts('admin').depts), ['Адміністративно-господарський']);
+
+    const saved = t.api.saveHrmRequestDepts(['Sales', 'Sales', '  '], 'admin');
+    assert.equal(saved.ok, true);
+    assert.deepEqual(j(saved.depts), ['Sales']);
+    assert.ok(t.rows('HR_AuditLog').some(r => r[3] === 'HrmSettings' && r[4] === 'HRM_REQUEST_DEPTS'));
+    assert.equal(t.api.getAppData('ann').meHrmRequestAccess, true);
+    assert.equal(t.api.getAppData('adm1').meHrmRequestAccess, false);
+    assert.equal(t.api.saveHrRequest({ type: 'mass', position: 'Кухар' }, 'ann').ok, true);
+    assert.equal(t.api.saveHrRequest({ type: 'mass', position: 'Кухар' }, 'adm1').ok, false);
+
+    // Clearing all departments stores [] without falling back to default.
+    const cleared = t.api.saveHrmRequestDepts([], 'admin');
+    assert.equal(cleared.ok, true);
+    assert.deepEqual(j(cleared.depts), []);
+    assert.deepEqual(j(t.api.getHrmRequestDepts('admin').depts), []);
+    assert.equal(t.api.getAppData('ann').meHrmRequestAccess, false);
+    assert.equal(t.api.getAppData('adm1').meHrmRequestAccess, false);
   });
 });
